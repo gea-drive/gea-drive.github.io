@@ -34,6 +34,7 @@ const I = {
   alerta: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',
   lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+  sonido: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
   volante: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 14.5V21M9.6 11.2L3.5 9.5M14.4 11.2l6.1-1.7"/>',
   dinero: '<path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5 9.2 9.5 12 10s5 1.6 5 3.5-2.2 3-5 3-5-1.1-5-3"/>',
   bandera: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
@@ -521,6 +522,7 @@ async function vHistorial() {
   } catch (e) { errorEn($('#lista'), e); }
 }
 
+const sonidoOn = () => { try { return localStorage.getItem('gd.sonido') !== '0'; } catch { return true; } };
 function vCuenta() {
   const u = S.sesion.usuario, piloto = u.rol === 'piloto';
   const sop = String(C.soporte || '').replace(/\D/g, '');
@@ -532,9 +534,12 @@ function vCuenta() {
     <div class="op"><span class="ic">${ic('compartir')}</span><span><b>Compartir el viaje</b><small>Durante el viaje puede enviar los datos del piloto a un familiar por WhatsApp.</small></span></div>
     <a class="op" href="tel:110"><span class="ic">${ic('alerta')}</span><span><b>Emergencia: PNC 110</b><small>Llame si se siente en peligro.</small></span></a>
     ${sop ? `<a class="op" href="https://wa.me/502${sop}" target="_blank" rel="noopener"><span class="ic">${ic('chat')}</span><span><b>Soporte GEA Drive</b><small>WhatsApp ${sop.slice(0, 4)}-${sop.slice(4)}</small></span></a>` : ''}
+    <p class="etq" style="margin-top:18px">Preferencias</p>
+    <button class="op" id="son"><span class="ic">${ic('sonido')}</span><span><b>Sonido al abrir la app</b><small id="sonT">${sonidoOn() ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'}</small></span></button>
     <button class="op" id="salir" style="margin-bottom:20px"><span class="ic">${ic('salir')}</span><span><b>Salir</b><small>Cerrar sesión en este teléfono</small></span></button>
   </div></div>${piloto ? navC('cuenta') : navP('cuenta')}</section>`;
   $('#salir').onclick = () => { if (confirmar('¿Cerrar sesión?')) cerrarSesion(); };
+  $('#son').onclick = () => { const on = !sonidoOn(); try { localStorage.setItem('gd.sonido', on ? '1' : '0'); } catch {} $('#sonT').textContent = on ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'; if (on) { try { const a = new Audio('sonido-inicio.mp3'); a.volume = .8; a.play().catch(() => {}); } catch {} } };
 }
 
 /* ---------- piloto ---------- */
