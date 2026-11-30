@@ -1,7 +1,7 @@
 // Configuración de GEA Drive. Este es el único archivo que cambia al conectar el servidor.
 window.GEA_DRIVE = {
   // Dirección del servidor en Cloudflare (Worker). Vacío = la app muestra "en configuración".
-  api: '',
+  api: 'https://gea-drive-github-io.geadrive-soporte.workers.dev',
   // Centro inicial del mapa: Retalhuleu, Guatemala.
   centro: [14.5372, -91.6776],
   // Tarifas sugeridas en quetzales (base + por kilómetro, mínimo). El pasajero siempre puede proponer otro precio.

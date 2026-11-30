@@ -1,5 +1,5 @@
 # Servidor de GEA Drive en Cloudflare Workers
-name = "gea-drive-api"
+name = "gea-drive-github-io"
 main = "worker.js"
 compatibility_date = "2025-11-01"
 
