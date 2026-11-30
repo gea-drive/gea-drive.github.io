@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Instalar servidor · GEA Drive</title>
+<link rel="stylesheet" href="../app.css?v=1">
+<style>#app{padding:20px 20px 40px} ol{padding-left:22px;display:flex;flex-direction:column;gap:12px} li{line-height:1.5} code{background:var(--carbon3);padding:1px 6px;border-radius:6px;font-weight:700} textarea{width:100%;height:120px;background:var(--carbon2);color:var(--acero2);border:0;border-radius:12px;padding:10px;font:12px monospace}</style></head>
+<body><div id="app" class="col">
+<h1 style="font-size:22px">Instalar el servidor de GEA Drive</h1>
+<p class="mut">Versión 1.0.0 · 492 líneas</p>
+<button class="btn rojo" id="cp">1. Copiar código del servidor</button>
+<p class="mut peq" id="ok" hidden>Copiado. Ahora péguelo en Cloudflare (paso 3).</p>
+<textarea id="t" readonly aria-label="Código del servidor">// GEA Drive · servidor (Cloudflare Worker + base de datos D1)
+// Variables en Cloudflare:
+//   DB          → enlace (binding) a la base de datos D1 &quot;gea-drive&quot;
+//   ADMIN_CLAVE → secreto: clave del panel administrativo
+//   ORIGENES    → (opcional) direcciones permitidas, separadas por coma. Por defecto https://gea-drive.github.io
+//   COMISION    → (opcional) porcentaje de comisión de GEA Drive. Por defecto 10
+
+const VERSION = &#x27;1.0.0&#x27;;
+const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
+const SESION_DIAS = 30;
+const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
+const RADIO_KM = 8;               // radio para mostrar solicitudes al piloto
+const UBIC_VIGENTE = 10 * MIN;    // ubicación del piloto se considera vigente por 10 min
+const TIPOS = [&#x27;moto&#x27;, &#x27;mototaxi&#x27;, &#x27;auto&#x27;];
+const ACTIVOS = [&#x27;aceptado&#x27;, &#x27;llego&#x27;, &#x27;en_viaje&#x27;];
+const ZONA = &#x27;America/Guatemala&#x27;;
+
+export default {
+  async fetch(req, env) {
+    const cors = corsDe(req, env);
+    if (req.method === &#x27;OPTIONS&#x27;) return new Response(null, { status: 204, headers: cors });
+    try {
+      const url = new URL(req.url);
+      const r = await ruta(req, env, url);
+      return responder(r.cuerpo, r.estado || 200, cors);
+    } catch (e) {
+      if (e instanceof Falla) return responder({ ok: false, error: e.message, codigo: e.codigo }, e.estado, cors);
+      console.error(e &amp;&amp; e.stack || e);
+      return responder({ ok: false, error: &#x27;Error interno del servidor. Intente de nuevo.&#x27; }, 500, cors);
+    }
+  }
+};
+
+// ---------- utilidades ----------
+class Falla extends Error { constructor(msg, estado = 400, codigo = &#x27;solicitud&#x27;) { super(msg); this.estado = estado; this.codigo = codigo; } }
+const falla = (m, s, c) =&gt; { throw new Falla(m, s, c); };
+const ahora = () =&gt; Date.now();
+const nuevoId = () =&gt; crypto.randomUUID();
+
+function corsDe(req, env) {
+  const permitidos = (env.ORIGENES || &#x27;https://gea-drive.github.io&#x27;).split(&#x27;,&#x27;).map(s =&gt; s.trim()).filter(Boolean);
+  const origen = req.headers.get(&#x27;Origin&#x27;) || &#x27;&#x27;;
+  const h = { &#x27;Access-Control-Allow-Methods&#x27;: &#x27;GET,POST,OPTIONS&#x27;, &#x27;Access-Control-Allow-Headers&#x27;: &#x27;Content-Type,Authorization&#x27;, &#x27;Access-Control-Max-Age&#x27;: &#x27;86400&#x27;, &#x27;Vary&#x27;: &#x27;Origin&#x27; };
+  if (permitidos.includes(origen)) h[&#x27;Access-Control-Allow-Origin&#x27;] = origen;
+  return h;
+}
+function responder(cuerpo, estado, cors) {
+  return new Response(JSON.stringify(cuerpo), { status: estado, headers: { ...cors, &#x27;Content-Type&#x27;: &#x27;application/json; charset=utf-8&#x27;, &#x27;Cache-Control&#x27;: &#x27;no-store&#x27; } });
+}
+async function cuerpoJson(req) {
+  if (req.method !== &#x27;POST&#x27;) return {};
+  const t = await req.text();
+  if (t.length &gt; 20000) falla(&#x27;Solicitud demasiado grande.&#x27;, 413);
+  if (!t) return {};
+  try { return JSON.parse(t); } catch { falla(&#x27;Formato de datos inválido.&#x27;); }
+}
+function telefonoLimpio(t) {
+  let d = String(t || &#x27;&#x27;).replace(/\D/g, &#x27;&#x27;);
+  if (d.length === 11 &amp;&amp; d.startsWith(&#x27;502&#x27;)) d = d.slice(3);
+  if (!/^[2-7]\d{7}$/.test(d)) falla(&#x27;Escriba un número de teléfono de Guatemala de 8 dígitos.&#x27;);
+  return d;
+}
+function pinValido(p) { const s = String(p || &#x27;&#x27;); if (!/^\d{4,6}$/.test(s)) falla(&#x27;El PIN debe tener de 4 a 6 números.&#x27;); return s; }
+function texto(v, min, max, nombre) {
+  const s = String(v ?? &#x27;&#x27;).replace(/\s+/g, &#x27; &#x27;).trim();
+  if (s.length &lt; min) falla(`Falta ${nombre}.`);
+  if (s.length &gt; max) falla(`${nombre[0].toUpperCase() + nombre.slice(1)} es demasiado largo.`);
+  return s;
+}
+function coord(v, lim, nombre) { const n = Number(v); if (!Number.isFinite(n) || Math.abs(n) &gt; lim) falla(`Ubicación inválida (${nombre}).`); return Math.round(n * 1e6) / 1e6; }
+function punto(p, nombre) {
+  if (!p || typeof p !== &#x27;object&#x27;) falla(`Falta ${nombre}.`);
+  return { txt: texto(p.txt, 2, 120, `la referencia de ${nombre}`), lat: coord(p.lat, 90, &#x27;latitud&#x27;), lng: coord(p.lng, 180, &#x27;longitud&#x27;) };
+}
+function km(a1, o1, a2, o2) {
+  const R = 6371, r = Math.PI / 180, da = (a2 - a1) * r, dob = (o2 - o1) * r;
+  const h = Math.sin(da / 2) ** 2 + Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin(dob / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function codigo4() { const b = new Uint32Array(1); crypto.getRandomValues(b); return String(1000 + (b[0] % 9000)); }
+function hex(buf) { return [...new Uint8Array(buf)].map(b =&gt; b.toString(16).padStart(2, &#x27;0&#x27;)).join(&#x27;&#x27;); }
+async function hashPin(pin, sal) {
+  const k = await crypto.subtle.importKey(&#x27;raw&#x27;, new TextEncoder().encode(pin), &#x27;PBKDF2&#x27;, false, [&#x27;deriveBits&#x27;]);
+  const bits = await crypto.subtle.deriveBits({ name: &#x27;PBKDF2&#x27;, hash: &#x27;SHA-256&#x27;, salt: new TextEncoder().encode(sal), iterations: 100000 }, k, 256);
+  return hex(bits);
+}
+function igualSeguro(a, b) { a = String(a); b = String(b); let d = a.length ^ b.length; for (let i = 0; i &lt; Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; }
+function inicioDiaGT(ts) { // medianoche en Guatemala (UTC-6, sin horario de verano)
+  const off = 6 * HORA; return Math.floor((ts - off) / DIA) * DIA + off;
+}
+const comisionPct = env =&gt; { const n = Number(env.COMISION); return Number.isFinite(n) &amp;&amp; n &gt;= 0 &amp;&amp; n &lt;= 50 ? n : 10; };
+
+async function bitacora(env, usuario, viaje, tipo, detalle) {
+  await env.DB.prepare(&#x27;INSERT INTO eventos (ts, usuario_id, viaje_id, tipo, detalle) VALUES (?,?,?,?,?)&#x27;).bind(ahora(), usuario || null, viaje || null, tipo, detalle ? String(detalle).slice(0, 300) : null).run();
+}
+
+// ---------- sesión ----------
+async function usuarioDe(req, env) {
+  const a = req.headers.get(&#x27;Authorization&#x27;) || &#x27;&#x27;;
+  const token = a.startsWith(&#x27;Bearer &#x27;) ? a.slice(7) : &#x27;&#x27;;
+  if (!token || token.length &lt; 30) falla(&#x27;Su sesión terminó. Entre de nuevo.&#x27;, 401, &#x27;sesion&#x27;);
+  const s = await env.DB.prepare(&#x27;SELECT s.usuario_id, s.expira, u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id WHERE s.token = ?&#x27;).bind(token).first();
+  if (!s || s.expira &lt; ahora()) falla(&#x27;Su sesión terminó. Entre de nuevo.&#x27;, 401, &#x27;sesion&#x27;);
+  if (s.estado === &#x27;suspendido&#x27; || s.estado === &#x27;rechazado&#x27;) falla(&#x27;Su cuenta no está habilitada. Comuníquese con GEA Drive.&#x27;, 403, &#x27;cuenta&#x27;);
+  s.token = token;
+  return s;
+}
+async function crearSesion(env, uid) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const t = ahora();
+  await env.DB.prepare(&#x27;INSERT INTO sesiones (token, usuario_id, creado, expira) VALUES (?,?,?,?)&#x27;).bind(token, uid, t, t + SESION_DIAS * DIA).run();
+  return token;
+}
+const pide = (u, rol) =&gt; { if (u.rol !== rol) falla(&#x27;Esta acción no corresponde a su tipo de cuenta.&#x27;, 403, &#x27;rol&#x27;); };
+
+function publico(u) {
+  if (!u) return null;
+  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, online: !!u.online,
+    calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
+}
+
+// ---------- mantenimiento ligero ----------
+async function vencerBusquedas(env) {
+  const limite = ahora() - BUSQUEDA_MIN * MIN;
+  await env.DB.prepare(&quot;UPDATE viajes SET estado = &#x27;sin_piloto&#x27; WHERE estado = &#x27;buscando&#x27; AND creado &lt; ?&quot;).bind(limite).run();
+  await env.DB.prepare(&quot;UPDATE ofertas SET estado = &#x27;vencida&#x27; WHERE estado = &#x27;pendiente&#x27; AND viaje_id IN (SELECT id FROM viajes WHERE estado &lt;&gt; &#x27;buscando&#x27;)&quot;).run();
+}
+
+// ---------- rutas ----------
+async function ruta(req, env, url) {
+  const p = url.pathname.replace(/\/+$/, &#x27;&#x27;) || &#x27;/&#x27;;
+  const m = req.method;
+  if (p === &#x27;/&#x27; || p === &#x27;/api&#x27; || p === &#x27;/api/salud&#x27;) return { cuerpo: { ok: true, servicio: &#x27;GEA Drive&#x27;, version: VERSION } };
+  if (!env.DB) falla(&#x27;El servidor no tiene conectada la base de datos.&#x27;, 500, &#x27;config&#x27;);
+
+  if (m === &#x27;POST&#x27; &amp;&amp; p === &#x27;/api/registro&#x27;) return registro(req, env);
+  if (m === &#x27;POST&#x27; &amp;&amp; p === &#x27;/api/entrar&#x27;) return entrar(req, env);
+  if (m === &#x27;POST&#x27; &amp;&amp; p === &#x27;/api/admin/entrar&#x27;) return adminEntrar(req, env);
+
+  const u = await usuarioDe(req, env);
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/yo&#x27;) return { cuerpo: { ok: true, usuario: publico(u), comision: comisionPct(env) } };
+  if (m === &#x27;POST&#x27; &amp;&amp; p === &#x27;/api/salir&#x27;) { await env.DB.prepare(&#x27;DELETE FROM sesiones WHERE token = ?&#x27;).bind(u.token).run(); return { cuerpo: { ok: true } }; }
+
+  await vencerBusquedas(env);
+
+  if (p.startsWith(&#x27;/api/admin/&#x27;)) { pide(u, &#x27;admin&#x27;); return admin(req, env, u, p, url); }
+
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/viaje/actual&#x27;) return viajeActual(env, u);
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/viajes&#x27;) return historial(env, u, url);
+  if (m === &#x27;POST&#x27; &amp;&amp; p === &#x27;/api/viajes&#x27;) return pedirViaje(req, env, u);
+
+  const mv = p.match(/^\/api\/viajes\/([0-9a-f-]{36})(?:\/(\w+))?$/);
+  if (mv) {
+    const [, id, accion] = mv;
+    if (m === &#x27;GET&#x27; &amp;&amp; !accion) return detalleViaje(env, u, id);
+    if (m === &#x27;POST&#x27; &amp;&amp; accion === &#x27;aceptar&#x27;) return aceptarOferta(req, env, u, id);
+    if (m === &#x27;POST&#x27; &amp;&amp; accion === &#x27;cancelar&#x27;) return cancelar(env, u, id);
+    if (m === &#x27;POST&#x27; &amp;&amp; accion === &#x27;calificar&#x27;) return calificar(req, env, u, id);
+    if (m === &#x27;POST&#x27; &amp;&amp; accion === &#x27;ofertar&#x27;) return ofertar(req, env, u, id);
+    if (m === &#x27;POST&#x27; &amp;&amp; accion === &#x27;estado&#x27;) return cambiarEstado(req, env, u, id);
+  }
+  if (m === &#x27;POST&#x27; &amp;&amp; p === &#x27;/api/piloto/estado&#x27;) return pilotoEstado(req, env, u);
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/piloto/solicitudes&#x27;) return solicitudes(env, u);
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/piloto/resumen&#x27;) return resumenPiloto(env, u);
+  falla(&#x27;Ruta no encontrada.&#x27;, 404, &#x27;ruta&#x27;);
+}
+
+async function registro(req, env) {
+  const b = await cuerpoJson(req);
+  const rol = b.rol === &#x27;piloto&#x27; ? &#x27;piloto&#x27; : b.rol === &#x27;pasajero&#x27; ? &#x27;pasajero&#x27; : falla(&#x27;Elija si es pasajero o piloto.&#x27;);
+  const nombre = texto(b.nombre, 2, 60, &#x27;su nombre&#x27;);
+  const tel = telefonoLimpio(b.telefono);
+  const pin = pinValido(b.pin);
+  let tipo = null, vehiculo = null, placa = null, estado = &#x27;activo&#x27;;
+  if (rol === &#x27;piloto&#x27;) {
+    tipo = TIPOS.includes(b.tipo) ? b.tipo : falla(&#x27;Elija el tipo de vehículo.&#x27;);
+    vehiculo = texto(b.vehiculo, 3, 60, &#x27;la marca y modelo del vehículo&#x27;);
+    placa = texto(b.placa, 4, 12, &#x27;la placa&#x27;).toUpperCase().replace(/\s/g, &#x27;&#x27;);
+    estado = &#x27;pendiente&#x27;;
+  }
+  const existe = await env.DB.prepare(&#x27;SELECT id FROM usuarios WHERE rol = ? AND telefono = ?&#x27;).bind(rol, tel).first();
+  if (existe) falla(&#x27;Ese teléfono ya tiene una cuenta. Use &quot;Entrar&quot;.&#x27;, 409, &#x27;existe&#x27;);
+  const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
+  await env.DB.prepare(&#x27;INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)&#x27;)
+    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, ahora()).run();
+  await bitacora(env, id, null, &#x27;registro&#x27;, rol);
+  const token = await crearSesion(env, id);
+  const u = await env.DB.prepare(&#x27;SELECT * FROM usuarios WHERE id = ?&#x27;).bind(id).first();
+  return { cuerpo: { ok: true, token, usuario: publico(u) }, estado: 201 };
+}
+
+async function entrar(req, env) {
+  const b = await cuerpoJson(req);
+  const rol = b.rol === &#x27;piloto&#x27; ? &#x27;piloto&#x27; : &#x27;pasajero&#x27;;
+  const tel = telefonoLimpio(b.telefono);
+  const pin = pinValido(b.pin);
+  const clave = rol + &#x27;:&#x27; + tel;
+  const fallos = await env.DB.prepare(&quot;SELECT COUNT(*) n FROM eventos WHERE tipo = &#x27;entrar_fallo&#x27; AND detalle = ? AND ts &gt; ?&quot;).bind(clave, ahora() - 15 * MIN).first();
+  if (fallos.n &gt;= 6) falla(&#x27;Demasiados intentos. Espere 15 minutos e intente de nuevo.&#x27;, 429, &#x27;intentos&#x27;);
+  const u = await env.DB.prepare(&#x27;SELECT * FROM usuarios WHERE rol = ? AND telefono = ?&#x27;).bind(rol, tel).first();
+  if (!u || !igualSeguro(await hashPin(pin, u.pin_sal), u.pin_hash)) {
+    await bitacora(env, null, null, &#x27;entrar_fallo&#x27;, clave);
+    falla(&#x27;Teléfono o PIN incorrecto.&#x27;, 401, &#x27;credenciales&#x27;);
+  }
+  if (u.estado === &#x27;suspendido&#x27; || u.estado === &#x27;rechazado&#x27;) falla(&#x27;Su cuenta no está habilitada. Comuníquese con GEA Drive.&#x27;, 403, &#x27;cuenta&#x27;);
+  const token = await crearSesion(env, u.id);
+  await bitacora(env, u.id, null, &#x27;entrar&#x27;, rol);
+  return { cuerpo: { ok: true, token, usuario: publico(u) } };
+}
+
+async function adminEntrar(req, env) {
+  const b = await cuerpoJson(req);
+  if (!env.ADMIN_CLAVE || String(env.ADMIN_CLAVE).length &lt; 8) falla(&#x27;Falta configurar la clave de administración en Cloudflare.&#x27;, 500, &#x27;config&#x27;);
+  const fallos = await env.DB.prepare(&quot;SELECT COUNT(*) n FROM eventos WHERE tipo = &#x27;admin_fallo&#x27; AND ts &gt; ?&quot;).bind(ahora() - 15 * MIN).first();
+  if (fallos.n &gt;= 8) falla(&#x27;Demasiados intentos. Espere 15 minutos.&#x27;, 429, &#x27;intentos&#x27;);
+  if (!igualSeguro(String(b.clave || &#x27;&#x27;), env.ADMIN_CLAVE)) { await bitacora(env, null, null, &#x27;admin_fallo&#x27;, null); falla(&#x27;Clave incorrecta.&#x27;, 401, &#x27;credenciales&#x27;); }
+  await env.DB.prepare(&quot;INSERT OR IGNORE INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, creado) VALUES (&#x27;admin&#x27;,&#x27;admin&#x27;,&#x27;Administración GEA Drive&#x27;,&#x27;00000000&#x27;,&#x27;-&#x27;,&#x27;-&#x27;,&#x27;activo&#x27;,?)&quot;).bind(ahora()).run();
+  const token = await crearSesion(env, &#x27;admin&#x27;);
+  await bitacora(env, &#x27;admin&#x27;, null, &#x27;admin_entrar&#x27;, null);
+  return { cuerpo: { ok: true, token } };
+}
+
+// ---------- pasajero ----------
+async function pedirViaje(req, env, u) {
+  pide(u, &#x27;pasajero&#x27;);
+  const b = await cuerpoJson(req);
+  const tipo = TIPOS.includes(b.tipo) ? b.tipo : falla(&#x27;Elija el tipo de vehículo.&#x27;);
+  const o = punto(b.origen, &#x27;el origen&#x27;), d = punto(b.destino, &#x27;el destino&#x27;);
+  const dist = km(o.lat, o.lng, d.lat, d.lng);
+  if (dist &lt; 0.1) falla(&#x27;El origen y el destino están demasiado cerca.&#x27;);
+  if (dist &gt; 80) falla(&#x27;El destino está demasiado lejos para este servicio.&#x27;);
+  const oferta = Math.round(Number(b.oferta));
+  if (!Number.isFinite(oferta) || oferta &lt; 5 || oferta &gt; 1000) falla(&#x27;La oferta debe estar entre Q5 y Q1,000.&#x27;);
+  const abierto = await env.DB.prepare(&quot;SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN (&#x27;buscando&#x27;,&#x27;aceptado&#x27;,&#x27;llego&#x27;,&#x27;en_viaje&#x27;)&quot;).bind(u.id).first();
+  if (abierto) falla(&#x27;Ya tiene un viaje en curso.&#x27;, 409, &#x27;en_curso&#x27;);
+  const id = nuevoId();
+  await env.DB.prepare(&#x27;INSERT INTO viajes (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, codigo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)&#x27;)
+    .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(dist * 100) / 100, oferta, codigo4(), ahora()).run();
+  await bitacora(env, u.id, id, &#x27;viaje_pedido&#x27;, `${tipo} Q${oferta}`);
+  return detalleViaje(env, u, id, 201);
+}
+
+async function viajeActual(env, u) {
+  let v = null;
+  if (u.rol === &#x27;pasajero&#x27;) {
+    v = await env.DB.prepare(&quot;SELECT id FROM viajes WHERE pasajero_id = ? AND (estado IN (&#x27;buscando&#x27;,&#x27;aceptado&#x27;,&#x27;llego&#x27;,&#x27;en_viaje&#x27;) OR (estado = &#x27;completado&#x27; AND calificacion IS NULL AND fin_ts &gt; ?)) ORDER BY creado DESC LIMIT 1&quot;).bind(u.id, ahora() - DIA).first();
+  } else if (u.rol === &#x27;piloto&#x27;) {
+    v = await env.DB.prepare(&quot;SELECT id FROM viajes WHERE piloto_id = ? AND estado IN (&#x27;aceptado&#x27;,&#x27;llego&#x27;,&#x27;en_viaje&#x27;) ORDER BY creado DESC LIMIT 1&quot;).bind(u.id).first();
+  }
+  if (!v) return { cuerpo: { ok: true, viaje: null } };
+  return detalleViaje(env, u, v.id);
+}
+
+async function detalleViaje(env, u, id, estado = 200) {
+  const v = await env.DB.prepare(&#x27;SELECT * FROM viajes WHERE id = ?&#x27;).bind(id).first();
+  if (!v) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+  const esPas = v.pasajero_id === u.id, esPil = v.piloto_id &amp;&amp; v.piloto_id === u.id;
+  if (!esPas &amp;&amp; !esPil &amp;&amp; u.rol !== &#x27;admin&#x27;) {
+    if (!(u.rol === &#x27;piloto&#x27; &amp;&amp; v.estado === &#x27;buscando&#x27;)) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+  }
+  const out = {
+    id: v.id, estado: v.estado, tipo: v.tipo, oferta: v.oferta, precio_final: v.precio_final, distancia_km: v.distancia_km,
+    origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
+    creado: v.creado, aceptado_ts: v.aceptado_ts, llego_ts: v.llego_ts, inicio_ts: v.inicio_ts, fin_ts: v.fin_ts, calificacion: v.calificacion,
+    cancelado_por: v.cancelado_por, vence: v.estado === &#x27;buscando&#x27; ? v.creado + BUSQUEDA_MIN * MIN : null
+  };
+  if (esPas || u.rol === &#x27;admin&#x27;) out.codigo = v.codigo;
+  if (v.piloto_id &amp;&amp; (esPas || esPil || u.rol === &#x27;admin&#x27;)) {
+    const pl = await env.DB.prepare(&#x27;SELECT * FROM usuarios WHERE id = ?&#x27;).bind(v.piloto_id).first();
+    out.piloto = publico(pl);
+    if (ACTIVOS.includes(v.estado) &amp;&amp; pl.lat != null &amp;&amp; pl.ubic_ts &gt; ahora() - UBIC_VIGENTE) out.piloto.ubicacion = { lat: pl.lat, lng: pl.lng, ts: pl.ubic_ts };
+  }
+  if (esPil || u.rol === &#x27;admin&#x27;) {
+    const pa = await env.DB.prepare(&#x27;SELECT nombre, telefono FROM usuarios WHERE id = ?&#x27;).bind(v.pasajero_id).first();
+    out.pasajero = { nombre: pa.nombre, telefono: ACTIVOS.includes(v.estado) || u.rol === &#x27;admin&#x27; ? pa.telefono : null };
+  }
+  if (esPas &amp;&amp; v.estado === &#x27;buscando&#x27;) {
+    const r = await env.DB.prepare(&quot;SELECT o.id, o.monto, o.creado, u.nombre, u.tipo, u.vehiculo, u.placa, u.calif_suma, u.calif_n, u.lat, u.lng, u.ubic_ts FROM ofertas o JOIN usuarios u ON u.id = o.piloto_id WHERE o.viaje_id = ? AND o.estado = &#x27;pendiente&#x27; ORDER BY o.monto ASC, o.creado ASC&quot;).bind(id).all();
+    out.ofertas = (r.results || []).map(o =&gt; ({ id: o.id, monto: o.monto, creado: o.creado, piloto: { nombre: o.nombre, tipo: o.tipo, vehiculo: o.vehiculo, placa: o.placa,
+      calificacion: o.calif_n ? Math.round(o.calif_suma / o.calif_n * 10) / 10 : null, viajes_calificados: o.calif_n,
+      km: o.lat != null &amp;&amp; o.ubic_ts &gt; ahora() - UBIC_VIGENTE ? Math.round(km(o.lat, o.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null } }));
+  }
+  if (u.rol === &#x27;piloto&#x27; &amp;&amp; v.estado === &#x27;buscando&#x27;) {
+    const mia = await env.DB.prepare(&#x27;SELECT monto, estado FROM ofertas WHERE viaje_id = ? AND piloto_id = ?&#x27;).bind(id, u.id).first();
+    out.mi_oferta = mia || null;
+  }
+  return { cuerpo: { ok: true, viaje: out }, estado };
+}
+
+async function aceptarOferta(req, env, u, id) {
+  pide(u, &#x27;pasajero&#x27;);
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare(&#x27;SELECT * FROM viajes WHERE id = ? AND pasajero_id = ?&#x27;).bind(id, u.id).first();
+  if (!v) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+  if (v.estado !== &#x27;buscando&#x27;) falla(&#x27;Este viaje ya no está buscando piloto.&#x27;, 409, &#x27;estado&#x27;);
+  const o = await env.DB.prepare(&quot;SELECT * FROM ofertas WHERE id = ? AND viaje_id = ? AND estado = &#x27;pendiente&#x27;&quot;).bind(String(b.oferta_id || &#x27;&#x27;), id).first();
+  if (!o) falla(&#x27;Esa oferta ya no está disponible.&#x27;, 409, &#x27;oferta&#x27;);
+  const ocupado = await env.DB.prepare(&quot;SELECT id FROM viajes WHERE piloto_id = ? AND estado IN (&#x27;aceptado&#x27;,&#x27;llego&#x27;,&#x27;en_viaje&#x27;)&quot;).bind(o.piloto_id).first();
+  if (ocupado) { await env.DB.prepare(&quot;UPDATE ofertas SET estado = &#x27;vencida&#x27; WHERE id = ?&quot;).bind(o.id).run(); falla(&#x27;Ese piloto acaba de tomar otro viaje. Elija otra oferta.&#x27;, 409, &#x27;ocupado&#x27;); }
+  const t = ahora();
+  const r = await env.DB.prepare(&quot;UPDATE viajes SET piloto_id = ?, precio_final = ?, estado = &#x27;aceptado&#x27;, aceptado_ts = ? WHERE id = ? AND estado = &#x27;buscando&#x27;&quot;).bind(o.piloto_id, o.monto, t, id).run();
+  if (!r.meta || r.meta.changes !== 1) falla(&#x27;Este viaje ya no está buscando piloto.&#x27;, 409, &#x27;estado&#x27;);
+  await env.DB.batch([
+    env.DB.prepare(&quot;UPDATE ofertas SET estado = &#x27;aceptada&#x27; WHERE id = ?&quot;).bind(o.id),
+    env.DB.prepare(&quot;UPDATE ofertas SET estado = &#x27;rechazada&#x27; WHERE viaje_id = ? AND id &lt;&gt; ? AND estado = &#x27;pendiente&#x27;&quot;).bind(id, o.id),
+    env.DB.prepare(&quot;UPDATE ofertas SET estado = &#x27;vencida&#x27; WHERE piloto_id = ? AND estado = &#x27;pendiente&#x27;&quot;).bind(o.piloto_id)
+  ]);
+  await bitacora(env, u.id, id, &#x27;oferta_aceptada&#x27;, `Q${o.monto}`);
+  return detalleViaje(env, u, id);
+}
+
+async function cancelar(env, u, id) {
+  const v = await env.DB.prepare(&#x27;SELECT * FROM viajes WHERE id = ?&#x27;).bind(id).first();
+  if (!v) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+  if (u.rol === &#x27;pasajero&#x27;) {
+    if (v.pasajero_id !== u.id) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+    if (![&#x27;buscando&#x27;, &#x27;aceptado&#x27;, &#x27;llego&#x27;].includes(v.estado)) falla(&#x27;Este viaje ya no se puede cancelar.&#x27;, 409, &#x27;estado&#x27;);
+  } else if (u.rol === &#x27;piloto&#x27;) {
+    if (v.piloto_id !== u.id) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+    if (![&#x27;aceptado&#x27;, &#x27;llego&#x27;].includes(v.estado)) falla(&#x27;Este viaje ya no se puede cancelar.&#x27;, 409, &#x27;estado&#x27;);
+  } else falla(&#x27;No permitido.&#x27;, 403);
+  await env.DB.batch([
+    env.DB.prepare(&quot;UPDATE viajes SET estado = &#x27;cancelado&#x27;, cancelado_por = ?, fin_ts = ? WHERE id = ?&quot;).bind(u.rol, ahora(), id),
+    env.DB.prepare(&quot;UPDATE ofertas SET estado = &#x27;vencida&#x27; WHERE viaje_id = ? AND estado = &#x27;pendiente&#x27;&quot;).bind(id)
+  ]);
+  await bitacora(env, u.id, id, &#x27;viaje_cancelado&#x27;, u.rol);
+  return detalleViaje(env, u, id);
+}
+
+async function calificar(req, env, u, id) {
+  pide(u, &#x27;pasajero&#x27;);
+  const b = await cuerpoJson(req);
+  const n = Math.round(Number(b.estrellas));
+  if (!(n &gt;= 1 &amp;&amp; n &lt;= 5)) falla(&#x27;Elija de 1 a 5 estrellas.&#x27;);
+  const comentario = b.comentario ? texto(b.comentario, 0, 300, &#x27;el comentario&#x27;) : null;
+  const v = await env.DB.prepare(&#x27;SELECT * FROM viajes WHERE id = ? AND pasajero_id = ?&#x27;).bind(id, u.id).first();
+  if (!v) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+  if (v.estado !== &#x27;completado&#x27;) falla(&#x27;Solo se califica un viaje completado.&#x27;, 409, &#x27;estado&#x27;);
+  if (v.calificacion != null) falla(&#x27;Este viaje ya fue calificado.&#x27;, 409, &#x27;calificado&#x27;);
+  await env.DB.batch([
+    env.DB.prepare(&#x27;UPDATE viajes SET calificacion = ?, comentario = ? WHERE id = ?&#x27;).bind(n, comentario, id),
+    env.DB.prepare(&#x27;UPDATE usuarios SET calif_suma = calif_suma + ?, calif_n = calif_n + 1 WHERE id = ?&#x27;).bind(n, v.piloto_id)
+  ]);
+  return detalleViaje(env, u, id);
+}
+
+async function historial(env, u, url) {
+  const lim = Math.min(50, Math.max(1, Number(url.searchParams.get(&#x27;limite&#x27;)) || 30));
+  const campo = u.rol === &#x27;piloto&#x27; ? &#x27;piloto_id&#x27; : &#x27;pasajero_id&#x27;;
+  const r = await env.DB.prepare(`SELECT v.id, v.estado, v.tipo, v.origen_txt, v.destino_txt, v.oferta, v.precio_final, v.creado, v.fin_ts, v.calificacion, p.nombre AS otro FROM viajes v LEFT JOIN usuarios p ON p.id = ${u.rol === &#x27;piloto&#x27; ? &#x27;v.pasajero_id&#x27; : &#x27;v.piloto_id&#x27;} WHERE v.${campo} = ? ORDER BY v.creado DESC LIMIT ?`).bind(u.id, lim).all();
+  return { cuerpo: { ok: true, viajes: r.results || [] } };
+}
+
+// ---------- piloto ----------
+function pidePilotoActivo(u) {
+  pide(u, &#x27;piloto&#x27;);
+  if (u.estado === &#x27;pendiente&#x27;) falla(&#x27;Su cuenta está en revisión. GEA Drive le avisará cuando esté aprobada.&#x27;, 403, &#x27;pendiente&#x27;);
+}
+async function pilotoEstado(req, env, u) {
+  pidePilotoActivo(u);
+  const b = await cuerpoJson(req);
+  const sets = [], vals = [];
+  if (typeof b.online === &#x27;boolean&#x27;) { sets.push(&#x27;online = ?&#x27;); vals.push(b.online ? 1 : 0); }
+  if (b.lat != null &amp;&amp; b.lng != null) { sets.push(&#x27;lat = ?&#x27;, &#x27;lng = ?&#x27;, &#x27;ubic_ts = ?&#x27;); vals.push(coord(b.lat, 90, &#x27;latitud&#x27;), coord(b.lng, 180, &#x27;longitud&#x27;), ahora()); }
+  if (!sets.length) falla(&#x27;Nada que actualizar.&#x27;);
+  await env.DB.prepare(`UPDATE usuarios SET ${sets.join(&#x27;, &#x27;)} WHERE id = ?`).bind(...vals, u.id).run();
+  if (typeof b.online === &#x27;boolean&#x27;) await bitacora(env, u.id, null, b.online ? &#x27;conectado&#x27; : &#x27;desconectado&#x27;, null);
+  const x = await env.DB.prepare(&#x27;SELECT * FROM usuarios WHERE id = ?&#x27;).bind(u.id).first();
+  return { cuerpo: { ok: true, usuario: publico(x) } };
+}
+
+async function solicitudes(env, u) {
+  pidePilotoActivo(u);
+  const ocupado = await env.DB.prepare(&quot;SELECT id FROM viajes WHERE piloto_id = ? AND estado IN (&#x27;aceptado&#x27;,&#x27;llego&#x27;,&#x27;en_viaje&#x27;)&quot;).bind(u.id).first();
+  if (!u.online || ocupado) return { cuerpo: { ok: true, solicitudes: [], ocupado: !!ocupado, online: !!u.online } };
+  const r = await env.DB.prepare(&quot;SELECT v.*, p.nombre AS pasajero FROM viajes v JOIN usuarios p ON p.id = v.pasajero_id WHERE v.estado = &#x27;buscando&#x27; AND v.tipo = ? ORDER BY v.creado DESC LIMIT 40&quot;).bind(u.tipo).all();
+  const mias = await env.DB.prepare(&quot;SELECT viaje_id, monto, estado FROM ofertas WHERE piloto_id = ? AND viaje_id IN (SELECT id FROM viajes WHERE estado = &#x27;buscando&#x27;)&quot;).bind(u.id).all();
+  const mapa = Object.fromEntries((mias.results || []).map(o =&gt; [o.viaje_id, o]));
+  const conUbic = u.lat != null &amp;&amp; u.ubic_ts &gt; ahora() - UBIC_VIGENTE;
+  const lista = (r.results || []).map(v =&gt; ({
+    id: v.id, tipo: v.tipo, oferta: v.oferta, distancia_km: v.distancia_km, creado: v.creado, vence: v.creado + BUSQUEDA_MIN * MIN,
+    pasajero: String(v.pasajero).split(&#x27; &#x27;)[0],
+    origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
+    km_a_origen: conUbic ? Math.round(km(u.lat, u.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null,
+    mi_oferta: mapa[v.id] || null
+  })).filter(s =&gt; s.km_a_origen == null || s.km_a_origen &lt;= RADIO_KM)
+    .sort((a, b) =&gt; (a.km_a_origen ?? 99) - (b.km_a_origen ?? 99));
+  return { cuerpo: { ok: true, solicitudes: lista, ocupado: false, online: true, con_ubicacion: conUbic } };
+}
+
+async function ofertar(req, env, u, id) {
+  pidePilotoActivo(u);
+  if (!u.online) falla(&#x27;Conéctese para ofrecer viajes.&#x27;, 409, &#x27;desconectado&#x27;);
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare(&#x27;SELECT * FROM viajes WHERE id = ?&#x27;).bind(id).first();
+  if (!v || v.estado !== &#x27;buscando&#x27;) falla(&#x27;Esta solicitud ya no está disponible.&#x27;, 409, &#x27;estado&#x27;);
+  if (v.tipo !== u.tipo) falla(&#x27;Esta solicitud es para otro tipo de vehículo.&#x27;, 409, &#x27;tipo&#x27;);
+  const ocupado = await env.DB.prepare(&quot;SELECT id FROM viajes WHERE piloto_id = ? AND estado IN (&#x27;aceptado&#x27;,&#x27;llego&#x27;,&#x27;en_viaje&#x27;)&quot;).bind(u.id).first();
+  if (ocupado) falla(&#x27;Termine su viaje actual antes de ofrecer otro.&#x27;, 409, &#x27;ocupado&#x27;);
+  const monto = Math.round(Number(b.monto));
+  if (!Number.isFinite(monto) || monto &lt; v.oferta || monto &gt; Math.max(v.oferta * 3, v.oferta + 50)) falla(`Ofrezca entre Q${v.oferta} y Q${Math.max(v.oferta * 3, v.oferta + 50)}.`);
+  const t = ahora();
+  await env.DB.prepare(&quot;INSERT INTO ofertas (id, viaje_id, piloto_id, monto, estado, creado) VALUES (?,?,?,?, &#x27;pendiente&#x27;, ?) ON CONFLICT(viaje_id, piloto_id) DO UPDATE SET monto = excluded.monto, estado = &#x27;pendiente&#x27;, creado = excluded.creado&quot;).bind(nuevoId(), id, u.id, monto, t).run();
+  await bitacora(env, u.id, id, &#x27;oferta&#x27;, `Q${monto}`);
+  return { cuerpo: { ok: true, monto } };
+}
+
+async function cambiarEstado(req, env, u, id) {
+  pidePilotoActivo(u);
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare(&#x27;SELECT * FROM viajes WHERE id = ? AND piloto_id = ?&#x27;).bind(id, u.id).first();
+  if (!v) falla(&#x27;Viaje no encontrado.&#x27;, 404, &#x27;viaje&#x27;);
+  const t = ahora();
+  if (b.estado === &#x27;llego&#x27;) {
+    if (v.estado !== &#x27;aceptado&#x27;) falla(&#x27;Este paso ya no corresponde.&#x27;, 409, &#x27;estado&#x27;);
+    await env.DB.prepare(&quot;UPDATE viajes SET estado = &#x27;llego&#x27;, llego_ts = ? WHERE id = ?&quot;).bind(t, id).run();
+  } else if (b.estado === &#x27;en_viaje&#x27;) {
+    if (v.estado !== &#x27;llego&#x27; &amp;&amp; v.estado !== &#x27;aceptado&#x27;) falla(&#x27;Este paso ya no corresponde.&#x27;, 409, &#x27;estado&#x27;);
+    if (String(b.codigo || &#x27;&#x27;).trim() !== v.codigo) { await bitacora(env, u.id, id, &#x27;codigo_fallo&#x27;, null); falla(&#x27;El código no coincide. Pídaselo de nuevo al pasajero.&#x27;, 400, &#x27;codigo&#x27;); }
+    await env.DB.prepare(&quot;UPDATE viajes SET estado = &#x27;en_viaje&#x27;, inicio_ts = ?, llego_ts = COALESCE(llego_ts, ?) WHERE id = ?&quot;).bind(t, t, id).run();
+  } else if (b.estado === &#x27;completado&#x27;) {
+    if (v.estado !== &#x27;en_viaje&#x27;) falla(&#x27;Primero inicie el viaje con el código del pasajero.&#x27;, 409, &#x27;estado&#x27;);
+    await env.DB.prepare(&quot;UPDATE viajes SET estado = &#x27;completado&#x27;, fin_ts = ? WHERE id = ?&quot;).bind(t, id).run();
+  } else falla(&#x27;Estado inválido.&#x27;);
+  await bitacora(env, u.id, id, &#x27;estado&#x27;, b.estado);
+  return detalleViaje(env, u, id);
+}
+
+async function resumenPiloto(env, u) {
+  pide(u, &#x27;piloto&#x27;);
+  const pct = comisionPct(env), t = ahora(), hoy = inicioDiaGT(t), semana = hoy - 6 * DIA;
+  const q = async desde =&gt; env.DB.prepare(&quot;SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE piloto_id = ? AND estado = &#x27;completado&#x27; AND fin_ts &gt;= ?&quot;).bind(u.id, desde).first();
+  const [h, s] = [await q(hoy), await q(semana)];
+  const dias = await env.DB.prepare(&quot;SELECT fin_ts, precio_final FROM viajes WHERE piloto_id = ? AND estado = &#x27;completado&#x27; AND fin_ts &gt;= ?&quot;).bind(u.id, semana).all();
+  const porDia = Array.from({ length: 7 }, (_, i) =&gt; ({ dia: semana + i * DIA, total: 0, n: 0 }));
+  for (const r of dias.results || []) { const i = Math.floor((inicioDiaGT(r.fin_ts) - semana) / DIA); if (porDia[i]) { porDia[i].total += r.precio_final; porDia[i].n++; } }
+  const c = x =&gt; Math.round(x * pct) / 100;
+  return { cuerpo: { ok: true, comision_pct: pct,
+    hoy: { viajes: h.n, cobrado: h.total, comision: c(h.total), neto: h.total - c(h.total) },
+    semana: { viajes: s.n, cobrado: s.total, comision: c(s.total), neto: s.total - c(s.total) },
+    por_dia: porDia, calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null } };
+}
+
+// ---------- administración ----------
+async function admin(req, env, u, p, url) {
+  const m = req.method, pct = comisionPct(env), t = ahora(), hoy = inicioDiaGT(t);
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/admin/resumen&#x27;) {
+    const uno = (sql, ...a) =&gt; env.DB.prepare(sql).bind(...a).first();
+    const comp = await uno(&quot;SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE estado = &#x27;completado&#x27; AND fin_ts &gt;= ?&quot;, hoy);
+    const semana = await uno(&quot;SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE estado = &#x27;completado&#x27; AND fin_ts &gt;= ?&quot;, hoy - 6 * DIA);
+    const sinPil = await uno(&quot;SELECT COUNT(*) n FROM viajes WHERE estado = &#x27;sin_piloto&#x27; AND creado &gt;= ?&quot;, hoy);
+    const pedidos = await uno(&#x27;SELECT COUNT(*) n FROM viajes WHERE creado &gt;= ?&#x27;, hoy);
+    const curso = await uno(&quot;SELECT COUNT(*) n FROM viajes WHERE estado IN (&#x27;buscando&#x27;,&#x27;aceptado&#x27;,&#x27;llego&#x27;,&#x27;en_viaje&#x27;)&quot;);
+    const pil = await uno(&quot;SELECT SUM(estado = &#x27;activo&#x27;) activos, SUM(estado = &#x27;pendiente&#x27;) pendientes, SUM(estado = &#x27;activo&#x27; AND online = 1 AND ubic_ts &gt; ?) conectados FROM usuarios WHERE rol = &#x27;piloto&#x27;&quot;, t - UBIC_VIGENTE);
+    const pas = await uno(&quot;SELECT COUNT(*) n FROM usuarios WHERE rol = &#x27;pasajero&#x27;&quot;);
+    const espera = await uno(&quot;SELECT AVG(llego_ts - aceptado_ts) ms FROM viajes WHERE llego_ts IS NOT NULL AND aceptado_ts &gt;= ?&quot;, hoy - 6 * DIA);
+    const repiten = await uno(&quot;SELECT COUNT(*) total, SUM(n &gt; 1) repiten FROM (SELECT pasajero_id, COUNT(*) n FROM viajes WHERE estado = &#x27;completado&#x27; GROUP BY pasajero_id)&quot;);
+    const dias = await env.DB.prepare(&quot;SELECT fin_ts, precio_final FROM viajes WHERE estado = &#x27;completado&#x27; AND fin_ts &gt;= ?&quot;).bind(hoy - 13 * DIA).all();
+    const serie = Array.from({ length: 14 }, (_, i) =&gt; ({ dia: hoy - (13 - i) * DIA, viajes: 0, cobrado: 0 }));
+    for (const r of dias.results || []) { const i = 13 - Math.floor((hoy - inicioDiaGT(r.fin_ts)) / DIA); if (serie[i]) { serie[i].viajes++; serie[i].cobrado += r.precio_final; } }
+    const c = x =&gt; Math.round(x * pct) / 100;
+    return { cuerpo: { ok: true, comision_pct: pct,
+      hoy: { pedidos: pedidos.n, completados: comp.n, cobrado: comp.total, comision: c(comp.total), sin_piloto: sinPil.n },
+      semana: { completados: semana.n, cobrado: semana.total, comision: c(semana.total) },
+      en_curso: curso.n, pilotos: { activos: pil.activos || 0, pendientes: pil.pendientes || 0, conectados: pil.conectados || 0 }, pasajeros: pas.n,
+      espera_min: espera.ms ? Math.round(espera.ms / MIN * 10) / 10 : null,
+      pasajeros_que_repiten: repiten.total ? { total: repiten.total, repiten: repiten.repiten || 0 } : { total: 0, repiten: 0 },
+      serie } };
+  }
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/admin/pilotos&#x27;) {
+    const r = await env.DB.prepare(&quot;SELECT * FROM usuarios WHERE rol = &#x27;piloto&#x27; ORDER BY CASE estado WHEN &#x27;pendiente&#x27; THEN 0 WHEN &#x27;activo&#x27; THEN 1 ELSE 2 END, creado DESC&quot;).all();
+    const sem = await env.DB.prepare(&quot;SELECT piloto_id, COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE estado = &#x27;completado&#x27; AND fin_ts &gt;= ? GROUP BY piloto_id&quot;).bind(hoy - 6 * DIA).all();
+    const s = Object.fromEntries((sem.results || []).map(x =&gt; [x.piloto_id, x]));
+    return { cuerpo: { ok: true, pilotos: (r.results || []).map(x =&gt; ({ ...publico(x), creado: x.creado, conectado: !!(x.online &amp;&amp; x.ubic_ts &gt; t - UBIC_VIGENTE),
+      semana: { viajes: s[x.id]?.n || 0, cobrado: s[x.id]?.total || 0, comision: Math.round((s[x.id]?.total || 0) * pct) / 100 } })) } };
+  }
+  if (m === &#x27;POST&#x27; &amp;&amp; p === &#x27;/api/admin/piloto&#x27;) {
+    const b = await cuerpoJson(req);
+    const estado = [&#x27;activo&#x27;, &#x27;rechazado&#x27;, &#x27;suspendido&#x27;].includes(b.estado) ? b.estado : falla(&#x27;Estado inválido.&#x27;);
+    const r = await env.DB.prepare(&quot;UPDATE usuarios SET estado = ?, online = CASE WHEN ? = &#x27;activo&#x27; THEN online ELSE 0 END WHERE id = ? AND rol = &#x27;piloto&#x27;&quot;).bind(estado, estado, String(b.id || &#x27;&#x27;)).run();
+    if (!r.meta || r.meta.changes !== 1) falla(&#x27;Piloto no encontrado.&#x27;, 404);
+    if (estado !== &#x27;activo&#x27;) await env.DB.prepare(&#x27;DELETE FROM sesiones WHERE usuario_id = ?&#x27;).bind(String(b.id)).run();
+    await bitacora(env, &#x27;admin&#x27;, null, &#x27;piloto_&#x27; + estado, String(b.id));
+    return { cuerpo: { ok: true } };
+  }
+  if (m === &#x27;GET&#x27; &amp;&amp; p === &#x27;/api/admin/viajes&#x27;) {
+    const lim = Math.min(100, Math.max(1, Number(url.searchParams.get(&#x27;limite&#x27;)) || 50));
+    const r = await env.DB.prepare(&#x27;SELECT v.id, v.estado, v.tipo, v.origen_txt, v.destino_txt, v.oferta, v.precio_final, v.distancia_km, v.creado, v.fin_ts, v.calificacion, v.cancelado_por, pa.nombre pasajero, pi.nombre piloto FROM viajes v JOIN usuarios pa ON pa.id = v.pasajero_id LEFT JOIN usuarios pi ON pi.id = v.piloto_id ORDER BY v.creado DESC LIMIT ?&#x27;).bind(lim).all();
+    return { cuerpo: { ok: true, viajes: r.results || [] } };
+  }
+  falla(&#x27;Ruta no encontrada.&#x27;, 404, &#x27;ruta&#x27;);
+}
+</textarea>
+<div class="tarjeta"><ol>
+<li>Toque el botón rojo de arriba para copiar el código.</li>
+<li>En Cloudflare: <b>Workers &amp; Pages</b> → <b>Create</b> → <b>Start with Hello World!</b> → nombre <code>gea-drive-api</code> → <b>Deploy</b>.</li>
+<li>Toque <b>Edit code</b>. Mantenga presionado dentro del código → <b>Seleccionar todo</b> → bórrelo → mantenga presionado → <b>Pegar</b>. Toque <b>Deploy</b>.</li>
+<li>Vuelva al Worker → <b>Settings</b> (Configuración) → <b>Bindings</b> → <b>Add binding</b> → <b>D1 database</b>. Variable name: <code>DB</code>. Database: <code>gea-drive</code>. Guarde.</li>
+<li>En <b>Settings</b> → <b>Variables and Secrets</b> → <b>Add</b> → tipo <b>Secret</b>. Name: <code>ADMIN_CLAVE</code>. Value: su clave del panel (mínimo 8 caracteres). Guarde y <b>Deploy</b>.</li>
+<li>Copie la dirección del Worker (termina en <code>.workers.dev</code>) y envíesela a Claude.</li>
+</ol></div>
+</div>
+<script>
+document.getElementById('cp').onclick=async()=>{const t=document.getElementById('t');try{await navigator.clipboard.writeText(t.value)}catch(e){t.focus();t.select();document.execCommand('copy')}document.getElementById('ok').hidden=false;};
+</script></body></html>
