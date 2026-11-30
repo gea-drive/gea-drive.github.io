@@ -162,11 +162,35 @@ const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Piloto
 const VISTAS = {};
 let pendientes = 0;
 function panel() {
-  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA <span>Drive</span> · Administración</h1><button id="ref">Actualizar</button><button id="salir">Salir</button></header>
+  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA <span>Drive</span> · Administración</h1><button id="avi" hidden>Activar avisos</button><button id="ref">Actualizar</button><button id="salir">Salir</button></header>
     <nav class="pest" id="pest" aria-label="Secciones"></nav><main id="m"></main>`;
   $('#salir').onclick = () => { api('POST', '/api/salir').catch(() => {}); token = null; guardar(null); login(); };
   $('#ref').onclick = () => mostrar();
+  avisosPanel();
   mostrar();
+}
+/* ---------- avisos al administrador (nuevos pilotos por revisar) ---------- */
+function avisosPanel() {
+  const b = $('#avi');
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) || location.protocol !== 'https:') return;
+  const suscribir = async pedir => {
+    let p = Notification.permission;
+    if (p === 'default' && pedir) p = await Notification.requestPermission();
+    if (p !== 'granted') return p;
+    const reg = await (await navigator.serviceWorker.getRegistration('../') || await navigator.serviceWorker.register('../sw.js', { scope: '../' }), navigator.serviceWorker.ready);
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) { const { clave } = await api('GET', '/api/push/clave'); let x = clave.replace(/-/g, '+').replace(/_/g, '/'); x += '='.repeat((4 - x.length % 4) % 4); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(x), c => c.charCodeAt(0)) }); }
+    await api('POST', '/api/push/suscribir', sub.toJSON());
+    return 'granted';
+  };
+  if (Notification.permission === 'granted') { suscribir(false).catch(() => {}); b.hidden = false; b.textContent = 'Probar aviso'; }
+  else if (Notification.permission === 'default') b.hidden = false;
+  b.onclick = () => accion(b, async () => {
+    const r = await suscribir(true);
+    if (r !== 'granted') { toast('Los avisos quedaron bloqueados en este navegador.'); b.hidden = true; return; }
+    b.textContent = 'Probar aviso';
+    const j = await api('POST', '/api/push/prueba'); toast(j.enviados ? 'Aviso de prueba enviado.' : 'No se pudo entregar el aviso de prueba.');
+  });
 }
 const actual = () => { const h = location.hash.slice(1); return PEST.some(p => p[0] === h) ? h : 'resumen'; };
 function pintarPest() { const a = actual(); $('#pest').innerHTML = PEST.map(([k, n]) => `<a href="#${k}" class="${k === a ? 'on' : ''}">${n}${k === 'pilotos' && pendientes ? `<i>${pendientes}</i>` : ''}</a>`).join(''); }

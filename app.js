@@ -78,7 +78,7 @@ async function api(metodo, ruta, cuerpo) {
   return j;
 }
 function cerrarSesion(avisar = true) {
-  if (avisar && S.sesion) api('POST', '/api/salir').catch(() => {});
+  if (avisar && S.sesion) { const ses = S.sesion; quitarAvisos().finally(() => { if (S.sesion === ses || !S.sesion) fetch(API + '/api/salir', { method: 'POST', headers: { Authorization: 'Bearer ' + ses.token } }).catch(() => {}); }); }
   detenerGeo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null);
   location.hash = '#/'; render();
 }
@@ -118,6 +118,29 @@ function compartirUbicacion(viajeId, alMover, alFallar) {
   }, e => { if (alFallar) alFallar(e); }, { enableHighAccuracy: true, maximumAge: 10000 });
 }
 function detenerCompartir() { if (S.geoPas != null) { navigator.geolocation.clearWatch(S.geoPas); S.geoPas = null; } }
+
+/* ---------- notificaciones (Web Push) ---------- */
+const avisosPosibles = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && location.protocol === 'https:';
+const avisosEstado = () => !avisosPosibles() ? 'no' : Notification.permission; // granted | denied | default | no
+const b64aBytes = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+async function registroSW() { return navigator.serviceWorker.getRegistration() .then(r => r || navigator.serviceWorker.register('sw.js')).then(() => navigator.serviceWorker.ready); }
+// pedir = true solo cuando el usuario tocó algo (Chrome exige un toque para preguntar)
+async function activarAvisos(pedir) {
+  if (!S.sesion || !avisosPosibles()) return 'no';
+  let p = Notification.permission;
+  if (p === 'default' && pedir) { try { p = await Notification.requestPermission(); } catch { p = 'default'; } }
+  if (p !== 'granted') return p;
+  try {
+    const reg = await registroSW();
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) { const { clave } = await api('GET', '/api/push/clave'); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) }); }
+    await api('POST', '/api/push/suscribir', sub.toJSON());
+    return 'granted';
+  } catch (e) { return 'error'; }
+}
+async function quitarAvisos() {
+  try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) { await api('POST', '/api/push/quitar', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch {}
+}
 
 /* ---------- ruta por calles (servicio OSRM gratuito; si falla, línea recta) ---------- */
 const RUTEO = String(C.rutas ?? 'https://router.project-osrm.org').replace(/\/+$/, '');
@@ -378,6 +401,7 @@ function vPedir() {
     $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + 1); pinta(); };
     $('#cam').onclick = e => { e.preventDefault(); P.paso = 'destino'; vPedir(); };
     $('#ok').onclick = () => conBoton($('#ok'), async () => {
+      if (avisosEstado() === 'default') activarAvisos(true);
       try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: P.origen, destino: P.destino, oferta: P.oferta, distancia_km: P.distKm || undefined }); S.vistos = new Set(); vOfertas(j.viaje); }
       catch (e) { if (e.codigo === 'en_curso') return render(); errorEn($('#err'), e); }
     });
@@ -535,10 +559,22 @@ function vCuenta() {
     <a class="op" href="tel:110"><span class="ic">${ic('alerta')}</span><span><b>Emergencia: PNC 110</b><small>Llame si se siente en peligro.</small></span></a>
     ${sop ? `<a class="op" href="https://wa.me/502${sop}" target="_blank" rel="noopener"><span class="ic">${ic('chat')}</span><span><b>Soporte GEA Drive</b><small>WhatsApp ${sop.slice(0, 4)}-${sop.slice(4)}</small></span></a>` : ''}
     <p class="etq" style="margin-top:18px">Preferencias</p>
+    <button class="op" id="avi"><span class="ic">${ic('alerta')}</span><span><b>Notificaciones</b><small id="aviT"></small></span></button>
     <button class="op" id="son"><span class="ic">${ic('sonido')}</span><span><b>Sonido al abrir la app</b><small id="sonT">${sonidoOn() ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'}</small></span></button>
     <button class="op" id="salir" style="margin-bottom:20px"><span class="ic">${ic('salir')}</span><span><b>Salir</b><small>Cerrar sesión en este teléfono</small></span></button>
   </div></div>${piloto ? navC('cuenta') : navP('cuenta')}</section>`;
   $('#salir').onclick = () => { if (confirmar('¿Cerrar sesión?')) cerrarSesion(); };
+  const textoAvisos = () => ({ granted: 'Activadas · toque para enviar una prueba', default: 'Desactivadas · toque para activarlas', denied: 'Bloqueadas en este teléfono · toque para ver cómo activarlas', no: 'Instale GEA Drive como app para recibirlas' })[avisosEstado()] || '';
+  $('#aviT').textContent = textoAvisos();
+  $('#avi').onclick = () => conBoton($('#avi'), async () => {
+    const e = avisosEstado();
+    if (e === 'no') { location.href = 'instalar/'; return; }
+    if (e === 'denied') { toast('Abra Ajustes del teléfono → Aplicaciones → GEA Drive (o Chrome) → Notificaciones, y actívelas.', 7000); return; }
+    const r = await activarAvisos(true);
+    if (r === 'granted') { try { const j = await api('POST', '/api/push/prueba'); toast(j.enviados ? 'Prueba enviada. Debe llegarle en unos segundos.' : 'No se pudo entregar la prueba. Intente de nuevo.', 4500); } catch (er) { toast(er.message); } }
+    else if (r === 'error') toast('No se pudieron activar. Revise su conexión e intente de nuevo.');
+    $('#aviT').textContent = textoAvisos();
+  });
   $('#son').onclick = () => { const on = !sonidoOn(); try { localStorage.setItem('gd.sonido', on ? '1' : '0'); } catch {} $('#sonT').textContent = on ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'; if (on) { try { const a = new Audio('sonido-inicio.mp3'); a.volume = .8; a.play().catch(() => {}); } catch {} } };
 }
 
@@ -552,9 +588,11 @@ async function vPiloto() {
     app.innerHTML = `<section class="pant">${cab('Registro en revisión')}<div class="scroll"><div class="sec col">
       <div class="tarjeta"><b>Gracias, ${esc(primerNombre(u.nombre))}.</b><p class="mut" style="margin-top:6px">GEA Drive revisará en persona sus documentos y su vehículo. Le avisaremos por WhatsApp cuando su cuenta esté activa.</p></div>
       <div class="tarjeta"><p class="etq">Lleve a la revisión</p>${['DPI vigente', 'Licencia de conducir vigente', 'Tarjeta de circulación del vehículo', 'Su vehículo en buen estado'].map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
+      ${avisosEstado() === 'granted' ? '<p class="mut peq" style="text-align:center">Le enviaremos una notificación cuando su cuenta esté aprobada.</p>' : avisosEstado() === 'default' ? '<button class="btn rojo" id="av">Avisarme cuando me aprueben</button>' : ''}
       <button class="btn borde" id="re">Revisar si ya fue aprobada</button>
     </div></div>${navC('piloto')}</section>`;
     $('#re').onclick = () => conBoton($('#re'), async () => { await vPiloto(); });
+    $('#av') && ($('#av').onclick = () => conBoton($('#av'), async () => { const r = await activarAvisos(true); toast(r === 'granted' ? 'Listo. Le avisaremos por notificación.' : 'No se activaron las notificaciones. Puede hacerlo en Cuenta.', 4500); vPiloto(); }));
     return;
   }
   let j; try { j = await api('GET', '/api/viaje/actual'); } catch (e) { return vFalla(e, navC('piloto')); }
@@ -600,7 +638,8 @@ async function vPiloto() {
   $('#sw').onclick = () => conBoton($('#sw'), async () => {
     const quiere = !S.online, b = { online: quiere };
     if (quiere) { try { const p = await ubicacionActual(); b.lat = p[0]; b.lng = p[1]; S.ultimaUbic = p; } catch (e) { toast(e.message + ' Igual verá las solicitudes, sin distancia.', 5000); } }
-    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); vPiloto(); } catch (e) { toast(e.message); }
+    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); vPiloto(); } catch (e) { toast(e.message); return; }
+    if (quiere && avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') toast('Listo: le avisaremos de nuevas solicitudes aunque la app esté cerrada.', 4500); });
   });
 }
 
@@ -703,5 +742,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; }
 aplicarAjustes(leer('geadrive.ajustes'));
 if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte }); } }).catch(() => {});
+if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 render();
 })();

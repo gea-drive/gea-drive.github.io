@@ -5,7 +5,9 @@
 //   ORIGENES    → (opcional) direcciones permitidas, separadas por coma. Por defecto https://gea-drive.github.io
 //   COMISION    → (opcional) porcentaje de comisión de GEA Drive. Por defecto 10
 
-const VERSION = '1.2.0';
+import { notificar, vapid, endpointValido } from './push.js';
+
+const VERSION = '1.3.0';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -18,7 +20,8 @@ const ACTIVOS = ['aceptado', 'llego', 'en_viaje'];
 const ZONA = 'America/Guatemala';
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, envBase, ctx) {
+    const env = Object.create(envBase); env.ctx = ctx;   // ctx permite enviar avisos sin demorar la respuesta
     const cors = corsDe(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
@@ -158,6 +161,8 @@ const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS eventos (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, usuario_id TEXT, viaje_id TEXT, tipo TEXT NOT NULL, detalle TEXT)`,
   `CREATE TABLE IF NOT EXISTS recorrido (id INTEGER PRIMARY KEY AUTOINCREMENT, viaje_id TEXT NOT NULL REFERENCES viajes(id), quien TEXT NOT NULL CHECK (quien IN ('piloto','pasajero')), estado TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_recorrido_viaje ON recorrido(viaje_id, ts)`,
+  `CREATE TABLE IF NOT EXISTS suscripciones (endpoint TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ix_susc_usr ON suscripciones(usuario_id)`,
   `CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS pagos (id TEXT PRIMARY KEY, piloto_id TEXT NOT NULL REFERENCES usuarios(id), monto REAL NOT NULL, nota TEXT, anulado INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_pagos_piloto ON pagos(piloto_id, creado)`,
@@ -190,6 +195,7 @@ async function ruta(req, env, url) {
   await asegurarEsquema(env);
   await cargarAjustes(env);
   if (m === 'GET' && p === '/api/ajustes') return { cuerpo: { ok: true, ...ajustesPublicos(env) } };
+  if (m === 'GET' && p === '/api/push/clave') return { cuerpo: { ok: true, clave: (await vapid(env)).publica } };
 
   if (m === 'POST' && p === '/api/registro') return registro(req, env);
   if (m === 'POST' && p === '/api/entrar') return entrar(req, env);
@@ -197,6 +203,26 @@ async function ruta(req, env, url) {
 
   const u = await usuarioDe(req, env);
   if (m === 'GET' && p === '/api/yo') return { cuerpo: { ok: true, usuario: publico(u), comision: comisionPct(env) } };
+  if (m === 'POST' && p === '/api/push/suscribir') {
+    const b = await cuerpoJson(req);
+    const e = String(b.endpoint || ''), k = b.keys || {};
+    if (!endpointValido(e) || !/^[\w-]{80,100}$/.test(k.p256dh || '') || !/^[\w-]{20,24}$/.test(k.auth || '')) falla('Suscripción inválida.');
+    await env.DB.prepare('INSERT INTO suscripciones (endpoint, usuario_id, p256dh, auth, creado) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET usuario_id = excluded.usuario_id, p256dh = excluded.p256dh, auth = excluded.auth, creado = excluded.creado').bind(e, u.id, k.p256dh, k.auth, ahora()).run();
+    await env.DB.prepare('DELETE FROM suscripciones WHERE usuario_id = ? AND endpoint NOT IN (SELECT endpoint FROM suscripciones WHERE usuario_id = ? ORDER BY creado DESC LIMIT 5)').bind(u.id, u.id).run();
+    return { cuerpo: { ok: true } };
+  }
+  if (m === 'POST' && p === '/api/push/quitar') {
+    const b = await cuerpoJson(req);
+    await env.DB.prepare('DELETE FROM suscripciones WHERE endpoint = ? AND usuario_id = ?').bind(String(b.endpoint || ''), u.id).run();
+    return { cuerpo: { ok: true } };
+  }
+  if (m === 'POST' && p === '/api/push/prueba') {
+    const n = await env.DB.prepare('SELECT COUNT(*) n FROM suscripciones WHERE usuario_id = ?').bind(u.id).first();
+    if (!n.n) falla('Este teléfono todavía no tiene las notificaciones activadas.', 409, 'sin_avisos');
+    env.ctx = null;   // la prueba espera el resultado para informarlo
+    const r = await notificar(env, [u.id], { titulo: 'GEA Drive', cuerpo: 'Las notificaciones funcionan. Aquí le avisaremos de sus viajes.', url: u.rol === 'admin' ? '/admin/' : '/', tag: 'prueba' });
+    return { cuerpo: { ok: true, enviados: r.filter(x => x >= 200 && x < 300).length, total: r.length } };
+  }
   if (m === 'POST' && p === '/api/salir') { await env.DB.prepare('DELETE FROM sesiones WHERE token = ?').bind(u.token).run(); return { cuerpo: { ok: true } }; }
 
   await vencerBusquedas(env);
@@ -243,6 +269,7 @@ async function registro(req, env) {
   await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, ahora()).run();
   await bitacora(env, id, null, 'registro', rol);
+  if (rol === 'piloto') await notificar(env, ['admin'], { titulo: 'Nuevo piloto por revisar', cuerpo: `${nombre} · ${vehiculo} · placa ${placa}`, url: '/admin/#pilotos', tag: 'pilotos' });
   const token = await crearSesion(env, id);
   const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(id).first();
   return { cuerpo: { ok: true, token, usuario: publico(u) }, estado: 201 };
@@ -299,6 +326,10 @@ async function pedirViaje(req, env, u) {
   await env.DB.prepare('INSERT INTO viajes (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, codigo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(distCalle * 100) / 100, oferta, codigo4(), ahora()).run();
   await bitacora(env, u.id, id, 'viaje_pedido', `${tipo} Q${oferta}`);
+  // aviso a los pilotos libres y cercanos de ese tipo de vehículo
+  const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje'))").bind(tipo, ahora() - UBIC_VIGENTE).all();
+  const ids = (cerca.results || []).filter(x => km(x.lat, x.lng, o.lat, o.lng) <= RADIO_KM).map(x => x.id);
+  await notificar(env, ids, { titulo: `Nueva solicitud · Q${oferta}`, cuerpo: `${o.txt} → ${d.txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: BUSQUEDA_MIN * 60 });
   return detalleViaje(env, u, id, 201);
 }
 
@@ -371,6 +402,7 @@ async function aceptarOferta(req, env, u, id) {
     env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE piloto_id = ? AND estado = 'pendiente'").bind(o.piloto_id)
   ]);
   await bitacora(env, u.id, id, 'oferta_aceptada', `Q${o.monto}`);
+  await notificar(env, [o.piloto_id], { titulo: `¡Viaje asignado! Q${o.monto}`, cuerpo: `${String(u.nombre).split(' ')[0]} lo espera en ${v.origen_txt}.`, url: '/#/piloto', tag: 'viaje-' + id });
   return detalleViaje(env, u, id);
 }
 
@@ -389,6 +421,9 @@ async function cancelar(env, u, id) {
     env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE viaje_id = ? AND estado = 'pendiente'").bind(id)
   ]);
   await bitacora(env, u.id, id, 'viaje_cancelado', u.rol);
+  if (v.estado !== 'buscando') await notificar(env, [u.rol === 'pasajero' ? v.piloto_id : v.pasajero_id], u.rol === 'pasajero'
+    ? { titulo: 'El pasajero canceló el viaje', cuerpo: `${v.origen_txt} → ${v.destino_txt}. Ya puede recibir otras solicitudes.`, url: '/#/piloto', tag: 'viaje-' + id }
+    : { titulo: 'El piloto canceló su viaje', cuerpo: 'Puede pedir otro viaje ahora mismo en GEA Drive.', url: '/#/viajar', tag: 'viaje-' + id });
   return detalleViaje(env, u, id);
 }
 
@@ -471,6 +506,7 @@ async function ofertar(req, env, u, id) {
   const t = ahora();
   await env.DB.prepare("INSERT INTO ofertas (id, viaje_id, piloto_id, monto, estado, creado) VALUES (?,?,?,?, 'pendiente', ?) ON CONFLICT(viaje_id, piloto_id) DO UPDATE SET monto = excluded.monto, estado = 'pendiente', creado = excluded.creado").bind(nuevoId(), id, u.id, monto, t).run();
   await bitacora(env, u.id, id, 'oferta', `Q${monto}`);
+  await notificar(env, [v.pasajero_id], { titulo: monto > v.oferta ? `Contraoferta: Q${monto}` : `Un piloto acepta su precio: Q${monto}`, cuerpo: `${String(u.nombre).split(' ')[0]} (${u.vehiculo}) puede llevarlo. Abra GEA Drive para aceptar.`, url: '/#/viajar', tag: 'viaje-' + id, ttl: 600 });
   return { cuerpo: { ok: true, monto } };
 }
 
@@ -492,6 +528,8 @@ async function cambiarEstado(req, env, u, id) {
     await env.DB.prepare("UPDATE viajes SET estado = 'completado', fin_ts = ?, comision = ? WHERE id = ?").bind(t, Math.round(v.precio_final * comisionPct(env)) / 100, id).run();
   } else falla('Estado inválido.');
   await bitacora(env, u.id, id, 'estado', b.estado);
+  if (b.estado === 'llego') await notificar(env, [v.pasajero_id], { titulo: 'Su piloto llegó', cuerpo: `${String(u.nombre).split(' ')[0]} lo espera en ${u.vehiculo}, placa ${u.placa}. Dé su código de seguridad al subir.`, url: '/#/viajar', tag: 'viaje-' + id });
+  if (b.estado === 'completado') await notificar(env, [v.pasajero_id], { titulo: 'Llegó a su destino', cuerpo: `Pague Q${v.precio_final} en efectivo y califique su viaje.`, url: '/#/viajar', tag: 'viaje-' + id });
   return detalleViaje(env, u, id);
 }
 
@@ -604,6 +642,7 @@ async function admin(req, env, u, p, url) {
       await env.DB.prepare("UPDATE usuarios SET estado = ?, online = CASE WHEN ? = 'activo' THEN online ELSE 0 END WHERE id = ?").bind(b.estado, b.estado, x.id).run();
       if (b.estado !== 'activo') await env.DB.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(x.id).run();
       await bitacora(env, 'admin', null, x.rol + '_' + b.estado, x.id);
+      if (x.rol === 'piloto' && b.estado === 'activo' && x.estado === 'pendiente') await notificar(env, [x.id], { titulo: '¡Su cuenta de piloto fue aprobada!', cuerpo: 'Ya puede conectarse en GEA Drive y recibir solicitudes de viaje.', url: '/#/piloto', tag: 'cuenta' });
       return { cuerpo: { ok: true } };
     }
     if (b.accion === 'pin') {
@@ -655,6 +694,8 @@ async function admin(req, env, u, p, url) {
       env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE viaje_id = ? AND estado = 'pendiente'").bind(mc[1])
     ]);
     await bitacora(env, 'admin', mc[1], 'viaje_cancelado', 'admin');
+    const vc = await env.DB.prepare('SELECT pasajero_id, piloto_id FROM viajes WHERE id = ?').bind(mc[1]).first();
+    await notificar(env, [vc.pasajero_id, vc.piloto_id], { titulo: 'Viaje cancelado por GEA Drive', cuerpo: 'Si tiene dudas, escríbanos por WhatsApp desde la pantalla Cuenta.', url: '/', tag: 'viaje-' + mc[1] });
     return { cuerpo: { ok: true } };
   }
   // ---- comisiones y pagos ----
