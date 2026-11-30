@@ -201,10 +201,27 @@ function sugerido(tipo, km) { const t = TARIFAS[tipo] || TARIFAS.moto; return Ma
 
 /* ---------- instalación como app ---------- */
 let pideInstalar = null;
+const DIA_MS = 864e5;
 const enApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pideInstalar = e; const b = $('#instalar'); if (b) b.hidden = false; });
-window.addEventListener('appinstalled', () => { pideInstalar = null; const b = $('#instalar'); if (b) b.hidden = true; toast('GEA Drive quedó instalada en su teléfono.'); });
-async function instalar() { if (!pideInstalar) return; pideInstalar.prompt(); try { await pideInstalar.userChoice; } catch {} pideInstalar = null; const b = $('#instalar'); if (b) b.hidden = true; }
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pideInstalar = e; });
+window.addEventListener('appinstalled', () => { pideInstalar = null; ocultarBanner(); const b = $('#instalar'); if (b) b.hidden = true; toast('GEA Drive quedó instalada en su teléfono.'); });
+// Si Chrome ofrece instalar, se instala directo; si no (iPhone, WhatsApp, Chrome sin aviso), va a la página de instalación con los pasos
+async function instalar() {
+  if (!pideInstalar) { location.href = 'instalar/'; return; }
+  pideInstalar.prompt(); let r = null; try { r = await pideInstalar.userChoice; } catch {}
+  pideInstalar = null;
+  if (r && r.outcome === 'accepted') { ocultarBanner(); const b = $('#instalar'); if (b) b.hidden = true; }
+}
+// Aviso de instalación arriba, solo cuando se abre en el navegador; si lo cierra, no vuelve a salir en 3 días
+function ocultarBanner() { const b = $('#bInst'); if (b) b.hidden = true; document.body.classList.remove('con-banner'); }
+(function banner() {
+  const b = $('#bInst'); if (!b || enApp()) return;
+  let cerrado = 0; try { cerrado = +localStorage.getItem('geadrive.banner') || 0; } catch {}
+  if (Date.now() - cerrado < 3 * DIA_MS) return;
+  b.hidden = false; document.body.classList.add('con-banner');
+  $('#bInstOk').onclick = instalar;
+  $('#bInstX').onclick = () => { try { localStorage.setItem('geadrive.banner', String(Date.now())); } catch {} ocultarBanner(); };
+})();
 
 /* ---------- pantallas públicas ---------- */
 function vBienvenida() {
@@ -217,7 +234,7 @@ function vBienvenida() {
       <a class="btn claro" href="#/registro/pasajero">Quiero viajar</a>
       <a class="btn rojo" href="#/registro/piloto">Quiero manejar y ganar</a>
       <a class="btn borde" href="#/entrar">Ya tengo cuenta</a>
-      <button class="btn borde peq" id="instalar" ${pideInstalar && !enApp() ? '' : 'hidden'}>Instalar GEA Drive en este teléfono</button>
+      <button class="btn borde peq" id="instalar" ${enApp() ? 'hidden' : ''}>Instalar GEA Drive en este teléfono</button>
     </div>
     <p class="legal">Pilotos verificados en persona por GEA Drive · Pago en efectivo</p>
   </div></section>`;
