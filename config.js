@@ -1,0 +1,15 @@
+// Configuración de GEA Drive. Este es el único archivo que cambia al conectar el servidor.
+window.GEA_DRIVE = {
+  // Dirección del servidor en Cloudflare (Worker). Vacío = la app muestra "en configuración".
+  api: '',
+  // Centro inicial del mapa: Retalhuleu, Guatemala.
+  centro: [14.5372, -91.6776],
+  // Tarifas sugeridas en quetzales (base + por kilómetro, mínimo). El pasajero siempre puede proponer otro precio.
+  tarifas: {
+    moto:     { base: 8,  km: 2.5, minimo: 8 },
+    mototaxi: { base: 8,  km: 3,   minimo: 10 },
+    auto:     { base: 15, km: 5,   minimo: 20 }
+  },
+  // Número de WhatsApp de soporte de GEA Drive (8 dígitos). Vacío = no se muestra.
+  soporte: ''
+};

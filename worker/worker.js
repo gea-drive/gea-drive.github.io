@@ -1,0 +1,492 @@
+// GEA Drive · servidor (Cloudflare Worker + base de datos D1)
+// Variables en Cloudflare:
+//   DB          → enlace (binding) a la base de datos D1 "gea-drive"
+//   ADMIN_CLAVE → secreto: clave del panel administrativo
+//   ORIGENES    → (opcional) direcciones permitidas, separadas por coma. Por defecto https://gea-drive.github.io
+//   COMISION    → (opcional) porcentaje de comisión de GEA Drive. Por defecto 10
+
+const VERSION = '1.0.0';
+const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
+const SESION_DIAS = 30;
+const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
+const RADIO_KM = 8;               // radio para mostrar solicitudes al piloto
+const UBIC_VIGENTE = 10 * MIN;    // ubicación del piloto se considera vigente por 10 min
+const TIPOS = ['moto', 'mototaxi', 'auto'];
+const ACTIVOS = ['aceptado', 'llego', 'en_viaje'];
+const ZONA = 'America/Guatemala';
+
+export default {
+  async fetch(req, env) {
+    const cors = corsDe(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    try {
+      const url = new URL(req.url);
+      const r = await ruta(req, env, url);
+      return responder(r.cuerpo, r.estado || 200, cors);
+    } catch (e) {
+      if (e instanceof Falla) return responder({ ok: false, error: e.message, codigo: e.codigo }, e.estado, cors);
+      console.error(e && e.stack || e);
+      return responder({ ok: false, error: 'Error interno del servidor. Intente de nuevo.' }, 500, cors);
+    }
+  }
+};
+
+// ---------- utilidades ----------
+class Falla extends Error { constructor(msg, estado = 400, codigo = 'solicitud') { super(msg); this.estado = estado; this.codigo = codigo; } }
+const falla = (m, s, c) => { throw new Falla(m, s, c); };
+const ahora = () => Date.now();
+const nuevoId = () => crypto.randomUUID();
+
+function corsDe(req, env) {
+  const permitidos = (env.ORIGENES || 'https://gea-drive.github.io').split(',').map(s => s.trim()).filter(Boolean);
+  const origen = req.headers.get('Origin') || '';
+  const h = { 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization', 'Access-Control-Max-Age': '86400', 'Vary': 'Origin' };
+  if (permitidos.includes(origen)) h['Access-Control-Allow-Origin'] = origen;
+  return h;
+}
+function responder(cuerpo, estado, cors) {
+  return new Response(JSON.stringify(cuerpo), { status: estado, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+async function cuerpoJson(req) {
+  if (req.method !== 'POST') return {};
+  const t = await req.text();
+  if (t.length > 20000) falla('Solicitud demasiado grande.', 413);
+  if (!t) return {};
+  try { return JSON.parse(t); } catch { falla('Formato de datos inválido.'); }
+}
+function telefonoLimpio(t) {
+  let d = String(t || '').replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('502')) d = d.slice(3);
+  if (!/^[2-7]\d{7}$/.test(d)) falla('Escriba un número de teléfono de Guatemala de 8 dígitos.');
+  return d;
+}
+function pinValido(p) { const s = String(p || ''); if (!/^\d{4,6}$/.test(s)) falla('El PIN debe tener de 4 a 6 números.'); return s; }
+function texto(v, min, max, nombre) {
+  const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+  if (s.length < min) falla(`Falta ${nombre}.`);
+  if (s.length > max) falla(`${nombre[0].toUpperCase() + nombre.slice(1)} es demasiado largo.`);
+  return s;
+}
+function coord(v, lim, nombre) { const n = Number(v); if (!Number.isFinite(n) || Math.abs(n) > lim) falla(`Ubicación inválida (${nombre}).`); return Math.round(n * 1e6) / 1e6; }
+function punto(p, nombre) {
+  if (!p || typeof p !== 'object') falla(`Falta ${nombre}.`);
+  return { txt: texto(p.txt, 2, 120, `la referencia de ${nombre}`), lat: coord(p.lat, 90, 'latitud'), lng: coord(p.lng, 180, 'longitud') };
+}
+function km(a1, o1, a2, o2) {
+  const R = 6371, r = Math.PI / 180, da = (a2 - a1) * r, dob = (o2 - o1) * r;
+  const h = Math.sin(da / 2) ** 2 + Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin(dob / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function codigo4() { const b = new Uint32Array(1); crypto.getRandomValues(b); return String(1000 + (b[0] % 9000)); }
+function hex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function hashPin(pin, sal) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(sal), iterations: 100000 }, k, 256);
+  return hex(bits);
+}
+function igualSeguro(a, b) { a = String(a); b = String(b); let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; }
+function inicioDiaGT(ts) { // medianoche en Guatemala (UTC-6, sin horario de verano)
+  const off = 6 * HORA; return Math.floor((ts - off) / DIA) * DIA + off;
+}
+const comisionPct = env => { const n = Number(env.COMISION); return Number.isFinite(n) && n >= 0 && n <= 50 ? n : 10; };
+
+async function bitacora(env, usuario, viaje, tipo, detalle) {
+  await env.DB.prepare('INSERT INTO eventos (ts, usuario_id, viaje_id, tipo, detalle) VALUES (?,?,?,?,?)').bind(ahora(), usuario || null, viaje || null, tipo, detalle ? String(detalle).slice(0, 300) : null).run();
+}
+
+// ---------- sesión ----------
+async function usuarioDe(req, env) {
+  const a = req.headers.get('Authorization') || '';
+  const token = a.startsWith('Bearer ') ? a.slice(7) : '';
+  if (!token || token.length < 30) falla('Su sesión terminó. Entre de nuevo.', 401, 'sesion');
+  const s = await env.DB.prepare('SELECT s.usuario_id, s.expira, u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id WHERE s.token = ?').bind(token).first();
+  if (!s || s.expira < ahora()) falla('Su sesión terminó. Entre de nuevo.', 401, 'sesion');
+  if (s.estado === 'suspendido' || s.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEA Drive.', 403, 'cuenta');
+  s.token = token;
+  return s;
+}
+async function crearSesion(env, uid) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const t = ahora();
+  await env.DB.prepare('INSERT INTO sesiones (token, usuario_id, creado, expira) VALUES (?,?,?,?)').bind(token, uid, t, t + SESION_DIAS * DIA).run();
+  return token;
+}
+const pide = (u, rol) => { if (u.rol !== rol) falla('Esta acción no corresponde a su tipo de cuenta.', 403, 'rol'); };
+
+function publico(u) {
+  if (!u) return null;
+  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, online: !!u.online,
+    calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
+}
+
+// ---------- mantenimiento ligero ----------
+async function vencerBusquedas(env) {
+  const limite = ahora() - BUSQUEDA_MIN * MIN;
+  await env.DB.prepare("UPDATE viajes SET estado = 'sin_piloto' WHERE estado = 'buscando' AND creado < ?").bind(limite).run();
+  await env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE estado = 'pendiente' AND viaje_id IN (SELECT id FROM viajes WHERE estado <> 'buscando')").run();
+}
+
+// ---------- rutas ----------
+async function ruta(req, env, url) {
+  const p = url.pathname.replace(/\/+$/, '') || '/';
+  const m = req.method;
+  if (p === '/' || p === '/api' || p === '/api/salud') return { cuerpo: { ok: true, servicio: 'GEA Drive', version: VERSION } };
+  if (!env.DB) falla('El servidor no tiene conectada la base de datos.', 500, 'config');
+
+  if (m === 'POST' && p === '/api/registro') return registro(req, env);
+  if (m === 'POST' && p === '/api/entrar') return entrar(req, env);
+  if (m === 'POST' && p === '/api/admin/entrar') return adminEntrar(req, env);
+
+  const u = await usuarioDe(req, env);
+  if (m === 'GET' && p === '/api/yo') return { cuerpo: { ok: true, usuario: publico(u), comision: comisionPct(env) } };
+  if (m === 'POST' && p === '/api/salir') { await env.DB.prepare('DELETE FROM sesiones WHERE token = ?').bind(u.token).run(); return { cuerpo: { ok: true } }; }
+
+  await vencerBusquedas(env);
+
+  if (p.startsWith('/api/admin/')) { pide(u, 'admin'); return admin(req, env, u, p, url); }
+
+  if (m === 'GET' && p === '/api/viaje/actual') return viajeActual(env, u);
+  if (m === 'GET' && p === '/api/viajes') return historial(env, u, url);
+  if (m === 'POST' && p === '/api/viajes') return pedirViaje(req, env, u);
+
+  const mv = p.match(/^\/api\/viajes\/([0-9a-f-]{36})(?:\/(\w+))?$/);
+  if (mv) {
+    const [, id, accion] = mv;
+    if (m === 'GET' && !accion) return detalleViaje(env, u, id);
+    if (m === 'POST' && accion === 'aceptar') return aceptarOferta(req, env, u, id);
+    if (m === 'POST' && accion === 'cancelar') return cancelar(env, u, id);
+    if (m === 'POST' && accion === 'calificar') return calificar(req, env, u, id);
+    if (m === 'POST' && accion === 'ofertar') return ofertar(req, env, u, id);
+    if (m === 'POST' && accion === 'estado') return cambiarEstado(req, env, u, id);
+  }
+  if (m === 'POST' && p === '/api/piloto/estado') return pilotoEstado(req, env, u);
+  if (m === 'GET' && p === '/api/piloto/solicitudes') return solicitudes(env, u);
+  if (m === 'GET' && p === '/api/piloto/resumen') return resumenPiloto(env, u);
+  falla('Ruta no encontrada.', 404, 'ruta');
+}
+
+async function registro(req, env) {
+  const b = await cuerpoJson(req);
+  const rol = b.rol === 'piloto' ? 'piloto' : b.rol === 'pasajero' ? 'pasajero' : falla('Elija si es pasajero o piloto.');
+  const nombre = texto(b.nombre, 2, 60, 'su nombre');
+  const tel = telefonoLimpio(b.telefono);
+  const pin = pinValido(b.pin);
+  let tipo = null, vehiculo = null, placa = null, estado = 'activo';
+  if (rol === 'piloto') {
+    tipo = TIPOS.includes(b.tipo) ? b.tipo : falla('Elija el tipo de vehículo.');
+    vehiculo = texto(b.vehiculo, 3, 60, 'la marca y modelo del vehículo');
+    placa = texto(b.placa, 4, 12, 'la placa').toUpperCase().replace(/\s/g, '');
+    estado = 'pendiente';
+  }
+  const existe = await env.DB.prepare('SELECT id FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
+  if (existe) falla('Ese teléfono ya tiene una cuenta. Use "Entrar".', 409, 'existe');
+  const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
+  await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, ahora()).run();
+  await bitacora(env, id, null, 'registro', rol);
+  const token = await crearSesion(env, id);
+  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(id).first();
+  return { cuerpo: { ok: true, token, usuario: publico(u) }, estado: 201 };
+}
+
+async function entrar(req, env) {
+  const b = await cuerpoJson(req);
+  const rol = b.rol === 'piloto' ? 'piloto' : 'pasajero';
+  const tel = telefonoLimpio(b.telefono);
+  const pin = pinValido(b.pin);
+  const clave = rol + ':' + tel;
+  const fallos = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'entrar_fallo' AND detalle = ? AND ts > ?").bind(clave, ahora() - 15 * MIN).first();
+  if (fallos.n >= 6) falla('Demasiados intentos. Espere 15 minutos e intente de nuevo.', 429, 'intentos');
+  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
+  if (!u || !igualSeguro(await hashPin(pin, u.pin_sal), u.pin_hash)) {
+    await bitacora(env, null, null, 'entrar_fallo', clave);
+    falla('Teléfono o PIN incorrecto.', 401, 'credenciales');
+  }
+  if (u.estado === 'suspendido' || u.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEA Drive.', 403, 'cuenta');
+  const token = await crearSesion(env, u.id);
+  await bitacora(env, u.id, null, 'entrar', rol);
+  return { cuerpo: { ok: true, token, usuario: publico(u) } };
+}
+
+async function adminEntrar(req, env) {
+  const b = await cuerpoJson(req);
+  if (!env.ADMIN_CLAVE || String(env.ADMIN_CLAVE).length < 8) falla('Falta configurar la clave de administración en Cloudflare.', 500, 'config');
+  const fallos = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'admin_fallo' AND ts > ?").bind(ahora() - 15 * MIN).first();
+  if (fallos.n >= 8) falla('Demasiados intentos. Espere 15 minutos.', 429, 'intentos');
+  if (!igualSeguro(String(b.clave || ''), env.ADMIN_CLAVE)) { await bitacora(env, null, null, 'admin_fallo', null); falla('Clave incorrecta.', 401, 'credenciales'); }
+  await env.DB.prepare("INSERT OR IGNORE INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, creado) VALUES ('admin','admin','Administración GEA Drive','00000000','-','-','activo',?)").bind(ahora()).run();
+  const token = await crearSesion(env, 'admin');
+  await bitacora(env, 'admin', null, 'admin_entrar', null);
+  return { cuerpo: { ok: true, token } };
+}
+
+// ---------- pasajero ----------
+async function pedirViaje(req, env, u) {
+  pide(u, 'pasajero');
+  const b = await cuerpoJson(req);
+  const tipo = TIPOS.includes(b.tipo) ? b.tipo : falla('Elija el tipo de vehículo.');
+  const o = punto(b.origen, 'el origen'), d = punto(b.destino, 'el destino');
+  const dist = km(o.lat, o.lng, d.lat, d.lng);
+  if (dist < 0.1) falla('El origen y el destino están demasiado cerca.');
+  if (dist > 80) falla('El destino está demasiado lejos para este servicio.');
+  const oferta = Math.round(Number(b.oferta));
+  if (!Number.isFinite(oferta) || oferta < 5 || oferta > 1000) falla('La oferta debe estar entre Q5 y Q1,000.');
+  const abierto = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN ('buscando','aceptado','llego','en_viaje')").bind(u.id).first();
+  if (abierto) falla('Ya tiene un viaje en curso.', 409, 'en_curso');
+  const id = nuevoId();
+  await env.DB.prepare('INSERT INTO viajes (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, codigo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(dist * 100) / 100, oferta, codigo4(), ahora()).run();
+  await bitacora(env, u.id, id, 'viaje_pedido', `${tipo} Q${oferta}`);
+  return detalleViaje(env, u, id, 201);
+}
+
+async function viajeActual(env, u) {
+  let v = null;
+  if (u.rol === 'pasajero') {
+    v = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND (estado IN ('buscando','aceptado','llego','en_viaje') OR (estado = 'completado' AND calificacion IS NULL AND fin_ts > ?)) ORDER BY creado DESC LIMIT 1").bind(u.id, ahora() - DIA).first();
+  } else if (u.rol === 'piloto') {
+    v = await env.DB.prepare("SELECT id FROM viajes WHERE piloto_id = ? AND estado IN ('aceptado','llego','en_viaje') ORDER BY creado DESC LIMIT 1").bind(u.id).first();
+  }
+  if (!v) return { cuerpo: { ok: true, viaje: null } };
+  return detalleViaje(env, u, v.id);
+}
+
+async function detalleViaje(env, u, id, estado = 200) {
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ?').bind(id).first();
+  if (!v) falla('Viaje no encontrado.', 404, 'viaje');
+  const esPas = v.pasajero_id === u.id, esPil = v.piloto_id && v.piloto_id === u.id;
+  if (!esPas && !esPil && u.rol !== 'admin') {
+    if (!(u.rol === 'piloto' && v.estado === 'buscando')) falla('Viaje no encontrado.', 404, 'viaje');
+  }
+  const out = {
+    id: v.id, estado: v.estado, tipo: v.tipo, oferta: v.oferta, precio_final: v.precio_final, distancia_km: v.distancia_km,
+    origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
+    creado: v.creado, aceptado_ts: v.aceptado_ts, llego_ts: v.llego_ts, inicio_ts: v.inicio_ts, fin_ts: v.fin_ts, calificacion: v.calificacion,
+    cancelado_por: v.cancelado_por, vence: v.estado === 'buscando' ? v.creado + BUSQUEDA_MIN * MIN : null
+  };
+  if (esPas || u.rol === 'admin') out.codigo = v.codigo;
+  if (v.piloto_id && (esPas || esPil || u.rol === 'admin')) {
+    const pl = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(v.piloto_id).first();
+    out.piloto = publico(pl);
+    if (ACTIVOS.includes(v.estado) && pl.lat != null && pl.ubic_ts > ahora() - UBIC_VIGENTE) out.piloto.ubicacion = { lat: pl.lat, lng: pl.lng, ts: pl.ubic_ts };
+  }
+  if (esPil || u.rol === 'admin') {
+    const pa = await env.DB.prepare('SELECT nombre, telefono FROM usuarios WHERE id = ?').bind(v.pasajero_id).first();
+    out.pasajero = { nombre: pa.nombre, telefono: ACTIVOS.includes(v.estado) || u.rol === 'admin' ? pa.telefono : null };
+  }
+  if (esPas && v.estado === 'buscando') {
+    const r = await env.DB.prepare("SELECT o.id, o.monto, o.creado, u.nombre, u.tipo, u.vehiculo, u.placa, u.calif_suma, u.calif_n, u.lat, u.lng, u.ubic_ts FROM ofertas o JOIN usuarios u ON u.id = o.piloto_id WHERE o.viaje_id = ? AND o.estado = 'pendiente' ORDER BY o.monto ASC, o.creado ASC").bind(id).all();
+    out.ofertas = (r.results || []).map(o => ({ id: o.id, monto: o.monto, creado: o.creado, piloto: { nombre: o.nombre, tipo: o.tipo, vehiculo: o.vehiculo, placa: o.placa,
+      calificacion: o.calif_n ? Math.round(o.calif_suma / o.calif_n * 10) / 10 : null, viajes_calificados: o.calif_n,
+      km: o.lat != null && o.ubic_ts > ahora() - UBIC_VIGENTE ? Math.round(km(o.lat, o.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null } }));
+  }
+  if (u.rol === 'piloto' && v.estado === 'buscando') {
+    const mia = await env.DB.prepare('SELECT monto, estado FROM ofertas WHERE viaje_id = ? AND piloto_id = ?').bind(id, u.id).first();
+    out.mi_oferta = mia || null;
+  }
+  return { cuerpo: { ok: true, viaje: out }, estado };
+}
+
+async function aceptarOferta(req, env, u, id) {
+  pide(u, 'pasajero');
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ? AND pasajero_id = ?').bind(id, u.id).first();
+  if (!v) falla('Viaje no encontrado.', 404, 'viaje');
+  if (v.estado !== 'buscando') falla('Este viaje ya no está buscando piloto.', 409, 'estado');
+  const o = await env.DB.prepare("SELECT * FROM ofertas WHERE id = ? AND viaje_id = ? AND estado = 'pendiente'").bind(String(b.oferta_id || ''), id).first();
+  if (!o) falla('Esa oferta ya no está disponible.', 409, 'oferta');
+  const ocupado = await env.DB.prepare("SELECT id FROM viajes WHERE piloto_id = ? AND estado IN ('aceptado','llego','en_viaje')").bind(o.piloto_id).first();
+  if (ocupado) { await env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE id = ?").bind(o.id).run(); falla('Ese piloto acaba de tomar otro viaje. Elija otra oferta.', 409, 'ocupado'); }
+  const t = ahora();
+  const r = await env.DB.prepare("UPDATE viajes SET piloto_id = ?, precio_final = ?, estado = 'aceptado', aceptado_ts = ? WHERE id = ? AND estado = 'buscando'").bind(o.piloto_id, o.monto, t, id).run();
+  if (!r.meta || r.meta.changes !== 1) falla('Este viaje ya no está buscando piloto.', 409, 'estado');
+  await env.DB.batch([
+    env.DB.prepare("UPDATE ofertas SET estado = 'aceptada' WHERE id = ?").bind(o.id),
+    env.DB.prepare("UPDATE ofertas SET estado = 'rechazada' WHERE viaje_id = ? AND id <> ? AND estado = 'pendiente'").bind(id, o.id),
+    env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE piloto_id = ? AND estado = 'pendiente'").bind(o.piloto_id)
+  ]);
+  await bitacora(env, u.id, id, 'oferta_aceptada', `Q${o.monto}`);
+  return detalleViaje(env, u, id);
+}
+
+async function cancelar(env, u, id) {
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ?').bind(id).first();
+  if (!v) falla('Viaje no encontrado.', 404, 'viaje');
+  if (u.rol === 'pasajero') {
+    if (v.pasajero_id !== u.id) falla('Viaje no encontrado.', 404, 'viaje');
+    if (!['buscando', 'aceptado', 'llego'].includes(v.estado)) falla('Este viaje ya no se puede cancelar.', 409, 'estado');
+  } else if (u.rol === 'piloto') {
+    if (v.piloto_id !== u.id) falla('Viaje no encontrado.', 404, 'viaje');
+    if (!['aceptado', 'llego'].includes(v.estado)) falla('Este viaje ya no se puede cancelar.', 409, 'estado');
+  } else falla('No permitido.', 403);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE viajes SET estado = 'cancelado', cancelado_por = ?, fin_ts = ? WHERE id = ?").bind(u.rol, ahora(), id),
+    env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE viaje_id = ? AND estado = 'pendiente'").bind(id)
+  ]);
+  await bitacora(env, u.id, id, 'viaje_cancelado', u.rol);
+  return detalleViaje(env, u, id);
+}
+
+async function calificar(req, env, u, id) {
+  pide(u, 'pasajero');
+  const b = await cuerpoJson(req);
+  const n = Math.round(Number(b.estrellas));
+  if (!(n >= 1 && n <= 5)) falla('Elija de 1 a 5 estrellas.');
+  const comentario = b.comentario ? texto(b.comentario, 0, 300, 'el comentario') : null;
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ? AND pasajero_id = ?').bind(id, u.id).first();
+  if (!v) falla('Viaje no encontrado.', 404, 'viaje');
+  if (v.estado !== 'completado') falla('Solo se califica un viaje completado.', 409, 'estado');
+  if (v.calificacion != null) falla('Este viaje ya fue calificado.', 409, 'calificado');
+  await env.DB.batch([
+    env.DB.prepare('UPDATE viajes SET calificacion = ?, comentario = ? WHERE id = ?').bind(n, comentario, id),
+    env.DB.prepare('UPDATE usuarios SET calif_suma = calif_suma + ?, calif_n = calif_n + 1 WHERE id = ?').bind(n, v.piloto_id)
+  ]);
+  return detalleViaje(env, u, id);
+}
+
+async function historial(env, u, url) {
+  const lim = Math.min(50, Math.max(1, Number(url.searchParams.get('limite')) || 30));
+  const campo = u.rol === 'piloto' ? 'piloto_id' : 'pasajero_id';
+  const r = await env.DB.prepare(`SELECT v.id, v.estado, v.tipo, v.origen_txt, v.destino_txt, v.oferta, v.precio_final, v.creado, v.fin_ts, v.calificacion, p.nombre AS otro FROM viajes v LEFT JOIN usuarios p ON p.id = ${u.rol === 'piloto' ? 'v.pasajero_id' : 'v.piloto_id'} WHERE v.${campo} = ? ORDER BY v.creado DESC LIMIT ?`).bind(u.id, lim).all();
+  return { cuerpo: { ok: true, viajes: r.results || [] } };
+}
+
+// ---------- piloto ----------
+function pidePilotoActivo(u) {
+  pide(u, 'piloto');
+  if (u.estado === 'pendiente') falla('Su cuenta está en revisión. GEA Drive le avisará cuando esté aprobada.', 403, 'pendiente');
+}
+async function pilotoEstado(req, env, u) {
+  pidePilotoActivo(u);
+  const b = await cuerpoJson(req);
+  const sets = [], vals = [];
+  if (typeof b.online === 'boolean') { sets.push('online = ?'); vals.push(b.online ? 1 : 0); }
+  if (b.lat != null && b.lng != null) { sets.push('lat = ?', 'lng = ?', 'ubic_ts = ?'); vals.push(coord(b.lat, 90, 'latitud'), coord(b.lng, 180, 'longitud'), ahora()); }
+  if (!sets.length) falla('Nada que actualizar.');
+  await env.DB.prepare(`UPDATE usuarios SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, u.id).run();
+  if (typeof b.online === 'boolean') await bitacora(env, u.id, null, b.online ? 'conectado' : 'desconectado', null);
+  const x = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(u.id).first();
+  return { cuerpo: { ok: true, usuario: publico(x) } };
+}
+
+async function solicitudes(env, u) {
+  pidePilotoActivo(u);
+  const ocupado = await env.DB.prepare("SELECT id FROM viajes WHERE piloto_id = ? AND estado IN ('aceptado','llego','en_viaje')").bind(u.id).first();
+  if (!u.online || ocupado) return { cuerpo: { ok: true, solicitudes: [], ocupado: !!ocupado, online: !!u.online } };
+  const r = await env.DB.prepare("SELECT v.*, p.nombre AS pasajero FROM viajes v JOIN usuarios p ON p.id = v.pasajero_id WHERE v.estado = 'buscando' AND v.tipo = ? ORDER BY v.creado DESC LIMIT 40").bind(u.tipo).all();
+  const mias = await env.DB.prepare("SELECT viaje_id, monto, estado FROM ofertas WHERE piloto_id = ? AND viaje_id IN (SELECT id FROM viajes WHERE estado = 'buscando')").bind(u.id).all();
+  const mapa = Object.fromEntries((mias.results || []).map(o => [o.viaje_id, o]));
+  const conUbic = u.lat != null && u.ubic_ts > ahora() - UBIC_VIGENTE;
+  const lista = (r.results || []).map(v => ({
+    id: v.id, tipo: v.tipo, oferta: v.oferta, distancia_km: v.distancia_km, creado: v.creado, vence: v.creado + BUSQUEDA_MIN * MIN,
+    pasajero: String(v.pasajero).split(' ')[0],
+    origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
+    km_a_origen: conUbic ? Math.round(km(u.lat, u.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null,
+    mi_oferta: mapa[v.id] || null
+  })).filter(s => s.km_a_origen == null || s.km_a_origen <= RADIO_KM)
+    .sort((a, b) => (a.km_a_origen ?? 99) - (b.km_a_origen ?? 99));
+  return { cuerpo: { ok: true, solicitudes: lista, ocupado: false, online: true, con_ubicacion: conUbic } };
+}
+
+async function ofertar(req, env, u, id) {
+  pidePilotoActivo(u);
+  if (!u.online) falla('Conéctese para ofrecer viajes.', 409, 'desconectado');
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ?').bind(id).first();
+  if (!v || v.estado !== 'buscando') falla('Esta solicitud ya no está disponible.', 409, 'estado');
+  if (v.tipo !== u.tipo) falla('Esta solicitud es para otro tipo de vehículo.', 409, 'tipo');
+  const ocupado = await env.DB.prepare("SELECT id FROM viajes WHERE piloto_id = ? AND estado IN ('aceptado','llego','en_viaje')").bind(u.id).first();
+  if (ocupado) falla('Termine su viaje actual antes de ofrecer otro.', 409, 'ocupado');
+  const monto = Math.round(Number(b.monto));
+  if (!Number.isFinite(monto) || monto < v.oferta || monto > Math.max(v.oferta * 3, v.oferta + 50)) falla(`Ofrezca entre Q${v.oferta} y Q${Math.max(v.oferta * 3, v.oferta + 50)}.`);
+  const t = ahora();
+  await env.DB.prepare("INSERT INTO ofertas (id, viaje_id, piloto_id, monto, estado, creado) VALUES (?,?,?,?, 'pendiente', ?) ON CONFLICT(viaje_id, piloto_id) DO UPDATE SET monto = excluded.monto, estado = 'pendiente', creado = excluded.creado").bind(nuevoId(), id, u.id, monto, t).run();
+  await bitacora(env, u.id, id, 'oferta', `Q${monto}`);
+  return { cuerpo: { ok: true, monto } };
+}
+
+async function cambiarEstado(req, env, u, id) {
+  pidePilotoActivo(u);
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ? AND piloto_id = ?').bind(id, u.id).first();
+  if (!v) falla('Viaje no encontrado.', 404, 'viaje');
+  const t = ahora();
+  if (b.estado === 'llego') {
+    if (v.estado !== 'aceptado') falla('Este paso ya no corresponde.', 409, 'estado');
+    await env.DB.prepare("UPDATE viajes SET estado = 'llego', llego_ts = ? WHERE id = ?").bind(t, id).run();
+  } else if (b.estado === 'en_viaje') {
+    if (v.estado !== 'llego' && v.estado !== 'aceptado') falla('Este paso ya no corresponde.', 409, 'estado');
+    if (String(b.codigo || '').trim() !== v.codigo) { await bitacora(env, u.id, id, 'codigo_fallo', null); falla('El código no coincide. Pídaselo de nuevo al pasajero.', 400, 'codigo'); }
+    await env.DB.prepare("UPDATE viajes SET estado = 'en_viaje', inicio_ts = ?, llego_ts = COALESCE(llego_ts, ?) WHERE id = ?").bind(t, t, id).run();
+  } else if (b.estado === 'completado') {
+    if (v.estado !== 'en_viaje') falla('Primero inicie el viaje con el código del pasajero.', 409, 'estado');
+    await env.DB.prepare("UPDATE viajes SET estado = 'completado', fin_ts = ? WHERE id = ?").bind(t, id).run();
+  } else falla('Estado inválido.');
+  await bitacora(env, u.id, id, 'estado', b.estado);
+  return detalleViaje(env, u, id);
+}
+
+async function resumenPiloto(env, u) {
+  pide(u, 'piloto');
+  const pct = comisionPct(env), t = ahora(), hoy = inicioDiaGT(t), semana = hoy - 6 * DIA;
+  const q = async desde => env.DB.prepare("SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE piloto_id = ? AND estado = 'completado' AND fin_ts >= ?").bind(u.id, desde).first();
+  const [h, s] = [await q(hoy), await q(semana)];
+  const dias = await env.DB.prepare("SELECT fin_ts, precio_final FROM viajes WHERE piloto_id = ? AND estado = 'completado' AND fin_ts >= ?").bind(u.id, semana).all();
+  const porDia = Array.from({ length: 7 }, (_, i) => ({ dia: semana + i * DIA, total: 0, n: 0 }));
+  for (const r of dias.results || []) { const i = Math.floor((inicioDiaGT(r.fin_ts) - semana) / DIA); if (porDia[i]) { porDia[i].total += r.precio_final; porDia[i].n++; } }
+  const c = x => Math.round(x * pct) / 100;
+  return { cuerpo: { ok: true, comision_pct: pct,
+    hoy: { viajes: h.n, cobrado: h.total, comision: c(h.total), neto: h.total - c(h.total) },
+    semana: { viajes: s.n, cobrado: s.total, comision: c(s.total), neto: s.total - c(s.total) },
+    por_dia: porDia, calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null } };
+}
+
+// ---------- administración ----------
+async function admin(req, env, u, p, url) {
+  const m = req.method, pct = comisionPct(env), t = ahora(), hoy = inicioDiaGT(t);
+  if (m === 'GET' && p === '/api/admin/resumen') {
+    const uno = (sql, ...a) => env.DB.prepare(sql).bind(...a).first();
+    const comp = await uno("SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE estado = 'completado' AND fin_ts >= ?", hoy);
+    const semana = await uno("SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE estado = 'completado' AND fin_ts >= ?", hoy - 6 * DIA);
+    const sinPil = await uno("SELECT COUNT(*) n FROM viajes WHERE estado = 'sin_piloto' AND creado >= ?", hoy);
+    const pedidos = await uno('SELECT COUNT(*) n FROM viajes WHERE creado >= ?', hoy);
+    const curso = await uno("SELECT COUNT(*) n FROM viajes WHERE estado IN ('buscando','aceptado','llego','en_viaje')");
+    const pil = await uno("SELECT SUM(estado = 'activo') activos, SUM(estado = 'pendiente') pendientes, SUM(estado = 'activo' AND online = 1 AND ubic_ts > ?) conectados FROM usuarios WHERE rol = 'piloto'", t - UBIC_VIGENTE);
+    const pas = await uno("SELECT COUNT(*) n FROM usuarios WHERE rol = 'pasajero'");
+    const espera = await uno("SELECT AVG(llego_ts - aceptado_ts) ms FROM viajes WHERE llego_ts IS NOT NULL AND aceptado_ts >= ?", hoy - 6 * DIA);
+    const repiten = await uno("SELECT COUNT(*) total, SUM(n > 1) repiten FROM (SELECT pasajero_id, COUNT(*) n FROM viajes WHERE estado = 'completado' GROUP BY pasajero_id)");
+    const dias = await env.DB.prepare("SELECT fin_ts, precio_final FROM viajes WHERE estado = 'completado' AND fin_ts >= ?").bind(hoy - 13 * DIA).all();
+    const serie = Array.from({ length: 14 }, (_, i) => ({ dia: hoy - (13 - i) * DIA, viajes: 0, cobrado: 0 }));
+    for (const r of dias.results || []) { const i = 13 - Math.floor((hoy - inicioDiaGT(r.fin_ts)) / DIA); if (serie[i]) { serie[i].viajes++; serie[i].cobrado += r.precio_final; } }
+    const c = x => Math.round(x * pct) / 100;
+    return { cuerpo: { ok: true, comision_pct: pct,
+      hoy: { pedidos: pedidos.n, completados: comp.n, cobrado: comp.total, comision: c(comp.total), sin_piloto: sinPil.n },
+      semana: { completados: semana.n, cobrado: semana.total, comision: c(semana.total) },
+      en_curso: curso.n, pilotos: { activos: pil.activos || 0, pendientes: pil.pendientes || 0, conectados: pil.conectados || 0 }, pasajeros: pas.n,
+      espera_min: espera.ms ? Math.round(espera.ms / MIN * 10) / 10 : null,
+      pasajeros_que_repiten: repiten.total ? { total: repiten.total, repiten: repiten.repiten || 0 } : { total: 0, repiten: 0 },
+      serie } };
+  }
+  if (m === 'GET' && p === '/api/admin/pilotos') {
+    const r = await env.DB.prepare("SELECT * FROM usuarios WHERE rol = 'piloto' ORDER BY CASE estado WHEN 'pendiente' THEN 0 WHEN 'activo' THEN 1 ELSE 2 END, creado DESC").all();
+    const sem = await env.DB.prepare("SELECT piloto_id, COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE estado = 'completado' AND fin_ts >= ? GROUP BY piloto_id").bind(hoy - 6 * DIA).all();
+    const s = Object.fromEntries((sem.results || []).map(x => [x.piloto_id, x]));
+    return { cuerpo: { ok: true, pilotos: (r.results || []).map(x => ({ ...publico(x), creado: x.creado, conectado: !!(x.online && x.ubic_ts > t - UBIC_VIGENTE),
+      semana: { viajes: s[x.id]?.n || 0, cobrado: s[x.id]?.total || 0, comision: Math.round((s[x.id]?.total || 0) * pct) / 100 } })) } };
+  }
+  if (m === 'POST' && p === '/api/admin/piloto') {
+    const b = await cuerpoJson(req);
+    const estado = ['activo', 'rechazado', 'suspendido'].includes(b.estado) ? b.estado : falla('Estado inválido.');
+    const r = await env.DB.prepare("UPDATE usuarios SET estado = ?, online = CASE WHEN ? = 'activo' THEN online ELSE 0 END WHERE id = ? AND rol = 'piloto'").bind(estado, estado, String(b.id || '')).run();
+    if (!r.meta || r.meta.changes !== 1) falla('Piloto no encontrado.', 404);
+    if (estado !== 'activo') await env.DB.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(String(b.id)).run();
+    await bitacora(env, 'admin', null, 'piloto_' + estado, String(b.id));
+    return { cuerpo: { ok: true } };
+  }
+  if (m === 'GET' && p === '/api/admin/viajes') {
+    const lim = Math.min(100, Math.max(1, Number(url.searchParams.get('limite')) || 50));
+    const r = await env.DB.prepare('SELECT v.id, v.estado, v.tipo, v.origen_txt, v.destino_txt, v.oferta, v.precio_final, v.distancia_km, v.creado, v.fin_ts, v.calificacion, v.cancelado_por, pa.nombre pasajero, pi.nombre piloto FROM viajes v JOIN usuarios pa ON pa.id = v.pasajero_id LEFT JOIN usuarios pi ON pi.id = v.piloto_id ORDER BY v.creado DESC LIMIT ?').bind(lim).all();
+    return { cuerpo: { ok: true, viajes: r.results || [] } };
+  }
+  falla('Ruta no encontrada.', 404, 'ruta');
+}

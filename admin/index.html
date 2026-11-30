@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#141517">
+<title>Administración · GEA Drive</title>
+<link rel="icon" href="../icon-192.png">
+<link rel="stylesheet" href="../app.css?v=1">
+<style>
+#app{max-width:1180px;box-shadow:none}
+.adm-cab{display:flex;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid var(--carbon2);position:sticky;top:0;background:var(--carbon);z-index:10}
+.adm-cab img{width:36px}
+.adm-cab h1{font-size:18px;font-weight:800;flex:1}
+.adm-cab h1 span{color:var(--rojo2)}
+.adm-cab .btn{width:auto}
+main{padding:22px 24px 40px;display:flex;flex-direction:column;gap:16px}
+.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.kp div{background:var(--carbon2);border-radius:14px;padding:14px 16px}
+.kp b{display:block;font-size:24px;font-weight:800;margin-top:2px}
+.kp small{font-size:12px;color:var(--acero);font-weight:600}
+.kp em{font-style:normal;font-size:12px;font-weight:600;color:var(--acero)}
+.caja{background:var(--carbon2);border-radius:14px;padding:16px;min-width:0}
+.caja h2{font-size:15px;font-weight:800;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tabla{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11.5px;color:var(--acero);font-weight:700;padding:8px 6px;border-bottom:1px solid var(--carbon3);white-space:nowrap}
+td{padding:9px 6px;border-bottom:1px solid var(--carbon3);vertical-align:top}
+tr:last-child td{border:0}
+td .acc{display:flex;gap:6px;flex-wrap:wrap}
+td .acc button{height:32px;padding:0 11px;border-radius:9px;font-size:12px;font-weight:700;background:var(--carbon3)}
+td .acc button.si{background:var(--verde);color:#fff}
+td .acc button.no{background:var(--rojo-bg);color:#ff8a80}
+.serie svg{width:100%;height:auto;display:block}
+.login{max-width:420px;margin:12vh auto 0;padding:24px;width:100%}
+@media(max-width:760px){.kp{grid-template-columns:repeat(2,1fr)}main{padding:16px}.adm-cab{padding:14px 16px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="../config.js?v=1"></script>
+<script>
+(() => {
+'use strict';
+const API = String((window.GEA_DRIVE || {}).api || '').replace(/\/+$/, '');
+const $ = s => document.querySelector(s), app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const q = n => 'Q' + (Math.round((n || 0) * 100) / 100).toLocaleString('es-GT', { maximumFractionDigits: 2 });
+const fecha = ts => ts ? new Date(ts).toLocaleString('es-GT', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+const leer = () => { try { return localStorage.getItem('geadrive.admin'); } catch { return null; } };
+const guardar = v => { try { v ? localStorage.setItem('geadrive.admin', v) : localStorage.removeItem('geadrive.admin'); } catch {} };
+let token = leer(), timer;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 3500); }
+async function api(metodo, ruta, cuerpo) {
+  const h = { 'Content-Type': 'application/json' }; if (token) h.Authorization = 'Bearer ' + token;
+  let r; try { r = await fetch(API + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined }); } catch { throw new Error('Sin conexión con el servidor.'); }
+  let j = {}; try { j = await r.json(); } catch {}
+  if (r.status === 401 && j.codigo === 'sesion') { token = null; guardar(null); login(); throw new Error('Sesión terminada.'); }
+  if (!r.ok || j.ok === false) throw new Error(j.error || 'Error del servidor.');
+  return j;
+}
+const EST = { completado: ['Completado', 'v'], cancelado: ['Cancelado', 'r'], sin_piloto: ['Sin piloto', 'g'], buscando: ['Buscando', 'a'], aceptado: ['Aceptado', 'a'], llego: ['Piloto llegó', 'a'], en_viaje: ['En viaje', 'a'] };
+const EP = { activo: ['Activo', 'v'], pendiente: ['Pendiente', 'a'], suspendido: ['Suspendido', 'r'], rechazado: ['Rechazado', 'r'] };
+const TIPO = { moto: 'Moto', mototaxi: 'Mototaxi', auto: 'Auto' };
+
+function login() {
+  clearInterval(timer);
+  app.innerHTML = `<form class="login col" id="f"><img src="../emblema.webp" alt="" width="80" style="margin:0 auto"><h1 style="text-align:center;font-size:24px">Administración <span style="color:var(--rojo2)">GEA Drive</span></h1>
+    ${API ? '' : '<div class="error">Falta conectar el servidor en config.js.</div>'}
+    <label class="l" for="c">Clave de administración</label><input class="inp" id="c" type="password" autocomplete="current-password">
+    <div id="err"></div><button class="btn rojo" id="ok">Entrar</button></form>`;
+  $('#f').onsubmit = async e => { e.preventDefault(); try { const j = await api('POST', '/api/admin/entrar', { clave: $('#c').value }); token = j.token; guardar(token); panel(); } catch (er) { $('#err').innerHTML = `<div class="error">${esc(er.message)}</div>`; } };
+}
+
+function serieSvg(s) {
+  const W = 720, H = 170, x0 = 30, y0 = 18, ab = H - 36, max = Math.max(1, ...s.map(d => d.viajes)), bw = (W - x0 - 10) / s.length;
+  const barras = s.map((d, i) => { const h = Math.round(d.viajes / max * ab), x = x0 + i * bw + 4, y = y0 + ab - h, f = new Date(d.dia + 6 * 3600e3);
+    return `<rect x="${x}" y="${y}" width="${bw - 8}" height="${Math.max(h, 2)}" rx="4" fill="${i === s.length - 1 ? '#D73A2E' : '#3A3E44'}"><title>${d.viajes} viajes · ${q(d.cobrado)}</title></rect>
+      ${d.viajes ? `<text x="${x + (bw - 8) / 2}" y="${y - 5}" text-anchor="middle" font-size="11" fill="#B9C0C7">${d.viajes}</text>` : ''}
+      <text x="${x + (bw - 8) / 2}" y="${H - 4}" text-anchor="middle" font-size="10.5" fill="#8C959F">${f.getUTCDate()}/${f.getUTCMonth() + 1}</text>`; }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Viajes completados por día, últimos 14 días">${barras}<line x1="${x0}" x2="${W - 6}" y1="${y0 + ab}" y2="${y0 + ab}" stroke="#2A2D31"/></svg>`;
+}
+
+async function panel() {
+  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA <span>Drive</span> · Administración</h1><button class="btn borde peq" id="ref">Actualizar</button><button class="btn borde peq" id="salir">Salir</button></header><main id="m"><div class="cargando" style="padding:60px"><i></i></div></main>`;
+  $('#salir').onclick = () => { api('POST', '/api/salir').catch(() => {}); token = null; guardar(null); login(); };
+  $('#ref').onclick = cargar;
+  await cargar();
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden) cargar(); }, 20000);
+}
+
+async function cargar() {
+  let R, P, V;
+  try { [R, P, V] = await Promise.all([api('GET', '/api/admin/resumen'), api('GET', '/api/admin/pilotos'), api('GET', '/api/admin/viajes?limite=60')]); }
+  catch (e) { const m = $('#m'); if (m) m.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  const rep = R.pasajeros_que_repiten, pctRep = rep.total ? Math.round(rep.repiten / rep.total * 100) : 0;
+  const pend = P.pilotos.filter(p => p.estado === 'pendiente').length;
+  $('#m').innerHTML = `
+    <div class="kp">
+      <div><small>Viajes completados hoy</small><b>${R.hoy.completados}</b><em>${R.hoy.pedidos} pedidos · ${R.hoy.sin_piloto} sin piloto</em></div>
+      <div><small>Cobrado por pilotos hoy</small><b>${q(R.hoy.cobrado)}</b><em>Semana: ${q(R.semana.cobrado)}</em></div>
+      <div><small>Comisión GEA (${R.comision_pct} %) hoy</small><b>${q(R.hoy.comision)}</b><em>Semana: ${q(R.semana.comision)}</em></div>
+      <div><small>Pilotos conectados</small><b>${R.pilotos.conectados} / ${R.pilotos.activos}</b><em style="color:${R.pilotos.pendientes ? '#f1c25a' : ''}">${R.pilotos.pendientes} en revisión</em></div>
+      <div><small>Viajes en curso ahora</small><b>${R.en_curso}</b><em>&nbsp;</em></div>
+      <div><small>Pasajeros registrados</small><b>${R.pasajeros}</b><em>${pctRep} % repite (${rep.repiten} de ${rep.total})</em></div>
+      <div><small>Espera promedio del piloto</small><b>${R.espera_min != null ? R.espera_min + ' min' : '—'}</b><em>Últimos 7 días</em></div>
+      <div><small>Viajes en la semana</small><b>${R.semana.completados}</b><em>Completados</em></div>
+    </div>
+    <div class="caja serie"><h2>Viajes completados por día <span class="mut peq">últimos 14 días</span></h2>${serieSvg(R.serie)}</div>
+    <div class="caja"><h2>Pilotos ${pend ? `<span class="est a">${pend} por revisar</span>` : ''}</h2><div class="tabla"><table>
+      <thead><tr><th>Piloto</th><th>Vehículo</th><th>Estado</th><th>Semana</th><th>Calif.</th><th>Acciones</th></tr></thead>
+      <tbody>${P.pilotos.length ? P.pilotos.map(p => { const [t, c] = EP[p.estado] || [p.estado, 'g']; return `<tr>
+        <td><b>${esc(p.nombre)}</b><div class="mut peq"><a href="https://wa.me/502${esc(p.telefono)}" target="_blank" rel="noopener">${esc(p.telefono)}</a> · desde ${fecha(p.creado)}</div></td>
+        <td>${TIPO[p.tipo] || ''} · ${esc(p.vehiculo)}<div class="mut peq">Placa ${esc(p.placa)}</div></td>
+        <td><span class="est ${c}">${t}</span>${p.conectado ? ' <span class="est v">En línea</span>' : ''}</td>
+        <td>${p.semana.viajes} viajes<div class="mut peq">${q(p.semana.cobrado)} · comisión ${q(p.semana.comision)}</div></td>
+        <td>${p.calificacion ? '★ ' + p.calificacion.toFixed(1) : '—'}</td>
+        <td><div class="acc" data-id="${p.id}">${p.estado === 'pendiente' ? '<button class="si" data-e="activo">Aprobar</button><button class="no" data-e="rechazado">Rechazar</button>' : p.estado === 'activo' ? '<button class="no" data-e="suspendido">Suspender</button>' : '<button data-e="activo">Reactivar</button>'}</div></td></tr>`; }).join('') : '<tr><td colspan="6" class="mut">Todavía no hay pilotos registrados.</td></tr>'}</tbody></table></div></div>
+    <div class="caja"><h2>Últimos viajes</h2><div class="tabla"><table>
+      <thead><tr><th>Fecha</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead>
+      <tbody>${V.viajes.length ? V.viajes.map(v => { const [t, c] = EST[v.estado] || [v.estado, 'g']; return `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td><span class="est ${c}">${t}</span>${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">por ${esc(v.cancelado_por)}</div>` : ''}</td></tr>`; }).join('') : '<tr><td colspan="7" class="mut">Todavía no hay viajes.</td></tr>'}</tbody></table></div></div>`;
+  document.querySelectorAll('.acc button').forEach(b => b.onclick = async () => {
+    const id = b.parentElement.dataset.id, e = b.dataset.e;
+    if ((e === 'suspendido' || e === 'rechazado') && !confirm('¿Seguro? El piloto no podrá usar la app.')) return;
+    b.disabled = true;
+    try { await api('POST', '/api/admin/piloto', { id, estado: e }); toast(e === 'activo' ? 'Piloto activado.' : 'Listo.'); cargar(); } catch (er) { toast(er.message); b.disabled = false; }
+  });
+}
+token ? panel() : login();
+})();
+</script>
+</body>
+</html>

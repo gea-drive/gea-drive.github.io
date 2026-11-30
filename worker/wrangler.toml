@@ -1,0 +1,15 @@
+# Servidor de GEA Drive en Cloudflare Workers
+name = "gea-drive-api"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gea-drive"
+database_id = "0f16446f-7893-4328-9707-d379b60c440c"
+
+[vars]
+ORIGENES = "https://gea-drive.github.io"
+COMISION = "10"
+
+# La clave del panel administrativo NO va aquí: se guarda como secreto ADMIN_CLAVE en Cloudflare.
