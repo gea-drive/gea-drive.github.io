@@ -3,10 +3,10 @@ name = "gea-drive-api"
 main = "worker.js"
 compatibility_date = "2025-11-01"
 
+# Cloudflare crea la base de datos automáticamente en el primer despliegue; las tablas las crea el servidor.
 [[d1_databases]]
 binding = "DB"
 database_name = "gea-drive"
-database_id = "0f16446f-7893-4328-9707-d379b60c440c"
 
 [vars]
 ORIGENES = "https://gea-drive.github.io"
