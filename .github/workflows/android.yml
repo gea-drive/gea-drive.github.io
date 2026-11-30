@@ -1,0 +1,101 @@
+# Construye la app Android de GEA Drive (APK) y la publica en "Releases" con enlace de descarga directo.
+# Sin el secreto APK_CLAVE compila solo una versión de prueba (no se publica).
+name: App Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-android
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Preparar la firma de la app
+        id: firma
+        env:
+          APK_CLAVE: ${{ secrets.APK_CLAVE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APK_CLAVE:-}" ]; then
+            echo "hay=no" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Falta APK_CLAVE::Se compila una versión de prueba que no se publica. Cree el secreto APK_CLAVE para publicar la app."
+            exit 0
+          fi
+          if [ ${#APK_CLAVE} -lt 8 ]; then echo "::error title=APK_CLAVE muy corta::Use al menos 8 caracteres."; exit 1; fi
+          mkdir -p firma
+          if [ -f firma/geadrive.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in firma/geadrive.jks.enc -out "$RUNNER_TEMP/geadrive.jks" -pass env:APK_CLAVE \
+              || { echo "::error title=Firma::APK_CLAVE no coincide con la usada la primera vez."; exit 1; }
+          else
+            keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/geadrive.jks" -storetype PKCS12 \
+              -storepass "$APK_CLAVE" -keypass "$APK_CLAVE" -alias geadrive -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=GEA Drive, O=GEA Grupo Empresarial Armas, L=Retalhuleu, C=GT"
+            # la firma se guarda en el repositorio solo cifrada con APK_CLAVE
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$RUNNER_TEMP/geadrive.jks" -out firma/geadrive.jks.enc -pass env:APK_CLAVE
+          fi
+          HUELLA=$(keytool -list -v -keystore "$RUNNER_TEMP/geadrive.jks" -storepass "$APK_CLAVE" -alias geadrive | grep -m1 'SHA256:' | awk '{print $2}')
+          mkdir -p .well-known
+          printf '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.geadrive.app","sha256_cert_fingerprints":["%s"]}}]\n' "$HUELLA" > .well-known/assetlinks.json
+          echo "hay=si" >> "$GITHUB_OUTPUT"
+          echo "huella=$HUELLA" >> "$GITHUB_OUTPUT"
+          echo "FIRMA_ARCHIVO=$RUNNER_TEMP/geadrive.jks" >> "$GITHUB_ENV"
+          if [ -n "$(git status --porcelain firma .well-known)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add firma .well-known
+            git commit -m "Firma de la app Android y verificación del dominio (assetlinks)"
+            git push
+          fi
+
+      - name: Compilar
+        env:
+          APK_CLAVE: ${{ secrets.APK_CLAVE }}
+        run: |
+          set -o pipefail
+          if [ "${{ steps.firma.outputs.hay }}" = "si" ]; then TAREA=assembleRelease; else TAREA=assembleDebug; fi
+          gradle -p android "$TAREA" -PcodigoVersion=${{ github.run_number }} -PnombreVersion=1.3.${{ github.run_number }} --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Mostrar el error de compilación
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            MSG=$(grep -E "error|FAILURE|went wrong|Could not|failed|Exception|^> " build.log | head -60 | sed -e 's/%/%25/g' -e 's/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Gradle::${MSG}"
+          fi
+
+      - name: Publicar la app
+        if: steps.firma.outputs.hay == 'si'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk gea-drive.apk
+          gh release create "v1.3.${{ github.run_number }}" gea-drive.apk \
+            --title "GEA Drive 1.3.${{ github.run_number }}" --latest \
+            --notes "App Android de GEA Drive. Descarga directa: https://github.com/${{ github.repository }}/releases/latest/download/gea-drive.apk · Huella SHA-256: ${{ steps.firma.outputs.huella }}"
+
+      - name: Guardar la versión de prueba
+        if: steps.firma.outputs.hay != 'si'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gea-drive-prueba
+          path: android/app/build/outputs/apk/debug/*.apk
