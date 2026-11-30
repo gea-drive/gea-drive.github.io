@@ -5,7 +5,7 @@
 //   ORIGENES    → (opcional) direcciones permitidas, separadas por coma. Por defecto https://gea-drive.github.io
 //   COMISION    → (opcional) porcentaje de comisión de GEA Drive. Por defecto 10
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -122,7 +122,17 @@ function publico(u) {
 }
 
 // ---------- mantenimiento ligero ----------
+// Limpieza automática (como máximo una vez por hora): recorridos de más de 90 días y sesiones vencidas
+const RECORRIDO_DIAS = 90;
+let ultimaLimpieza = 0;
+async function limpiezaPeriodica(env) {
+  if (ahora() - ultimaLimpieza < HORA) return;
+  ultimaLimpieza = ahora();
+  await env.DB.prepare('DELETE FROM recorrido WHERE ts < ?').bind(ahora() - RECORRIDO_DIAS * DIA).run();
+  await env.DB.prepare('DELETE FROM sesiones WHERE expira < ?').bind(ahora()).run();
+}
 async function vencerBusquedas(env) {
+  await limpiezaPeriodica(env);
   const limite = ahora() - BUSQUEDA_MIN * MIN;
   await env.DB.prepare("UPDATE viajes SET estado = 'sin_piloto' WHERE estado = 'buscando' AND creado < ?").bind(limite).run();
   await env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE estado = 'pendiente' AND viaje_id IN (SELECT id FROM viajes WHERE estado <> 'buscando')").run();
