@@ -138,7 +138,7 @@ function referenciaDe(lat, lng, input) {
 }
 
 /* ---------- plantillas ---------- */
-const cab = (t, atras) => `<header class="cab">${atras != null ? `<a class="atras" href="#/${atras}" aria-label="Atrás">${ic('atras')}</a>` : '<img class="logo" src="emblema.webp" alt="" width="34" height="38">'}<h1>${t}</h1></header>`;
+const cab = (t, atras) => `<header class="cab">${atras != null ? `<a class="atras" href="#/${atras}" aria-label="Atrás">${ic('atras')}</a>` : '<img class="logo" src="emblema.webp" alt="" width="34" height="34">'}<h1>${t}</h1></header>`;
 const navP = act => `<nav class="pie-nav">${[['viajar', 'Viajar', 'pin'], ['viajes', 'Mis viajes', 'lista'], ['cuenta', 'Cuenta', 'usuario']].map(([r, t, i]) => `<a href="#/${r}" class="${act === r ? 'on' : ''}">${ic(i)}${t}</a>`).join('')}</nav>`;
 const navC = act => `<nav class="pie-nav">${[['piloto', 'Solicitudes', 'bandera'], ['ganancias', 'Ganancias', 'dinero'], ['cuenta', 'Cuenta', 'usuario']].map(([r, t, i]) => `<a href="#/${r}" class="${act === r ? 'on' : ''}">${ic(i)}${t}</a>`).join('')}</nav>`;
 const calif = u => u && u.calificacion ? `<span class="estrella">★</span> ${u.calificacion.toFixed(1)}` : 'Nuevo';
@@ -152,7 +152,7 @@ function sugerido(tipo, km) { const t = TARIFAS[tipo] || TARIFAS.moto; return Ma
 /* ---------- pantallas públicas ---------- */
 function vBienvenida() {
   app.innerHTML = `<section class="pant"><div class="bien">
-    <img src="emblema.webp" alt="Emblema GEA" width="150" height="168">
+    <img src="emblema.webp" alt="Emblema GEA Drive" width="150" height="150">
     <h1>GEA <span>Drive</span></h1>
     <p class="lema">Moto, mototaxi y auto en Retalhuleu.<br>Usted propone el precio.</p>
     ${API ? '' : '<div class="aviso-conf">Estamos terminando de configurar GEA Drive. Muy pronto podrá pedir y ofrecer viajes aquí.</div>'}
@@ -212,7 +212,7 @@ function vRegistro(rol) {
 }
 
 function vConfiguracion() {
-  app.innerHTML = `<section class="pant"><div class="bien"><img src="emblema.webp" alt="" width="150" height="168"><h1>GEA <span>Drive</span></h1>
+  app.innerHTML = `<section class="pant"><div class="bien"><img src="emblema.webp" alt="" width="150" height="150"><h1>GEA <span>Drive</span></h1>
   <div class="aviso-conf">Estamos terminando de configurar el servicio. Vuelva pronto.</div><div class="acciones"><a class="btn borde" href="#/">Volver</a></div></div></section>`;
 }
 

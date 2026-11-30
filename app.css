@@ -67,7 +67,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 
 /* Bienvenida */
 .bien{flex:1;display:flex;flex-direction:column;align-items:center;padding:calc(24px + var(--sat)) 28px calc(28px + var(--sab));background:radial-gradient(120% 70% at 50% 0%,#2a2d31 0%,var(--carbon) 60%)}
-.bien img{width:150px;height:auto;margin-top:5vh;filter:drop-shadow(0 18px 30px rgba(0,0,0,.6))}
+.bien img{width:132px;height:auto;margin-top:6vh;filter:drop-shadow(0 16px 26px rgba(0,0,0,.55))}
 .bien h1{font-size:40px;font-weight:800;letter-spacing:-.02em;margin-top:18px;line-height:1}
 .bien h1 span{color:var(--rojo2)}
 .bien .lema{font-size:16px;color:var(--acero2);text-align:center;margin-top:12px;font-weight:500}
