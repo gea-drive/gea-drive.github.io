@@ -10,6 +10,8 @@ window.GEA_DRIVE = {
     mototaxi: { base: 8,  km: 3,   minimo: 10 },
     auto:     { base: 15, km: 5,   minimo: 20 }
   },
+  // Servicio gratuito para trazar rutas por calles (OSRM). Vacío = línea recta aproximada.
+  rutas: 'https://router.project-osrm.org',
   // Número de WhatsApp de soporte de GEA Drive (8 dígitos). Vacío = no se muestra.
   soporte: ''
 };

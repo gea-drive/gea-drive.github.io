@@ -8,3 +8,7 @@ CREATE INDEX IF NOT EXISTS ix_viajes_pas ON viajes(pasajero_id, creado);
 CREATE INDEX IF NOT EXISTS ix_viajes_pil ON viajes(piloto_id, creado);
 CREATE INDEX IF NOT EXISTS ix_ofertas_viaje ON ofertas(viaje_id);
 CREATE INDEX IF NOT EXISTS ix_sesiones_usr ON sesiones(usuario_id);
+
+-- Recorrido de cada viaje (puntos del piloto y del pasajero mientras el viaje está activo)
+CREATE TABLE IF NOT EXISTS recorrido (id INTEGER PRIMARY KEY AUTOINCREMENT, viaje_id TEXT NOT NULL REFERENCES viajes(id), quien TEXT NOT NULL CHECK (quien IN ('piloto','pasajero')), estado TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, ts INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_recorrido_viaje ON recorrido(viaje_id, ts);

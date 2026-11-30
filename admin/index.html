@@ -7,7 +7,8 @@
 <meta name="theme-color" content="#141517">
 <title>Administración · GEA Drive</title>
 <link rel="icon" href="../icon-192.png">
-<link rel="stylesheet" href="../app.css?v=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="../app.css?v=4">
 <style>
 #app{max-width:1180px;box-shadow:none}
 .adm-cab{display:flex;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid var(--carbon2);position:sticky;top:0;background:var(--carbon);z-index:10}
@@ -33,6 +34,15 @@ td .acc button{height:32px;padding:0 11px;border-radius:9px;font-size:12px;font-
 td .acc button.si{background:var(--verde);color:#fff}
 td .acc button.no{background:var(--rojo-bg);color:#ff8a80}
 .serie svg{width:100%;height:auto;display:block}
+.rec{height:30px;padding:0 10px;border-radius:9px;font-size:12px;font-weight:700;background:var(--carbon3);margin-top:6px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal>div{background:var(--carbon2);border-radius:16px;width:min(860px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden}
+.modal header{display:flex;align-items:center;gap:10px;padding:14px 16px}
+.modal header b{flex:1;font-size:15px}
+.modal header button{width:36px;height:36px;border-radius:10px;background:var(--carbon3);font-size:18px}
+.modal .mapa-rec{position:relative;height:min(58vh,480px);background:#1d2024}
+.modal .ley{display:flex;flex-wrap:wrap;gap:6px 16px;padding:12px 16px;font-size:12.5px;color:var(--acero)}
+.modal .ley i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
 .login{max-width:420px;margin:12vh auto 0;padding:24px;width:100%}
 @media(max-width:760px){.kp{grid-template-columns:repeat(2,1fr)}main{padding:16px}.adm-cab{padding:14px 16px}}
 </style>
@@ -40,7 +50,8 @@ td .acc button.no{background:var(--rojo-bg);color:#ff8a80}
 <body>
 <div id="app"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="../config.js?v=2"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="../config.js?v=3"></script>
 <script>
 (() => {
 'use strict';
@@ -120,13 +131,41 @@ async function cargar() {
         <td><div class="acc" data-id="${p.id}">${p.estado === 'pendiente' ? '<button class="si" data-e="activo">Aprobar</button><button class="no" data-e="rechazado">Rechazar</button>' : p.estado === 'activo' ? '<button class="no" data-e="suspendido">Suspender</button>' : '<button data-e="activo">Reactivar</button>'}</div></td></tr>`; }).join('') : '<tr><td colspan="6" class="mut">Todavía no hay pilotos registrados.</td></tr>'}</tbody></table></div></div>
     <div class="caja"><h2>Últimos viajes</h2><div class="tabla"><table>
       <thead><tr><th>Fecha</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead>
-      <tbody>${V.viajes.length ? V.viajes.map(v => { const [t, c] = EST[v.estado] || [v.estado, 'g']; return `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td><span class="est ${c}">${t}</span>${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">por ${esc(v.cancelado_por)}</div>` : ''}</td></tr>`; }).join('') : '<tr><td colspan="7" class="mut">Todavía no hay viajes.</td></tr>'}</tbody></table></div></div>`;
+      <tbody>${V.viajes.length ? V.viajes.map(v => { const [t, c] = EST[v.estado] || [v.estado, 'g']; return `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td><span class="est ${c}">${t}</span>${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">por ${esc(v.cancelado_por)}</div>` : ''}${v.piloto ? `<div><button class="rec" data-v="${v.id}">Ver recorrido</button></div>` : ''}</td></tr>`; }).join('') : '<tr><td colspan="7" class="mut">Todavía no hay viajes.</td></tr>'}</tbody></table></div></div>`;
+  document.querySelectorAll('.rec').forEach(b => b.onclick = () => recorrido(b.dataset.v));
   document.querySelectorAll('.acc button').forEach(b => b.onclick = async () => {
     const id = b.parentElement.dataset.id, e = b.dataset.e;
     if ((e === 'suspendido' || e === 'rechazado') && !confirm('¿Seguro? El piloto no podrá usar la app.')) return;
     b.disabled = true;
     try { await api('POST', '/api/admin/piloto', { id, estado: e }); toast(e === 'activo' ? 'Piloto activado.' : 'Listo.'); cargar(); } catch (er) { toast(er.message); b.disabled = false; }
   });
+}
+async function recorrido(id) {
+  const caja = document.createElement('div'); caja.className = 'modal';
+  caja.innerHTML = '<div><header><b>Recorrido del viaje</b><button aria-label="Cerrar">×</button></header><div class="mapa-rec" id="mr"></div><div class="ley" id="ley"><span>Cargando…</span></div></div>';
+  document.body.append(caja);
+  let mapa = null;
+  const cerrar = () => { try { mapa && mapa.remove(); } catch {} caja.remove(); document.removeEventListener('keydown', tecla); };
+  const tecla = e => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', tecla);
+  caja.onclick = e => { if (e.target === caja) cerrar(); };
+  caja.querySelector('header button').onclick = cerrar;
+  let j; try { j = await api('GET', `/api/admin/viajes/${id}/recorrido`); } catch (e) { $('#ley').textContent = e.message; return; }
+  const v = j.viaje, pil = j.puntos.filter(p => p.quien === 'piloto'), pas = j.puntos.filter(p => p.quien === 'pasajero');
+  const hora = ts => ts ? new Date(ts).toLocaleTimeString('es-GT', { hour: 'numeric', minute: '2-digit' }) : '—';
+  caja.querySelector('header b').textContent = `${v.pasajero} con ${v.piloto || '—'}${v.placa ? ' (' + v.placa + ')' : ''} · ${fecha(v.creado)}`;
+  $('#ley').innerHTML = `<span><i style="background:#D73A2E"></i>Piloto: ${pil.length} puntos</span><span><i style="background:#C3CAD1"></i>Pasajero: ${pas.length} puntos</span>
+    <span>Aceptado ${hora(v.aceptado_ts)} · Llegó ${hora(v.llego_ts)} · Inició ${hora(v.inicio_ts)} · Terminó ${hora(v.fin_ts)}</span>
+    ${j.puntos.length ? '' : '<span>Este viaje no tiene puntos registrados (viaje anterior a esta función o sin ubicación activa).</span>'}`;
+  if (!window.L) { $('#mr').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa.</p>'; return; }
+  mapa = L.map($('#mr')).setView([v.origen.lat, v.origen.lng], 15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+  const pin = (ll, c, t) => L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1 }).bindTooltip(t).addTo(mapa);
+  const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
+  pin(o, '#141517', 'Partida: ' + v.origen.txt); pin(d, '#D73A2E', 'Destino: ' + v.destino.txt);
+  if (pas.length) L.polyline(pas.map(p => [p.lat, p.lng]), { color: '#C3CAD1', weight: 4, dashArray: '4 6' }).addTo(mapa);
+  if (pil.length) L.polyline(pil.map(p => [p.lat, p.lng]), { color: '#D73A2E', weight: 4 }).addTo(mapa);
+  mapa.fitBounds(L.latLngBounds([o, d, ...j.puntos.map(p => [p.lat, p.lng])]), { padding: [30, 30], maxZoom: 17 });
 }
 token ? panel() : login();
 })();

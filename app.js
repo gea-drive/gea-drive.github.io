@@ -85,7 +85,7 @@ function guardarSesion(token, usuario) { S.sesion = { token, usuario }; guardar(
 
 /* ---------- temporizadores por pantalla ---------- */
 let tareas = [], mapas = [];
-function limpiar() { tareas.forEach(t => clearInterval(t)); tareas = []; mapas.forEach(m => { try { m.remove(); } catch {} }); mapas = []; }
+function limpiar() { tareas.forEach(t => clearInterval(t)); tareas = []; detenerCompartir(); S.alMover = null; mapas.forEach(m => { try { m.remove(); } catch {} }); mapas = []; }
 function cada(ms, fn) { const id = setInterval(() => { if (!document.hidden) fn(); }, ms); tareas.push(id); return id; }
 
 /* ---------- ubicación ---------- */
@@ -101,9 +101,59 @@ function iniciarGeo() {
     S.ultimaUbic = [p.coords.latitude, p.coords.longitude];
     if (Date.now() - S.ultimoEnvio > 15000) { S.ultimoEnvio = Date.now(); api('POST', '/api/piloto/estado', { lat: S.ultimaUbic[0], lng: S.ultimaUbic[1] }).catch(() => {}); }
     if (window._marcaYo) window._marcaYo.setLatLng(S.ultimaUbic);
+    if (S.alMover) S.alMover(S.ultimaUbic);
   }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
 }
 function detenerGeo() { if (S.geoWatch != null) { navigator.geolocation.clearWatch(S.geoWatch); S.geoWatch = null; } }
+// El pasajero comparte su ubicación con su piloto solo mientras la pantalla del viaje está abierta
+function compartirUbicacion(viajeId, alMover, alFallar) {
+  detenerCompartir();
+  if (!navigator.geolocation) return alFallar && alFallar();
+  let ultimo = 0;
+  S.geoPas = navigator.geolocation.watchPosition(p => {
+    const ll = [p.coords.latitude, p.coords.longitude];
+    if (alMover) alMover(ll);
+    if (Date.now() - ultimo > 12000) { ultimo = Date.now(); api('POST', `/api/viajes/${viajeId}/ubicacion`, { lat: ll[0], lng: ll[1] }).catch(() => {}); }
+  }, e => { if (alFallar) alFallar(e); }, { enableHighAccuracy: true, maximumAge: 10000 });
+}
+function detenerCompartir() { if (S.geoPas != null) { navigator.geolocation.clearWatch(S.geoPas); S.geoPas = null; } }
+
+/* ---------- ruta por calles (servicio OSRM gratuito; si falla, línea recta) ---------- */
+const RUTEO = String(C.rutas ?? 'https://router.project-osrm.org').replace(/\/+$/, '');
+const RUTAS = new Map();
+async function rutaCalles(a, b) {
+  if (!RUTEO || !a || !b) return null;
+  const k = [a, b].map(p => p[0].toFixed(4) + ',' + p[1].toFixed(4)).join(';');
+  if (RUTAS.has(k)) return RUTAS.get(k);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(`${RUTEO}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`, { signal: ctl.signal });
+    const x = (await r.json()).routes?.[0];
+    if (!x || !x.geometry) return null;
+    const res = { km: x.distance / 1000, min: x.duration / 60, linea: x.geometry.coordinates.map(c => [c[1], c[0]]) };
+    if (RUTAS.size > 50) RUTAS.clear();
+    RUTAS.set(k, res);
+    return res;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+const enMin = n => n < 2 ? 'menos de 2 min' : `unos ${n} min`;
+const minutos = r => enMin(Math.round(r.min * 1.15)); // margen por tráfico y paradas
+// Dibuja la ruta en el mapa y la vuelve a calcular solo si el punto de salida se movió más de 150 m o pasó 1 minuto
+function trazador(m, color = '#D73A2E') {
+  const st = { capa: null, a: null, b: null, ts: 0, r: null };
+  return async (a, b) => {
+    if (!m || !a || !b) return st.r;
+    const igualB = st.b && kmEntre(st.b, b) < .02;
+    if (igualB && st.a && kmEntre(st.a, a) < .15 && Date.now() - st.ts < 60000) return st.r;
+    st.a = a; st.b = b; st.ts = Date.now();
+    const r = await rutaCalles(a, b);
+    if (!mapas.includes(m)) return r;
+    if (st.capa) st.capa.remove();
+    st.capa = r ? L.polyline(r.linea, { color, weight: 5, opacity: .85 }).addTo(m) : L.polyline([a, b], { color, weight: 4, dashArray: '6 8' }).addTo(m);
+    st.r = r;
+    return r;
+  };
+}
 const kmEntre = (a, b) => { const R = 6371, r = Math.PI / 180, da = (b[0] - a[0]) * r, dob = (b[1] - a[1]) * r; const h = Math.sin(da / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dob / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const navegarA = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
 
@@ -283,13 +333,22 @@ function vPedir() {
     return;
   }
   // detalle: tipo y precio
-  const o = [P.origen.lat, P.origen.lng], d = [P.destino.lat, P.destino.lng], dist = kmEntre(o, d) * 1.3; // aproximación por calles
-  if (m) { marcar(m, o, 'pin-o', 18); marcar(m, d, 'pin-d', 18); L.polyline([o, d], { color: '#D73A2E', weight: 4, dashArray: '6 8' }).addTo(m); encuadrar(m, [o, d]); }
+  const o = [P.origen.lat, P.origen.lng], d = [P.destino.lat, P.destino.lng];
+  let dist = kmEntre(o, d) * 1.3, rc = null; // aproximación hasta que llegue la ruta por calles
+  if (m) { marcar(m, o, 'pin-o', 18); marcar(m, d, 'pin-d', 18); encuadrar(m, [o, d]); }
+  trazador(m)(o, d).then(r => {
+    if (!r || !$('#ok')) return;
+    const sugAntes = sugerido(P.tipo, dist);
+    rc = r; dist = r.km; P.distKm = Math.round(r.km * 100) / 100;
+    if (P.oferta === sugAntes) P.oferta = null;
+    pinta();
+  });
+  P.distKm = null;
   const pinta = () => {
     const sug = sugerido(P.tipo, dist);
     if (P.oferta == null) P.oferta = sug;
     paso.innerHTML = `
-      <div class="ruta-res"><span><i class="punto" style="background:#F7F8F9"></i>${esc(P.origen.txt)}</span><span><i class="punto" style="background:var(--rojo2);border-radius:3px"></i>${esc(P.destino.txt)}</span><span class="mut peq" style="font-weight:500">Aprox. ${dist.toFixed(1)} km · <a href="#" id="cam">cambiar</a></span></div>
+      <div class="ruta-res"><span><i class="punto" style="background:#F7F8F9"></i>${esc(P.origen.txt)}</span><span><i class="punto" style="background:var(--rojo2);border-radius:3px"></i>${esc(P.destino.txt)}</span><span class="mut peq" style="font-weight:500">${rc ? `${dist.toFixed(1)} km por calles · ${minutos(rc)}` : `Aprox. ${dist.toFixed(1)} km`} · <a href="#" id="cam">cambiar</a></span></div>
       <div class="tipos-v">${Object.entries(TIPOS).map(([k, t]) => `<button class="tipo-v ${P.tipo === k ? 'on' : ''}" data-t="${k}">${icV(t.ic)}<b>${t.n}</b><small>${t.d}</small></button>`).join('')}</div>
       <div><p class="etq">Su oferta · sugerido ${q(sug)}</p>
         <div class="precio"><button id="menos" aria-label="Bajar Q1">−</button><div class="monto">${q(P.oferta)}<small>Pago en efectivo</small></div><button id="mas" aria-label="Subir Q1">+</button></div>
@@ -301,7 +360,7 @@ function vPedir() {
     $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + 1); pinta(); };
     $('#cam').onclick = e => { e.preventDefault(); P.paso = 'destino'; vPedir(); };
     $('#ok').onclick = () => conBoton($('#ok'), async () => {
-      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: P.origen, destino: P.destino, oferta: P.oferta }); S.vistos = new Set(); vOfertas(j.viaje); }
+      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: P.origen, destino: P.destino, oferta: P.oferta, distancia_km: P.distKm || undefined }); S.vistos = new Set(); vOfertas(j.viaje); }
       catch (e) { if (e.codigo === 'en_curso') return render(); errorEn($('#err'), e); }
     });
   };
@@ -358,7 +417,7 @@ function vSinPiloto(v) {
     <div class="tarjeta"><b>Ningún piloto tomó su solicitud a tiempo.</b><p class="mut peq" style="margin-top:6px">Puede intentar de nuevo con una oferta un poco más alta o con otro tipo de vehículo.</p></div>
     <button class="btn rojo" id="re">Intentar de nuevo por ${q(v.oferta + 2)}</button><button class="btn borde" id="camb">Cambiar oferta o vehículo</button>
   </div></div>${navP('viajar')}</section>`;
-  const base = { tipo: v.tipo, origen: v.origen, destino: v.destino };
+  const base = { tipo: v.tipo, origen: v.origen, destino: v.destino, distancia_km: v.distancia_km };
   $('#re').onclick = () => conBoton($('#re'), async () => { try { const j = await api('POST', '/api/viajes', { ...base, oferta: v.oferta + 2 }); vOfertas(j.viaje); } catch (e) { toast(e.message); } });
   $('#camb').onclick = () => { S.pedido = { paso: 'detalle', ...base, oferta: v.oferta + 2 }; vPedir(); };
 }
@@ -376,21 +435,39 @@ function vViajePas(v) {
       <div class="fila"><span class="av">${esc(iniciales(p.nombre))}</span><div style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><div class="mut peq">${calif(p)} · ${esc(p.vehiculo || '')}</div></div><span class="placa">${esc(p.placa || '')}</span></div>
       <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">Precio acordado</div><b style="font-size:22px">${q(v.precio_final)}</b><div class="mut peq">en efectivo</div></div></div>
       <div class="acciones3"><a href="tel:${esc(p.telefono || '')}">${ic('tel')}Llamar</a><a href="${compartir}" target="_blank" rel="noopener">${ic('compartir')}Compartir viaje</a><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>
+      <p class="mut peq" id="comp">${v.estado === 'en_viaje' ? 'Su recorrido queda registrado como respaldo de seguridad.' : 'Su piloto ve su ubicación mientras lo espera, para encontrarlo más fácil.'}</p>
       <div id="err"></div>
       ${v.estado !== 'en_viaje' ? '<button class="btn borde peq" id="can">Cancelar viaje</button>' : ''}
     </div></div></div>${navP('viajar')}</section>`;
   const m = crearMapa($('#mapa'));
-  let mp = null;
+  let mp = null, my = null, yo = null;
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
   if (m) { marcar(m, o, 'pin-o', 18); marcar(m, d, 'pin-d', 18); }
-  const posPil = x => { const u = x.piloto?.ubicacion; if (!m || !u) return; const ll = [u.lat, u.lng]; if (mp) mp.setLatLng(ll); else mp = marcar(m, ll, 'pin-p', 22); };
-  posPil(v); encuadrar(m, [v.estado === 'en_viaje' ? null : o, d, v.piloto?.ubicacion ? [v.piloto.ubicacion.lat, v.piloto.ubicacion.lng] : null]);
-  const eta = x => { const u = x.piloto?.ubicacion; if (x.estado !== 'aceptado' || !u) return; const k = kmEntre([u.lat, u.lng], o) * 1.3; $('#tit').textContent = k < .15 ? 'Su piloto está por llegar' : `Su piloto llega en unos ${Math.max(1, Math.round(k / 25 * 60))} min`; };
-  eta(v);
+  const ruta = trazador(m);
+  const llPil = x => { const u = x.piloto?.ubicacion; return u ? [u.lat, u.lng] : null; };
+  const posPil = x => { const ll = llPil(x); if (!m || !ll) return; if (mp) mp.setLatLng(ll); else mp = marcar(m, ll, 'pin-p', 22); };
+  // en camino: ruta del piloto al punto de partida; en viaje: desde donde va el pasajero (o el piloto) hasta el destino
+  const actualizar = async x => {
+    posPil(x);
+    if (x.estado === 'aceptado') {
+      const a = llPil(x); if (!a) return;
+      const r = await ruta(a, o);
+      const k = r ? r.km : kmEntre(a, o) * 1.3;
+      $('#tit') && ($('#tit').textContent = k < .15 ? 'Su piloto está por llegar' : `Su piloto llega en ${r ? minutos(r) : enMin(Math.round(k / 25 * 60))}`);
+    } else if (x.estado === 'en_viaje') {
+      const a = yo || llPil(x) || o;
+      const r = await ruta(a, d);
+      if (r && $('#sub')) $('#sub').textContent = `${v.destino.txt} · faltan ${minutos(r)}`;
+    } else await ruta(o, d);
+  };
+  encuadrar(m, [v.estado === 'en_viaje' ? null : o, d, llPil(v)]);
+  actualizar(v);
+  compartirUbicacion(v.id, ll => { yo = ll; if (!m) return; if (my) my.setLatLng(ll); else my = marcar(m, ll, 'pin-yo', 16); },
+    e => { if ($('#comp')) $('#comp').textContent = e && e.code === 1 ? 'Permita la ubicación en el navegador para que su piloto lo encuentre más fácil.' : ''; });
   cada(5000, async () => {
     try { const j = await api('GET', '/api/viajes/' + v.id); const x = j.viaje;
       if (x.estado !== v.estado) { if (x.estado === 'llego') alertar(); if (x.estado === 'cancelado') toast('El piloto canceló el viaje. Puede pedir otro.', 5000); return render(); }
-      posPil(x); eta(x);
+      actualizar(x);
     } catch {}
   });
   $('#can') && ($('#can').onclick = () => { if (!confirmar('¿Cancelar este viaje?')) return; conBoton($('#can'), async () => { try { await api('POST', `/api/viajes/${v.id}/cancelar`); toast('Viaje cancelado.'); render(); } catch (e) { errorEn($('#err'), e); } }); });
@@ -510,7 +587,7 @@ function vViajePil(v) {
   const titulo = { aceptado: 'Vaya al punto de partida', llego: 'Pida el código al pasajero', en_viaje: 'Lleve al pasajero a su destino' }[v.estado];
   const destinoNav = v.estado === 'en_viaje' ? v.destino : v.origen;
   app.innerHTML = `<section class="pant">
-    <div class="mapa-caja mapa-medio" id="mapa"><div class="mapa-sup"><div class="estado-viaje">${ic('volante')}<div><b>${titulo}</b><span class="peq" style="color:#5C5F63">${esc(v.estado === 'en_viaje' ? v.destino.txt : v.origen.txt)}</span></div></div></div></div>
+    <div class="mapa-caja mapa-medio" id="mapa"><div class="mapa-sup"><div class="estado-viaje">${ic('volante')}<div><b>${titulo}</b><span class="peq" style="color:#5C5F63">${esc(v.estado === 'en_viaje' ? v.destino.txt : v.origen.txt)}<span id="eta"></span></span></div></div></div></div>
     <div class="hoja"><div class="asa"></div><div class="scroll"><div class="sec col">
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
       <div class="fila"><span class="av">${esc(iniciales(pa.nombre))}</span><div style="flex:1;min-width:0"><b>${esc(pa.nombre)}</b><div class="mut peq">${TIPOS[v.tipo].n} · ${v.distancia_km} km</div></div><div class="monto-of">${q(v.precio_final)}<small>cobrar en efectivo</small></div></div>
@@ -526,12 +603,27 @@ function vViajePil(v) {
   const m = crearMapa($('#mapa'));
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
   if (m) { marcar(m, o, 'pin-o', 18); marcar(m, d, 'pin-d', 18); window._marcaYo = S.ultimaUbic ? marcar(m, S.ultimaUbic, 'pin-p', 22) : null; encuadrar(m, [v.estado === 'en_viaje' ? null : o, d, S.ultimaUbic]); }
+  // pasajero en vivo (solo mientras espera) y ruta por calles desde la posición del piloto
+  let mpa = null;
+  const posPas = x => { const u = x.pasajero?.ubicacion; if (!m || !u) return; const ll = [u.lat, u.lng]; if (mpa) mpa.setLatLng(ll); else mpa = marcar(m, ll, 'pin-yo', 16); };
+  const ruta = trazador(m), meta = v.estado === 'en_viaje' ? d : o;
+  const recalcular = async ll => {
+    const a = ll || S.ultimaUbic; if (!a) { if (v.estado === 'en_viaje') ruta(o, d); return; }
+    if (!window._marcaYo && m) window._marcaYo = marcar(m, a, 'pin-p', 22);
+    const r = await ruta(a, meta);
+    if (r && $('#eta')) $('#eta').textContent = ` · ${r.km.toFixed(1)} km, ${minutos(r)}`;
+  };
+  if (v.estado === 'llego') ruta(o, d); else { S.alMover = recalcular; recalcular(); }
+  // aunque el piloto esté detenido, su posición se reporta cada 15 s mientras dure el viaje (respaldo del recorrido)
+  const reportar = () => { if (S.ultimaUbic && Date.now() - S.ultimoEnvio > 14000) { S.ultimoEnvio = Date.now(); api('POST', '/api/piloto/estado', { lat: S.ultimaUbic[0], lng: S.ultimaUbic[1] }).catch(() => {}); } };
+  S.ultimoEnvio = 0; reportar(); cada(15000, reportar);
+  posPas(v);
   const paso = (estado, extra = {}) => api('POST', `/api/viajes/${v.id}/estado`, { estado, ...extra });
   $('#llegue') && ($('#llegue').onclick = () => conBoton($('#llegue'), async () => { try { const j = await paso('llego'); vViajePil(j.viaje); } catch (e) { errorEn($('#err'), e); } }));
   $('#ini') && ($('#ini').onclick = () => conBoton($('#ini'), async () => { try { const j = await paso('en_viaje', { codigo: $('#c').value }); vViajePil(j.viaje); } catch (e) { errorEn($('#err'), e); } }));
   $('#fin') && ($('#fin').onclick = () => { if (!confirmar(`¿Terminar el viaje? Cobre ${q(v.precio_final)} en efectivo.`)) return; conBoton($('#fin'), async () => { try { await paso('completado'); toast(`Viaje terminado. Cobre ${q(v.precio_final)} en efectivo.`, 6000); render(); } catch (e) { errorEn($('#err'), e); } }); });
   $('#can') && ($('#can').onclick = () => { if (!confirmar('¿Cancelar este viaje? Úselo solo si no puede llegar o el pasajero no aparece.')) return; conBoton($('#can'), async () => { try { await api('POST', `/api/viajes/${v.id}/cancelar`); toast('Viaje cancelado.'); render(); } catch (e) { errorEn($('#err'), e); } }); });
-  cada(6000, async () => { try { const j = await api('GET', '/api/viajes/' + v.id); if (j.viaje.estado !== v.estado && j.viaje.estado === 'cancelado') { toast('El pasajero canceló el viaje.', 5000); alertar(); render(); } } catch {} });
+  cada(6000, async () => { try { const j = await api('GET', '/api/viajes/' + v.id); if (j.viaje.estado !== v.estado && j.viaje.estado === 'cancelado') { toast('El pasajero canceló el viaje.', 5000); alertar(); return render(); } posPas(j.viaje); } catch {} });
 }
 
 async function vGanancias() {
