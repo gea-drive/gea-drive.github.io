@@ -2,49 +2,95 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#141517">
 <title>Administración · GEA Drive</title>
 <link rel="icon" href="../icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="../app.css?v=4">
+<link rel="stylesheet" href="../app.css?v=5">
 <style>
 #app{max-width:1180px;box-shadow:none}
-.adm-cab{display:flex;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid var(--carbon2);position:sticky;top:0;background:var(--carbon);z-index:10}
-.adm-cab img{width:36px}
-.adm-cab h1{font-size:18px;font-weight:800;flex:1}
+.adm-cab{display:flex;align-items:center;gap:10px;padding:calc(12px + var(--sat)) 18px 10px;background:var(--carbon);position:sticky;top:0;z-index:900}
+.adm-cab img{width:34px}
+.adm-cab h1{font-size:17px;font-weight:800;flex:1;line-height:1.2}
 .adm-cab h1 span{color:var(--rojo2)}
-.adm-cab .btn{width:auto}
-main{padding:22px 24px 40px;display:flex;flex-direction:column;gap:16px}
-.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
-.kp div{background:var(--carbon2);border-radius:14px;padding:14px 16px}
-.kp b{display:block;font-size:24px;font-weight:800;margin-top:2px}
+.adm-cab button{height:36px;padding:0 12px;border-radius:10px;font-weight:700;font-size:13px;border:1.5px solid var(--carbon4)}
+.pest{display:flex;gap:6px;overflow-x:auto;padding:4px 18px 12px;scrollbar-width:none;position:sticky;top:calc(58px + var(--sat));z-index:899;background:var(--carbon);border-bottom:1px solid var(--carbon2)}
+.pest::-webkit-scrollbar{display:none}
+.pest a{flex:none;height:36px;padding:0 14px;border-radius:999px;display:flex;align-items:center;gap:6px;font-weight:700;font-size:13.5px;color:var(--acero2);text-decoration:none;background:var(--carbon2)}
+.pest a.on{background:var(--blanco);color:var(--carbon)}
+.pest a i{font-style:normal;background:var(--rojo2);color:#fff;border-radius:999px;font-size:11px;padding:0 7px;line-height:18px}
+main{padding:18px 18px 48px;display:flex;flex-direction:column;gap:14px}
+.kp{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kp div{background:var(--carbon2);border-radius:14px;padding:13px 15px}
+.kp b{display:block;font-size:23px;font-weight:800;margin-top:2px}
 .kp small{font-size:12px;color:var(--acero);font-weight:600}
 .kp em{font-style:normal;font-size:12px;font-weight:600;color:var(--acero)}
+.kp .alerta b{color:#f1c25a}
 .caja{background:var(--carbon2);border-radius:14px;padding:16px;min-width:0}
-.caja h2{font-size:15px;font-weight:800;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.caja h2{font-size:15px;font-weight:800;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .tabla{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{text-align:left;font-size:11.5px;color:var(--acero);font-weight:700;padding:8px 6px;border-bottom:1px solid var(--carbon3);white-space:nowrap}
 td{padding:9px 6px;border-bottom:1px solid var(--carbon3);vertical-align:top}
 tr:last-child td{border:0}
-td .acc{display:flex;gap:6px;flex-wrap:wrap}
-td .acc button{height:32px;padding:0 11px;border-radius:9px;font-size:12px;font-weight:700;background:var(--carbon3)}
-td .acc button.si{background:var(--verde);color:#fff}
-td .acc button.no{background:var(--rojo-bg);color:#ff8a80}
 .serie svg{width:100%;height:auto;display:block}
-.rec{height:30px;padding:0 10px;border-radius:9px;font-size:12px;font-weight:700;background:var(--carbon3);margin-top:6px}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
-.modal>div{background:var(--carbon2);border-radius:16px;width:min(860px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden}
-.modal header{display:flex;align-items:center;gap:10px;padding:14px 16px}
+.fichas{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px}
+.fi{background:var(--carbon2);border-radius:14px;padding:14px 15px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.fi .t{display:flex;align-items:flex-start;gap:10px}
+.fi .t b{font-size:15px;flex:1;min-width:0}
+.fi .d{font-size:13px;color:var(--acero2)}
+.fi .d a{color:var(--acero2)}
+.fi .m{font-size:12.5px;color:var(--acero)}
+.punto{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle;background:var(--carbon4)}
+.punto.on{background:var(--verde)}
+.acc{display:flex;gap:6px;flex-wrap:wrap}
+.acc button,.acc a{height:34px;padding:0 12px;border-radius:9px;font-size:12.5px;font-weight:700;background:var(--carbon3);display:inline-flex;align-items:center;text-decoration:none;color:var(--blanco)}
+.acc .si{background:var(--verde);color:#fff}
+.acc .no{background:var(--rojo-bg);color:#ff8a80}
+.acc .pri{background:var(--blanco);color:var(--carbon)}
+.docs{display:flex;gap:6px;flex-wrap:wrap}
+.docs span{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--carbon3);color:var(--acero)}
+.docs span.ok{background:var(--verde-bg);color:#5fd39a}
+.saldo{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center}
+.saldo div{background:var(--carbon3);border-radius:10px;padding:8px 4px}
+.saldo small{display:block;font-size:11px;color:var(--acero);font-weight:600}
+.saldo b{font-size:15px}
+.saldo .debe b{color:#f1c25a}
+.filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.filtros .inp{height:42px;width:auto;flex:1;min-width:150px;font-size:14px}
+select.inp{appearance:auto}
+.envivo{position:relative;height:min(62vh,560px);border-radius:14px;overflow:hidden;background:#1d2024}
+.ley{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--acero)}
+.ley i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px;border:2px solid #fff}
+.form{display:grid;gap:12px}
+.caja .inp,.modal .inp{background:var(--carbon3)}
+.caja .inp:focus,.modal .inp:focus{border-color:var(--acero2)}
+.form label{font-size:12.5px;font-weight:700;color:var(--acero);display:block;margin-bottom:6px}
+.form .inp{height:46px;font-size:15px}
+.tar{display:grid;grid-template-columns:110px repeat(3,1fr);gap:8px;align-items:center}
+.tar b{font-size:14px}
+.tar .h{font-size:11.5px;color:var(--acero);font-weight:700}
+.tar .inp{height:44px;text-align:center}
+.chk{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chk label{display:flex;align-items:center;gap:8px;background:var(--carbon3);border-radius:10px;padding:10px 12px;color:var(--blanco);margin:0;font-size:13.5px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--verde)}
+.nota{font-size:12.5px;color:var(--acero)}
+.vacio-a{padding:26px 10px;text-align:center;color:var(--acero);font-size:14px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:1500;display:flex;align-items:center;justify-content:center;padding:14px}
+.modal>div{background:var(--carbon2);border-radius:16px;width:min(560px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden}
+.modal.ancho>div{width:min(860px,100%)}
+.modal header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--carbon3)}
 .modal header b{flex:1;font-size:15px}
 .modal header button{width:36px;height:36px;border-radius:10px;background:var(--carbon3);font-size:18px}
+.modal .cuerpo{padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .modal .mapa-rec{position:relative;height:min(58vh,480px);background:#1d2024}
-.modal .ley{display:flex;flex-wrap:wrap;gap:6px 16px;padding:12px 16px;font-size:12.5px;color:var(--acero)}
-.modal .ley i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.modal .ley{padding:12px 16px}
+.modal .ley i{width:18px;height:4px;border-radius:2px;border:0}
+.pin-grande{font-size:40px;font-weight:800;letter-spacing:.18em;text-align:center;background:var(--carbon3);border-radius:14px;padding:14px}
 .login{max-width:420px;margin:12vh auto 0;padding:24px;width:100%}
-@media(max-width:760px){.kp{grid-template-columns:repeat(2,1fr)}main{padding:16px}.adm-cab{padding:14px 16px}}
+@media(max-width:760px){.kp{grid-template-columns:repeat(2,1fr)}main{padding:14px}.adm-cab{padding:calc(10px + var(--sat)) 14px 8px}.pest{padding:4px 14px 10px}.fichas{grid-template-columns:1fr}.tar{grid-template-columns:84px repeat(3,1fr)}.adm-cab h1{font-size:15px}}
 </style>
 </head>
 <body>
@@ -56,14 +102,17 @@ td .acc button.no{background:var(--rojo-bg);color:#ff8a80}
 (() => {
 'use strict';
 const API = String((window.GEA_DRIVE || {}).api || '').replace(/\/+$/, '');
-const $ = s => document.querySelector(s), app = $('#app');
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const q = n => 'Q' + (Math.round((n || 0) * 100) / 100).toLocaleString('es-GT', { maximumFractionDigits: 2 });
+const q = n => 'Q' + (Math.round((n || 0) * 100) / 100).toLocaleString('es-GT', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const fecha = ts => ts ? new Date(ts).toLocaleString('es-GT', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+const dia = ts => ts ? new Date(ts).toLocaleDateString('es-GT', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const tel = t => t ? `${String(t).slice(0, 4)}-${String(t).slice(4)}` : '';
+const wa = (t, txt) => `https://wa.me/502${t}${txt ? '?text=' + encodeURIComponent(txt) : ''}`;
 const leer = () => { try { return localStorage.getItem('geadrive.admin'); } catch { return null; } };
 const guardar = v => { try { v ? localStorage.setItem('geadrive.admin', v) : localStorage.removeItem('geadrive.admin'); } catch {} };
-let token = leer(), timer;
-function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 3500); }
+let token = leer(), timer = null, mapaVivo = null;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3500); }
 async function api(metodo, ruta, cuerpo) {
   const h = { 'Content-Type': 'application/json' }; if (token) h.Authorization = 'Bearer ' + token;
   let r; try { r = await fetch(API + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined }); } catch { throw new Error('Sin conexión con el servidor.'); }
@@ -73,9 +122,32 @@ async function api(metodo, ruta, cuerpo) {
   return j;
 }
 const EST = { completado: ['Completado', 'v'], cancelado: ['Cancelado', 'r'], sin_piloto: ['Sin piloto', 'g'], buscando: ['Buscando', 'a'], aceptado: ['Aceptado', 'a'], llego: ['Piloto llegó', 'a'], en_viaje: ['En viaje', 'a'] };
-const EP = { activo: ['Activo', 'v'], pendiente: ['Pendiente', 'a'], suspendido: ['Suspendido', 'r'], rechazado: ['Rechazado', 'r'] };
+const EP = { activo: ['Activo', 'v'], pendiente: ['Por revisar', 'a'], suspendido: ['Suspendido', 'r'], rechazado: ['Rechazado', 'r'] };
 const TIPO = { moto: 'Moto', mototaxi: 'Mototaxi', auto: 'Auto' };
+const DOCS = { dpi: 'DPI', licencia: 'Licencia', tarjeta: 'Tarjeta de circulación', vehiculo: 'Vehículo revisado' };
+const ACTIVOS = ['buscando', 'aceptado', 'llego', 'en_viaje'];
+const chip = (m, k) => { const [t, c] = m[k] || [k, 'g']; return `<span class="est ${c}">${t}</span>`; };
+const pl = (n, s, p = s + 's') => `${n} ${n === 1 ? s : p}`;
+const confirmar = m => { try { return confirm(m); } catch { return true; } };
+const cargando = () => { $('#m').innerHTML = '<div class="cargando" style="padding:60px"><i></i></div>'; };
+const falloEn = e => { $('#m').innerHTML = `<div class="error">${esc(e.message)}</div>`; };
+async function accion(btn, fn) { if (btn) btn.disabled = true; try { await fn(); } catch (e) { toast(e.message); } finally { if (btn && btn.isConnected) btn.disabled = false; } }
 
+/* ---------- ventana emergente ---------- */
+function modal(titulo, html, ancho) {
+  const caja = document.createElement('div'); caja.className = 'modal' + (ancho ? ' ancho' : '');
+  caja.innerHTML = `<div role="dialog" aria-modal="true"><header><b>${esc(titulo)}</b><button aria-label="Cerrar">×</button></header>${html}</div>`;
+  document.body.append(caja);
+  const tecla = e => { if (e.key === 'Escape') cerrar(); };
+  const cerrar = () => { if (caja.mapa) { try { caja.mapa.remove(); } catch {} } caja.remove(); document.removeEventListener('keydown', tecla); };
+  document.addEventListener('keydown', tecla);
+  caja.onclick = e => { if (e.target === caja) cerrar(); };
+  caja.querySelector('header button').onclick = cerrar;
+  caja.cerrar = cerrar;
+  return caja;
+}
+
+/* ---------- entrada ---------- */
 function login() {
   clearInterval(timer);
   app.innerHTML = `<form class="login col" id="f"><img src="../emblema.webp" alt="" width="80" style="margin:0 auto"><h1 style="text-align:center;font-size:24px">Administración <span style="color:var(--rojo2)">GEA Drive</span></h1>
@@ -85,6 +157,32 @@ function login() {
   $('#f').onsubmit = async e => { e.preventDefault(); try { const j = await api('POST', '/api/admin/entrar', { clave: $('#c').value }); token = j.token; guardar(token); panel(); } catch (er) { $('#err').innerHTML = `<div class="error">${esc(er.message)}</div>`; } };
 }
 
+/* ---------- estructura y pestañas ---------- */
+const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Comisiones'], ['ajustes', 'Ajustes']];
+const VISTAS = {};
+let pendientes = 0;
+function panel() {
+  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA <span>Drive</span> · Administración</h1><button id="ref">Actualizar</button><button id="salir">Salir</button></header>
+    <nav class="pest" id="pest" aria-label="Secciones"></nav><main id="m"></main>`;
+  $('#salir').onclick = () => { api('POST', '/api/salir').catch(() => {}); token = null; guardar(null); login(); };
+  $('#ref').onclick = () => mostrar();
+  mostrar();
+}
+const actual = () => { const h = location.hash.slice(1); return PEST.some(p => p[0] === h) ? h : 'resumen'; };
+function pintarPest() { const a = actual(); $('#pest').innerHTML = PEST.map(([k, n]) => `<a href="#${k}" class="${k === a ? 'on' : ''}">${n}${k === 'pilotos' && pendientes ? `<i>${pendientes}</i>` : ''}</a>`).join(''); }
+function mostrar() {
+  if (!token || !$('#m')) return;
+  clearInterval(timer); timer = null;
+  if (mapaVivo) { try { mapaVivo.remove(); } catch {} mapaVivo = null; }
+  pintarPest();
+  const a = $('#pest a.on'); if (a) a.scrollIntoView({ inline: 'center', block: 'nearest' });
+  cargando();
+  VISTAS[actual()]();
+}
+window.addEventListener('hashchange', mostrar);
+const cada = (ms, fn) => { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) fn(); }, ms); };
+
+/* ---------- resumen ---------- */
 function serieSvg(s) {
   const W = 720, H = 170, x0 = 30, y0 = 18, ab = H - 36, max = Math.max(1, ...s.map(d => d.viajes)), bw = (W - x0 - 10) / s.length;
   const barras = s.map((d, i) => { const h = Math.round(d.viajes / max * ab), x = x0 + i * bw + 4, y = y0 + ab - h, f = new Date(d.dia + 6 * 3600e3);
@@ -93,72 +191,202 @@ function serieSvg(s) {
       <text x="${x + (bw - 8) / 2}" y="${H - 4}" text-anchor="middle" font-size="10.5" fill="#8C959F">${f.getUTCDate()}/${f.getUTCMonth() + 1}</text>`; }).join('');
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Viajes completados por día, últimos 14 días">${barras}<line x1="${x0}" x2="${W - 6}" y1="${y0 + ab}" y2="${y0 + ab}" stroke="#2A2D31"/></svg>`;
 }
-
-async function panel() {
-  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA <span>Drive</span> · Administración</h1><button class="btn borde peq" id="ref">Actualizar</button><button class="btn borde peq" id="salir">Salir</button></header><main id="m"><div class="cargando" style="padding:60px"><i></i></div></main>`;
-  $('#salir').onclick = () => { api('POST', '/api/salir').catch(() => {}); token = null; guardar(null); login(); };
-  $('#ref').onclick = cargar;
-  await cargar();
-  clearInterval(timer); timer = setInterval(() => { if (!document.hidden) cargar(); }, 20000);
-}
-
-async function cargar() {
-  let R, P, V;
-  try { [R, P, V] = await Promise.all([api('GET', '/api/admin/resumen'), api('GET', '/api/admin/pilotos'), api('GET', '/api/admin/viajes?limite=60')]); }
-  catch (e) { const m = $('#m'); if (m) m.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+VISTAS.resumen = async function resumen(silencio) {
+  let R; try { R = await api('GET', '/api/admin/resumen'); } catch (e) { return silencio || falloEn(e); }
+  if (actual() !== 'resumen') return;
+  pendientes = R.pilotos.pendientes; pintarPest();
   const rep = R.pasajeros_que_repiten, pctRep = rep.total ? Math.round(rep.repiten / rep.total * 100) : 0;
-  const pend = P.pilotos.filter(p => p.estado === 'pendiente').length;
   $('#m').innerHTML = `
     <div class="kp">
       <div><small>Viajes completados hoy</small><b>${R.hoy.completados}</b><em>${R.hoy.pedidos} pedidos · ${R.hoy.sin_piloto} sin piloto</em></div>
       <div><small>Cobrado por pilotos hoy</small><b>${q(R.hoy.cobrado)}</b><em>Semana: ${q(R.semana.cobrado)}</em></div>
       <div><small>Comisión GEA (${R.comision_pct} %) hoy</small><b>${q(R.hoy.comision)}</b><em>Semana: ${q(R.semana.comision)}</em></div>
-      <div><small>Pilotos conectados</small><b>${R.pilotos.conectados} / ${R.pilotos.activos}</b><em style="color:${R.pilotos.pendientes ? '#f1c25a' : ''}">${R.pilotos.pendientes} en revisión</em></div>
-      <div><small>Viajes en curso ahora</small><b>${R.en_curso}</b><em>&nbsp;</em></div>
+      <div class="${R.comision_por_cobrar > 0 ? 'alerta' : ''}"><small>Comisión por cobrar</small><b>${q(R.comision_por_cobrar)}</b><em><a href="#comisiones" style="color:inherit">Ver pilotos</a></em></div>
+      <div><small>Pilotos conectados</small><b>${R.pilotos.conectados} / ${R.pilotos.activos}</b><em style="color:${R.pilotos.pendientes ? '#f1c25a' : ''}">${R.pilotos.pendientes} por revisar</em></div>
+      <div><small>Viajes en curso ahora</small><b>${R.en_curso}</b><em><a href="#envivo" style="color:inherit">Ver en el mapa</a></em></div>
       <div><small>Pasajeros registrados</small><b>${R.pasajeros}</b><em>${pctRep} % repite (${rep.repiten} de ${rep.total})</em></div>
-      <div><small>Espera promedio del piloto</small><b>${R.espera_min != null ? R.espera_min + ' min' : '—'}</b><em>Últimos 7 días</em></div>
-      <div><small>Viajes en la semana</small><b>${R.semana.completados}</b><em>Completados</em></div>
+      <div><small>Espera promedio del piloto</small><b>${R.espera_min != null ? R.espera_min + ' min' : '—'}</b><em>Últimos 7 días · ${pl(R.semana.completados, 'viaje')}</em></div>
     </div>
-    <div class="caja serie"><h2>Viajes completados por día <span class="mut peq">últimos 14 días</span></h2>${serieSvg(R.serie)}</div>
-    <div class="caja"><h2>Pilotos ${pend ? `<span class="est a">${pend} por revisar</span>` : ''}</h2><div class="tabla"><table>
-      <thead><tr><th>Piloto</th><th>Vehículo</th><th>Estado</th><th>Semana</th><th>Calif.</th><th>Acciones</th></tr></thead>
-      <tbody>${P.pilotos.length ? P.pilotos.map(p => { const [t, c] = EP[p.estado] || [p.estado, 'g']; return `<tr>
-        <td><b>${esc(p.nombre)}</b><div class="mut peq"><a href="https://wa.me/502${esc(p.telefono)}" target="_blank" rel="noopener">${esc(p.telefono)}</a> · desde ${fecha(p.creado)}</div></td>
-        <td>${TIPO[p.tipo] || ''} · ${esc(p.vehiculo)}<div class="mut peq">Placa ${esc(p.placa)}</div></td>
-        <td><span class="est ${c}">${t}</span>${p.conectado ? ' <span class="est v">En línea</span>' : ''}</td>
-        <td>${p.semana.viajes} viajes<div class="mut peq">${q(p.semana.cobrado)} · comisión ${q(p.semana.comision)}</div></td>
-        <td>${p.calificacion ? '★ ' + p.calificacion.toFixed(1) : '—'}</td>
-        <td><div class="acc" data-id="${p.id}">${p.estado === 'pendiente' ? '<button class="si" data-e="activo">Aprobar</button><button class="no" data-e="rechazado">Rechazar</button>' : p.estado === 'activo' ? '<button class="no" data-e="suspendido">Suspender</button>' : '<button data-e="activo">Reactivar</button>'}</div></td></tr>`; }).join('') : '<tr><td colspan="6" class="mut">Todavía no hay pilotos registrados.</td></tr>'}</tbody></table></div></div>
-    <div class="caja"><h2>Últimos viajes</h2><div class="tabla"><table>
-      <thead><tr><th>Fecha</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead>
-      <tbody>${V.viajes.length ? V.viajes.map(v => { const [t, c] = EST[v.estado] || [v.estado, 'g']; return `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td><span class="est ${c}">${t}</span>${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">por ${esc(v.cancelado_por)}</div>` : ''}${v.piloto ? `<div><button class="rec" data-v="${v.id}">Ver recorrido</button></div>` : ''}</td></tr>`; }).join('') : '<tr><td colspan="7" class="mut">Todavía no hay viajes.</td></tr>'}</tbody></table></div></div>`;
-  document.querySelectorAll('.rec').forEach(b => b.onclick = () => recorrido(b.dataset.v));
-  document.querySelectorAll('.acc button').forEach(b => b.onclick = async () => {
-    const id = b.parentElement.dataset.id, e = b.dataset.e;
-    if ((e === 'suspendido' || e === 'rechazado') && !confirm('¿Seguro? El piloto no podrá usar la app.')) return;
-    b.disabled = true;
-    try { await api('POST', '/api/admin/piloto', { id, estado: e }); toast(e === 'activo' ? 'Piloto activado.' : 'Listo.'); cargar(); } catch (er) { toast(er.message); b.disabled = false; }
+    <div class="caja serie"><h2>Viajes completados · últimos 14 días</h2>${serieSvg(R.serie)}</div>`;
+  if (!timer) cada(20000, () => resumen(true));
+};
+
+/* ---------- en vivo ---------- */
+VISTAS.envivo = async function envivo() {
+  $('#m').innerHTML = `<div class="envivo" id="mv"></div>
+    <div class="ley"><span><i style="background:#2FA36B"></i>Piloto libre</span><span><i style="background:#D73A2E"></i>Piloto en viaje</span><span><i style="background:#E3A21A"></i>Pasajero esperando piloto</span><span>Se actualiza cada 10 segundos</span></div>
+    <div class="caja"><h2>Viajes activos</h2><div id="lv"></div></div>`;
+  const capas = window.L ? L.layerGroup() : null;
+  if (window.L) {
+    mapaVivo = L.map($('#mv')).setView((window.GEA_DRIVE || {}).centro || [14.5372, -91.6776], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaVivo);
+    capas.addTo(mapaVivo);
+  } else $('#mv').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa. La lista de abajo sí está al día.</p>';
+  let primera = true;
+  const pintar = async () => {
+    let j; try { j = await api('GET', '/api/admin/envivo'); } catch (e) { $('#lv').innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+    if (actual() !== 'envivo') return;
+    const pts = [];
+    if (capas) {
+      capas.clearLayers();
+      const c = (ll, color, t, r = 8) => { pts.push(ll); L.circleMarker(ll, { radius: r, color: '#fff', weight: 3, fillColor: color, fillOpacity: 1 }).bindTooltip(t).addTo(capas); };
+      for (const v of j.viajes) {
+        const o = [v.origen_lat, v.origen_lng], d = [v.destino_lat, v.destino_lng];
+        if (v.estado === 'buscando') c(o, '#E3A21A', `${esc(v.pasajero)} busca ${TIPO[v.tipo]} · ofrece ${q(v.oferta)}`);
+        else { L.polyline([o, d], { color: '#D73A2E', weight: 3, dashArray: '6 8', opacity: .8 }).addTo(capas); L.circleMarker(d, { radius: 5, color: '#fff', weight: 2, fillColor: '#D73A2E', fillOpacity: 1 }).addTo(capas); pts.push(o, d); }
+      }
+      for (const p of j.pilotos) c([p.lat, p.lng], p.ocupado ? '#D73A2E' : '#2FA36B', `${esc(p.nombre)} · ${TIPO[p.tipo]} ${esc(p.placa)}${p.ocupado ? ' · en viaje' : ' · libre'}`, 9);
+      if (primera && pts.length) { mapaVivo.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16 }); primera = false; }
+    }
+    $('#lv').innerHTML = j.viajes.length ? `<div class="tabla"><table><thead><tr><th>Pedido</th><th>Pasajero</th><th>Piloto</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead><tbody>${j.viajes.map(v => `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}</td><td>${q(v.precio_final ?? v.oferta)}</td><td>${chip(EST, v.estado)}<div class="acc" style="margin-top:6px"><button class="no" data-cv="${v.id}">Cancelar</button></div></td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="vacio-a">No hay viajes activos en este momento. ${j.pilotos.length} piloto${j.pilotos.length === 1 ? '' : 's'} conectado${j.pilotos.length === 1 ? '' : 's'}.</div>`;
+    $$('[data-cv]').forEach(b => b.onclick = () => cancelarViaje(b.dataset.cv, b, pintar));
+  };
+  await pintar();
+  cada(10000, pintar);
+};
+function cancelarViaje(id, btn, luego) {
+  if (!confirmar('¿Cancelar este viaje? Úselo solo si quedó abierto por error. El pasajero y el piloto verán que se canceló.')) return;
+  accion(btn, async () => { await api('POST', `/api/admin/viajes/${id}/cancelar`); toast('Viaje cancelado.'); luego && luego(); });
+}
+
+/* ---------- pilotos ---------- */
+VISTAS.pilotos = async function pilotos() {
+  let P; try { P = await api('GET', '/api/admin/pilotos'); } catch (e) { return falloEn(e); }
+  pendientes = P.pilotos.filter(p => p.estado === 'pendiente').length; pintarPest();
+  const M = Object.fromEntries(P.pilotos.map(p => [p.id, p]));
+  $('#m').innerHTML = `<div class="filtros"><input class="inp" id="bus" type="search" placeholder="Buscar por nombre, teléfono o placa"><select class="inp" id="fe" style="flex:0 0 auto"><option value="">Todos</option><option value="pendiente">Por revisar</option><option value="activo">Activos</option><option value="suspendido">Suspendidos</option><option value="rechazado">Rechazados</option></select></div>
+    <div class="fichas" id="lista"></div>`;
+  const pinta = () => {
+    const b = $('#bus').value.trim().toLowerCase(), fe = $('#fe').value;
+    const l = P.pilotos.filter(p => (!fe || p.estado === fe) && (!b || `${p.nombre} ${p.telefono} ${p.placa}`.toLowerCase().includes(b)));
+    $('#lista').innerHTML = l.length ? l.map(p => { const nd = Object.keys(DOCS).filter(k => p.docs && p.docs[k]).length; return `<div class="fi">
+      <div class="t"><b><span class="punto ${p.conectado ? 'on' : ''}" title="${p.conectado ? 'Conectado' : 'Desconectado'}"></span>${esc(p.nombre)}</b>${chip(EP, p.estado)}</div>
+      <div class="d">${TIPO[p.tipo] || ''} · ${esc(p.vehiculo)} · <span class="placa" style="font-size:11px;padding:0 6px">${esc(p.placa)}</span></div>
+      <div class="d"><a href="${wa(p.telefono)}" target="_blank" rel="noopener">${tel(p.telefono)}</a> · registrado ${dia(p.creado)} · ${p.calificacion ? '★ ' + p.calificacion : 'sin calificación'}</div>
+      <div class="docs">${Object.entries(DOCS).map(([k, n]) => `<span class="${p.docs && p.docs[k] ? 'ok' : ''}">${p.docs && p.docs[k] ? '✓ ' : ''}${n}</span>`).join('')}</div>
+      ${p.notas ? `<div class="m">Nota: ${esc(p.notas)}</div>` : ''}
+      <div class="m">Esta semana: ${pl(p.semana.viajes, 'viaje')} · ${q(p.semana.cobrado)} · comisión ${q(p.semana.comision)}${nd < 4 && p.estado === 'pendiente' ? ' · revise documentos antes de aprobar' : ''}</div>
+      <div class="acc" data-id="${p.id}">${p.estado === 'pendiente' ? '<button class="si" data-e="activo">Aprobar</button><button class="no" data-e="rechazado">Rechazar</button>' : p.estado === 'activo' ? '<button class="no" data-e="suspendido">Suspender</button>' : '<button data-e="activo">Reactivar</button>'}<button data-f>Editar ficha</button><button data-pin>Nuevo PIN</button></div>
+    </div>`; }).join('') : '<div class="vacio-a">No hay pilotos con ese filtro.</div>';
+    $$('#lista .acc').forEach(a => {
+      const p = M[a.dataset.id];
+      a.querySelectorAll('[data-e]').forEach(b => b.onclick = () => cambiarEstado(p, b.dataset.e, b, pilotos));
+      a.querySelector('[data-f]').onclick = () => fichaPiloto(p);
+      a.querySelector('[data-pin]').onclick = e => nuevoPin(p, e.target);
+    });
+  };
+  $('#bus').oninput = pinta; $('#fe').onchange = pinta;
+  if (pendientes) $('#fe').value = 'pendiente';
+  pinta();
+};
+function cambiarEstado(u, estado, btn, luego) {
+  const txt = { suspendido: `¿Suspender a ${u.nombre}? No podrá usar la app hasta que lo reactive.`, rechazado: `¿Rechazar a ${u.nombre}? No podrá usar la app.` }[estado];
+  if (txt && !confirmar(txt)) return;
+  accion(btn, async () => { await api('POST', '/api/admin/usuario', { id: u.id, accion: 'estado', estado }); toast({ activo: 'Cuenta activada.', suspendido: 'Cuenta suspendida.', rechazado: 'Registro rechazado.' }[estado]); luego(); });
+}
+function nuevoPin(u, btn) {
+  if (!confirmar(`¿Crear un PIN nuevo para ${u.nombre}? El PIN anterior deja de funcionar y se cierra su sesión en el teléfono.`)) return;
+  accion(btn, async () => {
+    const j = await api('POST', '/api/admin/usuario', { id: u.id, accion: 'pin' });
+    const txt = `Hola ${j.nombre.split(' ')[0]}, su nuevo PIN de GEA Drive es ${j.pin}. Entre con su teléfono ${tel(j.telefono)} y este PIN en https://gea-drive.github.io`;
+    modal('PIN nuevo', `<div class="cuerpo"><p class="nota">PIN nuevo de <b style="color:var(--blanco)">${esc(j.nombre)}</b>. Solo se muestra esta vez: envíelo ahora.</p>
+      <div class="pin-grande">${j.pin}</div><a class="btn verde" href="${wa(j.telefono, txt)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></div>`);
   });
 }
+function fichaPiloto(p) {
+  const c = modal('Ficha del piloto', `<form class="cuerpo form" id="ff">
+    <div><label for="fn">Nombre completo</label><input class="inp" id="fn" value="${esc(p.nombre)}" maxlength="60" required></div>
+    <div><label for="ft">Tipo de vehículo</label><select class="inp" id="ft">${Object.entries(TIPO).map(([k, n]) => `<option value="${k}" ${p.tipo === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div><label for="fv">Marca y modelo</label><input class="inp" id="fv" value="${esc(p.vehiculo)}" maxlength="60" required></div>
+    <div><label for="fp">Placa</label><input class="inp" id="fp" value="${esc(p.placa)}" maxlength="12" required style="text-transform:uppercase"></div>
+    <div><label>Documentos revisados en persona</label><div class="chk">${Object.entries(DOCS).map(([k, n]) => `<label><input type="checkbox" data-d="${k}" ${p.docs && p.docs[k] ? 'checked' : ''}>${n}</label>`).join('')}</div></div>
+    <div><label for="fo">Notas internas</label><textarea class="inp" id="fo" maxlength="500" style="height:84px;padding:10px 14px;resize:vertical">${esc(p.notas)}</textarea></div>
+    <p class="nota">Teléfono ${tel(p.telefono)} · el teléfono no se cambia aquí porque es con lo que el piloto entra a la app.</p>
+    <div id="fe2"></div><button class="btn rojo" id="fg">Guardar ficha</button></form>`);
+  c.querySelector('#ff').onsubmit = e => {
+    e.preventDefault();
+    const docs = Object.fromEntries([...c.querySelectorAll('[data-d]')].map(x => [x.dataset.d, x.checked]));
+    accion(c.querySelector('#fg'), async () => {
+      try { await api('POST', '/api/admin/usuario', { id: p.id, accion: 'datos', nombre: c.querySelector('#fn').value.trim(), tipo: c.querySelector('#ft').value, vehiculo: c.querySelector('#fv').value.trim(), placa: c.querySelector('#fp').value.trim(), docs, notas: c.querySelector('#fo').value.trim() }); }
+      catch (er) { c.querySelector('#fe2').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
+      c.cerrar(); toast('Ficha guardada.'); VISTAS.pilotos();
+    });
+  };
+}
+
+/* ---------- pasajeros ---------- */
+VISTAS.pasajeros = async function pasajeros() {
+  let P; try { P = await api('GET', '/api/admin/pasajeros'); } catch (e) { return falloEn(e); }
+  const M = Object.fromEntries(P.pasajeros.map(p => [p.id, p]));
+  $('#m').innerHTML = `<div class="filtros"><input class="inp" id="bus" type="search" placeholder="Buscar por nombre o teléfono"><span class="nota">${P.pasajeros.length} pasajeros registrados</span></div><div class="fichas" id="lista"></div>`;
+  const pinta = () => {
+    const b = $('#bus').value.trim().toLowerCase();
+    const l = P.pasajeros.filter(p => !b || `${p.nombre} ${p.telefono}`.toLowerCase().includes(b));
+    $('#lista').innerHTML = l.length ? l.map(p => `<div class="fi">
+      <div class="t"><b>${esc(p.nombre)}</b>${chip(EP, p.estado)}</div>
+      <div class="d"><a href="${wa(p.telefono)}" target="_blank" rel="noopener">${tel(p.telefono)}</a> · registrado ${dia(p.creado)}</div>
+      <div class="m">${pl(p.viajes, 'pedido')} · ${pl(p.completados || 0, 'completado')} · ${pl(p.cancelados || 0, 'cancelado')} por el pasajero${p.ultimo ? ' · último ' + fecha(p.ultimo) : ''}</div>
+      <div class="acc" data-id="${p.id}">${p.estado === 'activo' ? '<button class="no" data-e="suspendido">Bloquear</button>' : '<button data-e="activo">Desbloquear</button>'}<button data-pin>Nuevo PIN</button></div>
+    </div>`).join('') : `<div class="vacio-a">${P.pasajeros.length ? 'Nadie coincide con la búsqueda.' : 'Todavía no hay pasajeros registrados.'}</div>`;
+    $$('#lista .acc').forEach(a => {
+      const p = M[a.dataset.id];
+      a.querySelector('[data-e]').onclick = e => { const es = e.target.dataset.e; if (es === 'suspendido' && !confirmar(`¿Bloquear a ${p.nombre}? No podrá pedir viajes.`)) return; accion(e.target, async () => { await api('POST', '/api/admin/usuario', { id: p.id, accion: 'estado', estado: es }); toast(es === 'activo' ? 'Pasajero desbloqueado.' : 'Pasajero bloqueado.'); pasajeros(); }); };
+      a.querySelector('[data-pin]').onclick = e => nuevoPin(p, e.target);
+    });
+  };
+  $('#bus').oninput = pinta; pinta();
+};
+
+/* ---------- viajes ---------- */
+const hoyGT = () => { const d = new Date(Date.now() - 6 * 3600e3); return d.toISOString().slice(0, 10); };
+const tsGT = s => Date.parse(s + 'T00:00:00-06:00');
+VISTAS.viajes = async function viajes() {
+  let V; try { V = await api('GET', '/api/admin/viajes?limite=100'); } catch (e) { return falloEn(e); }
+  const ini = new Date(Date.now() - 6 * 3600e3); ini.setUTCDate(1);
+  $('#m').innerHTML = `
+    <div class="caja"><h2>Descargar para Excel</h2>
+      <div class="filtros"><label class="nota" for="d1">Desde</label><input class="inp" type="date" id="d1" value="${ini.toISOString().slice(0, 10)}"><label class="nota" for="d2">Hasta</label><input class="inp" type="date" id="d2" value="${hoyGT()}"></div>
+      <div class="acc" style="margin-top:10px"><button class="pri" id="xv">Viajes y comisiones</button><button id="xp">Pagos de comisión</button></div>
+      <p class="nota" style="margin-top:8px">Se descarga un archivo .csv que abre directamente en Excel o Google Sheets.</p></div>
+    <div class="caja"><h2>Últimos 100 viajes <select class="inp" id="fe" style="height:38px;width:auto;font-size:13px"><option value="">Todos</option><option value="activos">En curso</option><option value="completado">Completados</option><option value="cancelado">Cancelados</option><option value="sin_piloto">Sin piloto</option></select></h2><div class="tabla" id="tv"></div></div>`;
+  const pinta = () => {
+    const fe = $('#fe').value;
+    const l = V.viajes.filter(v => !fe || (fe === 'activos' ? ACTIVOS.includes(v.estado) : v.estado === fe));
+    $('#tv').innerHTML = `<table><thead><tr><th>Fecha</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead><tbody>${l.length ? l.map(v => `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td>${chip(EST, v.estado)}${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">por ${esc(v.cancelado_por)}</div>` : ''}<div class="acc" style="margin-top:6px">${v.piloto ? `<button data-rec="${v.id}">Recorrido</button>` : ''}${ACTIVOS.includes(v.estado) ? `<button class="no" data-cv="${v.id}">Cancelar</button>` : ''}</div></td></tr>`).join('') : '<tr><td colspan="7" class="mut">No hay viajes con ese filtro.</td></tr>'}</tbody></table>`;
+    $$('[data-rec]').forEach(b => b.onclick = () => recorrido(b.dataset.rec));
+    $$('[data-cv]').forEach(b => b.onclick = () => cancelarViaje(b.dataset.cv, b, viajes));
+  };
+  $('#fe').onchange = pinta; pinta();
+  const rango = () => { const a = tsGT($('#d1').value), b = tsGT($('#d2').value) + 864e5; if (!a || !b || b <= a) throw new Error('Revise las fechas.'); return [a, b]; };
+  $('#xv').onclick = e => accion(e.target, async () => { const [a, b] = rango(); const j = await api('GET', `/api/admin/exportar?desde=${a}&hasta=${b}`);
+    csv(`gea-drive-viajes-${$('#d1').value}-a-${$('#d2').value}.csv`, ['Fecha', 'Hora', 'Estado', 'Tipo', 'Pasajero', 'Teléfono pasajero', 'Piloto', 'Placa', 'Origen', 'Destino', 'Km', 'Oferta (Q)', 'Precio final (Q)', 'Comisión GEA (Q)', 'Para el piloto (Q)', 'Calificación', 'Cancelado por'],
+      j.viajes.map(v => { const d = new Date(v.creado); return [d.toLocaleDateString('es-GT'), d.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' }), (EST[v.estado] || [v.estado])[0], TIPO[v.tipo], v.pasajero, v.tel_pasajero, v.piloto || '', v.placa || '', v.origen_txt, v.destino_txt, v.distancia_km, v.oferta, v.precio_final ?? '', v.comision ?? '', v.precio_final != null && v.comision != null ? Math.round((v.precio_final - v.comision) * 100) / 100 : '', v.calificacion ?? '', v.cancelado_por || '']; }));
+  });
+  $('#xp').onclick = e => accion(e.target, async () => { const [a, b] = rango(); const j = await api('GET', `/api/admin/exportar?desde=${a}&hasta=${b}`);
+    csv(`gea-drive-pagos-${$('#d1').value}-a-${$('#d2').value}.csv`, ['Fecha', 'Piloto', 'Placa', 'Monto (Q)', 'Nota', 'Anulado'],
+      j.pagos.map(p => [new Date(p.creado).toLocaleString('es-GT'), p.piloto, p.placa, p.monto, p.nota || '', p.anulado ? 'Sí' : 'No']));
+  });
+};
+function csv(nombre, cab, filas) {
+  if (!filas.length) { toast('No hay datos en esas fechas.'); return; }
+  const c = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const texto = '﻿' + [cab, ...filas].map(f => f.map(c).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' })); a.download = nombre;
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast(`Descargado: ${pl(filas.length, 'fila')}.`);
+}
 async function recorrido(id) {
-  const caja = document.createElement('div'); caja.className = 'modal';
-  caja.innerHTML = '<div><header><b>Recorrido del viaje</b><button aria-label="Cerrar">×</button></header><div class="mapa-rec" id="mr"></div><div class="ley" id="ley"><span>Cargando…</span></div></div>';
-  document.body.append(caja);
-  let mapa = null;
-  const cerrar = () => { try { mapa && mapa.remove(); } catch {} caja.remove(); document.removeEventListener('keydown', tecla); };
-  const tecla = e => { if (e.key === 'Escape') cerrar(); };
-  document.addEventListener('keydown', tecla);
-  caja.onclick = e => { if (e.target === caja) cerrar(); };
-  caja.querySelector('header button').onclick = cerrar;
-  let j; try { j = await api('GET', `/api/admin/viajes/${id}/recorrido`); } catch (e) { $('#ley').textContent = e.message; return; }
+  const caja = modal('Recorrido del viaje', '<div class="mapa-rec" id="mr"></div><div class="ley" id="ley"><span>Cargando…</span></div>', true);
+  let j; try { j = await api('GET', `/api/admin/viajes/${id}/recorrido`); } catch (e) { caja.querySelector('#ley').textContent = e.message; return; }
   const v = j.viaje, pil = j.puntos.filter(p => p.quien === 'piloto'), pas = j.puntos.filter(p => p.quien === 'pasajero');
   const hora = ts => ts ? new Date(ts).toLocaleTimeString('es-GT', { hour: 'numeric', minute: '2-digit' }) : '—';
   caja.querySelector('header b').textContent = `${v.pasajero} con ${v.piloto || '—'}${v.placa ? ' (' + v.placa + ')' : ''} · ${fecha(v.creado)}`;
-  $('#ley').innerHTML = `<span><i style="background:#D73A2E"></i>Piloto: ${pil.length} puntos</span><span><i style="background:#C3CAD1"></i>Pasajero: ${pas.length} puntos</span>
+  caja.querySelector('#ley').innerHTML = `<span><i style="background:#D73A2E"></i>Piloto: ${pil.length} puntos</span><span><i style="background:#C3CAD1"></i>Pasajero: ${pas.length} puntos</span>
     <span>Aceptado ${hora(v.aceptado_ts)} · Llegó ${hora(v.llego_ts)} · Inició ${hora(v.inicio_ts)} · Terminó ${hora(v.fin_ts)}</span>
-    ${j.puntos.length ? '' : '<span>Este viaje no tiene puntos registrados (viaje anterior a esta función o sin ubicación activa).</span>'}`;
-  if (!window.L) { $('#mr').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa.</p>'; return; }
-  mapa = L.map($('#mr')).setView([v.origen.lat, v.origen.lng], 15);
+    ${j.puntos.length ? '' : '<span>Este viaje no tiene puntos registrados (sin ubicación activa, o tiene más de 90 días).</span>'}`;
+  if (!window.L) { caja.querySelector('#mr').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa.</p>'; return; }
+  const mapa = caja.mapa = L.map(caja.querySelector('#mr')).setView([v.origen.lat, v.origen.lng], 15);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
   const pin = (ll, c, t) => L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1 }).bindTooltip(t).addTo(mapa);
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
@@ -167,6 +395,72 @@ async function recorrido(id) {
   if (pil.length) L.polyline(pil.map(p => [p.lat, p.lng]), { color: '#D73A2E', weight: 4 }).addTo(mapa);
   mapa.fitBounds(L.latLngBounds([o, d, ...j.puntos.map(p => [p.lat, p.lng])]), { padding: [30, 30], maxZoom: 17 });
 }
+
+/* ---------- comisiones ---------- */
+VISTAS.comisiones = async function comisiones() {
+  let C; try { C = await api('GET', '/api/admin/comisiones'); } catch (e) { return falloEn(e); }
+  const M = Object.fromEntries(C.pilotos.map(p => [p.id, p]));
+  const tot = C.pilotos.reduce((a, p) => ({ g: a.g + p.generada, p: a.p + p.pagada, d: a.d + Math.max(0, p.pendiente) }), { g: 0, p: 0, d: 0 });
+  $('#m').innerHTML = `
+    <div class="kp"><div><small>Comisión generada</small><b>${q(tot.g)}</b><em>Desde el inicio · ${C.comision_pct} % actual</em></div><div><small>Pagada por pilotos</small><b>${q(tot.p)}</b><em>&nbsp;</em></div><div class="${tot.d > 0 ? 'alerta' : ''}"><small>Por cobrar</small><b>${q(tot.d)}</b><em>${pl(C.pilotos.filter(p => p.pendiente > 0).length, 'piloto debe', 'pilotos deben')}</em></div><div><small>Pagos registrados</small><b>${C.pagos.filter(p => !p.anulado).length}</b><em>Últimos 100</em></div></div>
+    <p class="nota">El piloto cobra el viaje en efectivo y le debe a GEA Drive la comisión de cada viaje completado. Registre aquí cada pago que reciba.</p>
+    <div class="fichas" id="lista">${C.pilotos.length ? C.pilotos.map(p => `<div class="fi">
+      <div class="t"><b>${esc(p.nombre)}</b>${chip(EP, p.estado)}</div>
+      <div class="d">${esc(p.placa)} · ${pl(p.viajes, 'viaje completado', 'viajes completados')}${p.ultimo_pago ? ' · último pago ' + dia(p.ultimo_pago) : ' · sin pagos aún'}</div>
+      <div class="saldo"><div><small>Generada</small><b>${q(p.generada)}</b></div><div><small>Pagada</small><b>${q(p.pagada)}</b></div><div class="${p.pendiente > 0 ? 'debe' : ''}"><small>Pendiente</small><b>${q(p.pendiente)}</b></div></div>
+      <div class="acc" data-id="${p.id}"><button class="pri" data-pago>Registrar pago</button>${p.pendiente > 0 ? `<a href="${wa(p.telefono, `Hola ${p.nombre.split(' ')[0]}, le saluda GEA Drive. Su comisión pendiente es de ${q(p.pendiente)} por ${pl(p.viajes, 'viaje')}. ¡Gracias por manejar con nosotros!`)}" target="_blank" rel="noopener">Recordar por WhatsApp</a>` : ''}${p.estado === 'activo' && p.pendiente > 0 ? '<button class="no" data-sus>Suspender</button>' : ''}</div>
+    </div>`).join('') : '<div class="vacio-a">Todavía no hay pilotos.</div>'}</div>
+    <div class="caja"><h2>Pagos recibidos</h2><div class="tabla"><table><thead><tr><th>Fecha</th><th>Piloto</th><th>Monto</th><th>Nota</th><th></th></tr></thead><tbody>${C.pagos.length ? C.pagos.map(g => `<tr style="${g.anulado ? 'opacity:.5' : ''}"><td>${fecha(g.creado)}</td><td>${esc(g.nombre)}</td><td><b>${q(g.monto)}</b></td><td>${esc(g.nota || '')}${g.anulado ? ' <span class="est r">Anulado</span>' : ''}</td><td>${g.anulado ? '' : `<div class="acc"><button data-anu="${g.id}">Anular</button></div>`}</td></tr>`).join('') : '<tr><td colspan="5" class="mut">Todavía no hay pagos registrados.</td></tr>'}</tbody></table></div></div>`;
+  $$('#lista .acc').forEach(a => {
+    const p = M[a.dataset.id];
+    a.querySelector('[data-pago]').onclick = () => registrarPago(p);
+    const s = a.querySelector('[data-sus]'); if (s) s.onclick = () => cambiarEstado(p, 'suspendido', s, comisiones);
+  });
+  $$('[data-anu]').forEach(b => b.onclick = () => { if (!confirmar('¿Anular este pago? Se volverá a sumar al saldo pendiente del piloto.')) return; accion(b, async () => { await api('POST', `/api/admin/pagos/${b.dataset.anu}/anular`); toast('Pago anulado.'); comisiones(); }); });
+};
+function registrarPago(p) {
+  const c = modal('Registrar pago', `<form class="cuerpo form" id="fpg">
+    <p class="nota">${esc(p.nombre)} · pendiente <b style="color:var(--blanco)">${q(p.pendiente)}</b></p>
+    <div><label for="pm">Monto recibido (Q)</label><input class="inp" id="pm" type="number" inputmode="decimal" step="0.01" min="0.01" value="${p.pendiente > 0 ? p.pendiente : ''}" required></div>
+    <div><label for="pn">Nota (opcional)</label><input class="inp" id="pn" maxlength="200" placeholder="Efectivo, depósito, transferencia…"></div>
+    <div id="pe"></div><button class="btn rojo" id="pg">Guardar pago</button></form>`);
+  c.querySelector('#fpg').onsubmit = e => {
+    e.preventDefault();
+    accion(c.querySelector('#pg'), async () => {
+      let j; try { j = await api('POST', '/api/admin/pagos', { piloto_id: p.id, monto: Number(c.querySelector('#pm').value), nota: c.querySelector('#pn').value.trim() || undefined }); }
+      catch (er) { c.querySelector('#pe').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
+      c.cerrar(); toast(`Pago guardado. Pendiente: ${q(j.cuenta.pendiente)}.`); VISTAS.comisiones();
+    });
+  };
+}
+
+/* ---------- ajustes ---------- */
+VISTAS.ajustes = async function ajustes() {
+  let A; try { A = await api('GET', '/api/ajustes'); } catch (e) { return falloEn(e); }
+  const T = A.tarifas;
+  $('#m').innerHTML = `<form class="caja form" id="fa" style="max-width:640px">
+    <h2>Tarifas sugeridas</h2>
+    <p class="nota" style="margin-top:-6px">La app sugiere: base + (precio por km × km por calles), nunca menos del mínimo. El pasajero siempre puede ofrecer otro precio.</p>
+    <div class="tar"><span></span><span class="h">Base (Q)</span><span class="h">Por km (Q)</span><span class="h">Mínimo (Q)</span>
+      ${Object.entries(TIPO).map(([k, n]) => `<b>${n}</b>${['base', 'km', 'minimo'].map(c => `<input class="inp" type="number" inputmode="decimal" step="0.5" min="0" data-t="${k}" data-c="${c}" value="${T[k][c]}" aria-label="${n} ${c}">`).join('')}`).join('')}</div>
+    <div class="nota" id="ej"></div>
+    <h2 style="margin-top:8px">Comisión y soporte</h2>
+    <div><label for="ac">Comisión de GEA Drive (%)</label><input class="inp" id="ac" type="number" inputmode="decimal" step="0.5" min="0" max="50" value="${A.comision}"><p class="nota" style="margin-top:6px">Se aplica a los viajes que terminen desde ahora. Los viajes anteriores conservan la comisión con que se hicieron.</p></div>
+    <div><label for="as">WhatsApp de soporte (8 números)</label><input class="inp" id="as" inputmode="numeric" maxlength="9" value="${esc(A.soporte)}" placeholder="Ej. 42790000"><p class="nota" style="margin-top:6px">Aparece en la pantalla Cuenta de pasajeros y pilotos. Vacío = no se muestra.</p></div>
+    <div id="ae"></div><button class="btn rojo" id="ag">Guardar ajustes</button></form>`;
+  const leerT = () => Object.fromEntries(Object.keys(TIPO).map(k => [k, Object.fromEntries(['base', 'km', 'minimo'].map(c => [c, Number($(`[data-t="${k}"][data-c="${c}"]`).value)]))]));
+  const ejemplo = () => { const t = leerT(); $('#ej').textContent = 'Ejemplo, viaje de 3 km: ' + Object.entries(TIPO).map(([k, n]) => `${n} ${q(Math.max(t[k].minimo, Math.round(t[k].base + t[k].km * 3)))}`).join(' · '); };
+  $$('[data-t]').forEach(i => i.oninput = ejemplo); ejemplo();
+  $('#fa').onsubmit = e => {
+    e.preventDefault();
+    accion($('#ag'), async () => {
+      try { await api('POST', '/api/admin/ajustes', { tarifas: leerT(), comision: Number($('#ac').value), soporte: $('#as').value }); }
+      catch (er) { $('#ae').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
+      $('#ae').innerHTML = ''; toast('Ajustes guardados. Ya se aplican en la app.');
+    });
+  };
+};
+
 token ? panel() : login();
 })();
 </script>

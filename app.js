@@ -4,7 +4,7 @@
 const C = window.GEA_DRIVE || {};
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
-const TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
+let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
@@ -650,7 +650,7 @@ async function vGanancias() {
     const max = Math.max(1, ...r.por_dia.map(d => d.total));
     const dias = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
     $('#g').innerHTML = `
-      <div class="tarjeta"><div class="mut peq">Últimos 7 días (neto para usted)</div><b style="font-size:34px;font-weight:800">${q(r.semana.neto)}</b><div class="mut peq">${r.semana.viajes} viajes completados</div>
+      <div class="tarjeta"><div class="mut peq">Últimos 7 días (neto para usted)</div><b style="font-size:34px;font-weight:800">${q(r.semana.neto)}</b><div class="mut peq">${r.semana.viajes} ${r.semana.viajes === 1 ? "viaje completado" : "viajes completados"}</div>
         <div class="barras">${r.por_dia.map((d, i) => `<div class="${i === 6 ? 'hoy' : ''}"><i style="height:${Math.round(d.total / max * 100)}%" title="${q(d.total)}"></i><small>${dias[new Date(d.dia + 6 * 3600e3).getUTCDay()]}</small></div>`).join('')}</div></div>
       <div class="tarjeta"><p class="etq">Detalle de la semana</p>
         <div class="linea"><span>Cobrado a pasajeros</span><b>${q(r.semana.cobrado)}</b></div>
@@ -658,6 +658,11 @@ async function vGanancias() {
         <div class="linea total"><span>Para usted</span><span>${q(r.semana.neto)}</span></div></div>
       <div class="tarjeta"><p class="etq">Hoy</p>
         <div class="linea"><span>Viajes</span><b>${r.hoy.viajes}</b></div><div class="linea"><span>Cobrado</span><b>${q(r.hoy.cobrado)}</b></div><div class="linea"><span>Comisión</span><b>${q(r.hoy.comision)}</b></div></div>
+      ${r.cuenta ? `<div class="tarjeta"><p class="etq">Su cuenta con GEA Drive</p>
+        <div class="linea"><span>Comisión de todos sus viajes</span><b>${q(r.cuenta.generada)}</b></div>
+        <div class="linea"><span>Usted ya pagó</span><b>${q(r.cuenta.pagada)}</b></div>
+        <div class="linea total"><span>${r.cuenta.pendiente > 0 ? 'Pendiente de pagar' : 'Está al día'}</span><span style="color:${r.cuenta.pendiente > 0 ? '#f1c25a' : '#5fd39a'}">${q(Math.max(0, r.cuenta.pendiente))}</span></div>
+        ${r.cuenta.ultimo_pago ? `<div class="mut peq" style="margin-top:6px">Último pago: ${new Date(r.cuenta.ultimo_pago).toLocaleDateString('es-GT', { day: 'numeric', month: 'long' })}</div>` : ''}</div>` : ''}
       <a class="btn borde" href="#/historial">Ver viajes realizados</a>`;
   } catch (e) { errorEn($('#g'), e); }
 }
@@ -689,5 +694,9 @@ function render() {
 window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
+function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; }
+aplicarAjustes(leer('geadrive.ajustes'));
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte }); } }).catch(() => {});
 render();
 })();

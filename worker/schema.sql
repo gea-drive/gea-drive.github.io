@@ -12,3 +12,13 @@ CREATE INDEX IF NOT EXISTS ix_sesiones_usr ON sesiones(usuario_id);
 -- Recorrido de cada viaje (puntos del piloto y del pasajero mientras el viaje está activo)
 CREATE TABLE IF NOT EXISTS recorrido (id INTEGER PRIMARY KEY AUTOINCREMENT, viaje_id TEXT NOT NULL REFERENCES viajes(id), quien TEXT NOT NULL CHECK (quien IN ('piloto','pasajero')), estado TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_recorrido_viaje ON recorrido(viaje_id, ts);
+
+-- Ajustes editables desde el panel (tarifas, comisión, WhatsApp de soporte)
+CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL, ts INTEGER NOT NULL);
+-- Pagos de comisión que hacen los pilotos a GEA Drive
+CREATE TABLE IF NOT EXISTS pagos (id TEXT PRIMARY KEY, piloto_id TEXT NOT NULL REFERENCES usuarios(id), monto REAL NOT NULL, nota TEXT, anulado INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_pagos_piloto ON pagos(piloto_id, creado);
+-- Columnas agregadas en la versión 1.2 (el servidor las crea solo)
+-- ALTER TABLE viajes ADD COLUMN comision REAL;
+-- ALTER TABLE usuarios ADD COLUMN docs TEXT;
+-- ALTER TABLE usuarios ADD COLUMN notas TEXT;
