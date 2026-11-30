@@ -149,6 +149,13 @@ async function conBoton(btn, fn) {
 }
 function sugerido(tipo, km) { const t = TARIFAS[tipo] || TARIFAS.moto; return Math.max(t.minimo, Math.round(t.base + t.km * (km || 0))); }
 
+/* ---------- instalación como app ---------- */
+let pideInstalar = null;
+const enApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pideInstalar = e; const b = $('#instalar'); if (b) b.hidden = false; });
+window.addEventListener('appinstalled', () => { pideInstalar = null; const b = $('#instalar'); if (b) b.hidden = true; toast('GEA Drive quedó instalada en su teléfono.'); });
+async function instalar() { if (!pideInstalar) return; pideInstalar.prompt(); try { await pideInstalar.userChoice; } catch {} pideInstalar = null; const b = $('#instalar'); if (b) b.hidden = true; }
+
 /* ---------- pantallas públicas ---------- */
 function vBienvenida() {
   app.innerHTML = `<section class="pant"><div class="bien">
@@ -160,9 +167,11 @@ function vBienvenida() {
       <a class="btn claro" href="#/registro/pasajero">Quiero viajar</a>
       <a class="btn rojo" href="#/registro/piloto">Quiero manejar y ganar</a>
       <a class="btn borde" href="#/entrar">Ya tengo cuenta</a>
+      <button class="btn borde peq" id="instalar" ${pideInstalar && !enApp() ? '' : 'hidden'}>Instalar GEA Drive en este teléfono</button>
     </div>
     <p class="legal">Pilotos verificados en persona por GEA Drive · Pago en efectivo</p>
   </div></section>`;
+  $('#instalar').onclick = instalar;
 }
 
 function vEntrar() {

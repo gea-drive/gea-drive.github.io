@@ -11,13 +11,26 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preload" href="fonts/Montserrat-var.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="app.css?v=2">
+<link rel="stylesheet" href="app.css?v=3">
 </head>
 <body>
+<div class="intro" id="intro" aria-hidden="true">
+  <svg class="intro-g" viewBox="14 14 172 172" width="150" height="150">
+    <defs><linearGradient id="iac" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F1F3F5"/><stop offset=".55" stop-color="#C3CAD1"/><stop offset="1" stop-color="#8C959F"/></linearGradient>
+    <linearGradient id="irj" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E5483B"/><stop offset="1" stop-color="#B3201F"/></linearGradient></defs>
+    <path class="i-ring" pathLength="1" d="M166 100A66 66 0 1 1 140.63 47.99" fill="none" stroke="url(#iac)" stroke-width="28"/>
+    <rect class="i-bar" x="100" y="100" width="80" height="28" fill="url(#iac)"/>
+    <path class="i-estela" d="M70 150 Q110 120 150 85" fill="none" stroke="#D73A2E" stroke-width="3" stroke-linecap="round" pathLength="1"/>
+    <path class="i-flecha" d="M181.47,48.65 L160.34,104.98 L152.69,80.60 L127.65,75.54 Z" fill="url(#irj)"/>
+  </svg>
+  <div class="i-txt"><b>GEA</b> <span>DRIVE</span></div>
+  <div class="i-lema">Viajes en Retalhuleu</div>
+</div>
 <div id="app"><div class="cargando"><i></i></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>try{if(sessionStorage.getItem("gd.intro")||matchMedia("(prefers-reduced-motion: reduce)").matches){document.getElementById("intro").remove()}else{sessionStorage.setItem("gd.intro","1");setTimeout(function(){var i=document.getElementById("intro");if(i){i.classList.add("fuera");setTimeout(function(){i.remove()},500)}},2900);document.getElementById("intro").onclick=function(){this.remove()}}}catch(e){var i=document.getElementById("intro");i&&i.remove()}</script>
 <script src="config.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

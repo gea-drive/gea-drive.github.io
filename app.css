@@ -182,3 +182,20 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .vacio{text-align:center;padding:36px 20px;color:var(--acero)}
 .vacio b{display:block;color:var(--blanco);font-size:16px;margin-bottom:6px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Introducción animada (una vez por sesión) */
+.intro{position:fixed;inset:0;z-index:5000;background:radial-gradient(90% 60% at 50% 40%,#25282c 0%,#141517 62%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .45s ease}
+.intro.fuera{opacity:0;pointer-events:none}
+.intro-g{overflow:visible;filter:drop-shadow(0 16px 26px rgba(0,0,0,.55))}
+.i-ring{stroke-dasharray:1;stroke-dashoffset:1;animation:iDraw 1s .15s cubic-bezier(.65,0,.35,1) forwards}
+.i-bar{transform-box:fill-box;transform-origin:0 50%;transform:scaleX(0);animation:iBar .4s 1s cubic-bezier(.3,.9,.3,1) forwards}
+.i-estela{stroke-dasharray:1;stroke-dashoffset:1;opacity:0;animation:iEstela .7s 1.25s ease-out forwards}
+.i-flecha{opacity:0;transform-box:fill-box;transform-origin:50% 50%;transform:translate(-70px,70px) scale(.5) rotate(-20deg);animation:iFlecha .65s 1.3s cubic-bezier(.2,.9,.25,1.15) forwards}
+.i-txt{font-weight:800;font-size:34px;letter-spacing:.06em;opacity:0;transform:translateY(8px);animation:iTxt .5s 1.85s ease forwards}
+.i-txt span{color:var(--rojo2);font-weight:700;letter-spacing:.32em;font-size:24px}
+.i-lema{font-size:13px;color:var(--acero);letter-spacing:.04em;opacity:0;animation:iTxt .5s 2.15s ease forwards}
+@keyframes iDraw{to{stroke-dashoffset:0}}
+@keyframes iBar{to{transform:scaleX(1)}}
+@keyframes iEstela{0%{opacity:.9}70%{stroke-dashoffset:0;opacity:.6}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes iFlecha{to{opacity:1;transform:none}}
+@keyframes iTxt{to{opacity:1;transform:none}}
