@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#141517">
+<title>GEA Drive</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="fonts/Montserrat-var.woff" as="font" type="font/woff" crossorigin>
+<style>
+@font-face{font-family:"Montserrat";src:url(fonts/Montserrat-var.woff) format("woff");font-weight:100 900;font-display:swap}
+:root{
+  --carbon:#141517;--carbon2:#1E2023;--carbon3:#2A2D31;
+  --acero:#8C959F;--acero2:#B9C0C7;--acero3:#E4E7EA;
+  --rojo:#B3201F;--rojo2:#D73A2E;--rojo-bg:rgba(179,32,31,.14);
+  --blanco:#F7F8F9;--verde:#2FA36B;--ambar:#E3A21A;
+  --r:16px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:"Montserrat",system-ui,sans-serif;background:#0B0C0D;color:var(--blanco);-webkit-font-smoothing:antialiased;font-size:15px;line-height:1.45}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--rojo2);outline-offset:2px}
+
+/* Marco: en escritorio la app se ve dentro de un teléfono; el panel admin usa todo el ancho */
+.escenario{min-height:100%;display:flex;justify-content:center;align-items:flex-start;gap:32px;padding:24px 16px}
+.guia{width:260px;flex:none;position:sticky;top:24px}
+.guia img{width:64px;height:auto;display:block;margin-bottom:12px}
+.guia h1{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.guia h1 span{color:var(--rojo2)}
+.guia p{font-size:13px;color:var(--acero);margin:6px 0 18px}
+.guia ol{list-style:none;display:flex;flex-direction:column;gap:2px;counter-reset:p}
+.guia li a{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;text-decoration:none;font-size:13.5px;font-weight:600;color:var(--acero2)}
+.guia li a::before{counter-increment:p;content:counter(p);width:22px;height:22px;border-radius:7px;background:var(--carbon3);display:grid;place-items:center;font-size:11px;color:var(--acero2);flex:none}
+.guia li a:hover{background:var(--carbon2)}
+.guia li a.on{background:var(--carbon2);color:#fff}
+.guia li a.on::before{background:var(--rojo);color:#fff}
+.guia .grp{font-size:11px;font-weight:700;color:var(--acero);margin:12px 0 4px 10px;letter-spacing:.04em}
+.aviso{font-size:12px;color:var(--acero);border-top:1px solid var(--carbon3);margin-top:16px;padding-top:12px}
+
+.tel{width:390px;height:844px;border-radius:44px;background:var(--carbon);position:relative;overflow:hidden;box-shadow:0 0 0 10px #050506,0 0 0 11px #2b2d30,0 30px 80px rgba(0,0,0,.6);flex:none}
+.tel.ancho{flex:1 1 auto;width:auto;max-width:1180px;min-width:0;height:auto;min-height:760px;border-radius:20px;box-shadow:0 0 0 1px #2b2d30,0 30px 80px rgba(0,0,0,.5)}
+.pant{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden}
+.tel.ancho .pant{position:relative;min-height:760px}
+.scroll{flex:1;overflow-y:auto;overscroll-behavior:contain}
+
+@media(max-width:760px){
+  .escenario{padding:0;gap:0}
+  .guia{display:none}
+  .tel,.tel.ancho{width:100%;height:100dvh;min-height:0;border-radius:0;box-shadow:none}
+  .tel.ancho{height:auto;min-height:100dvh}
+  .tel.ancho .pant{min-height:100dvh}
+  .menu-proto{display:flex!important}
+}
+
+/* Barra de estado del teléfono */
+.estado{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 28px;font-size:13px;font-weight:700;position:relative;z-index:5}
+.estado i{font-style:normal;letter-spacing:.06em;font-size:11px}
+@media(max-width:760px){.estado{display:none}}
+
+/* Botón de menú del prototipo (solo celular) */
+.menu-proto{display:none;position:fixed;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:60;width:38px;height:38px;border-radius:12px;background:rgba(42,45,49,.85);backdrop-filter:blur(6px);align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.5)}
+.hoja-proto{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.6);display:none;align-items:flex-end}
+.hoja-proto.on{display:flex}
+.hoja-proto .h{background:var(--carbon2);width:100%;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:80dvh;overflow:auto}
+.hoja-proto .h b{display:block;font-size:15px;margin-bottom:10px}
+.hoja-proto .h a{display:block;padding:12px 10px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px;color:var(--acero2)}
+.hoja-proto .h a.on{background:var(--carbon3);color:#fff}
+
+/* Elementos comunes */
+.cab{display:flex;align-items:center;gap:12px;padding:8px 20px 12px;flex:none}
+.cab h2{font-size:19px;font-weight:800;flex:1}
+.atras{width:40px;height:40px;border-radius:12px;background:var(--carbon2);display:grid;place-items:center;flex:none}
+.ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;height:54px;border-radius:14px;font-weight:700;font-size:15.5px;width:100%;text-decoration:none}
+.btn.rojo{background:var(--rojo);color:#fff}
+.btn.rojo:active{background:var(--rojo2)}
+.btn.claro{background:var(--blanco);color:var(--carbon)}
+.btn.borde{border:1.5px solid var(--carbon3);color:var(--blanco)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.tarjeta{background:var(--carbon2);border-radius:var(--r);padding:16px}
+.sec{padding:0 20px}
+.etq{font-size:12px;font-weight:700;color:var(--acero);margin-bottom:8px}
+.fila{display:flex;align-items:center;gap:12px}
+.chip{padding:8px 14px;border-radius:999px;background:var(--carbon2);font-size:13px;font-weight:600;color:var(--acero2);white-space:nowrap}
+.chip.on{background:var(--blanco);color:var(--carbon)}
+.mut{color:var(--acero)}
+.peq{font-size:12.5px}
+.av{width:48px;height:48px;border-radius:50%;background:linear-gradient(145deg,#3a3e44,#22252a);display:grid;place-items:center;font-weight:800;font-size:16px;color:var(--acero3);flex:none;border:2px solid var(--carbon3)}
+.estrella{color:var(--ambar)}
+.pie-nav{flex:none;display:flex;justify-content:space-around;padding:8px 8px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--carbon2);background:var(--carbon)}
+.pie-nav a{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--acero);text-decoration:none;padding:4px 10px;border-radius:10px}
+.pie-nav a.on{color:#fff}
+.pie-nav a.on .ico{color:var(--rojo2)}
+.toast{position:absolute;left:16px;right:16px;bottom:96px;background:var(--blanco);color:var(--carbon);border-radius:14px;padding:14px 16px;font-weight:600;font-size:14px;z-index:40;box-shadow:0 10px 30px rgba(0,0,0,.4);transform:translateY(20px);opacity:0;transition:.25s;pointer-events:none}
+.toast.on{transform:none;opacity:1}
+
+/* Mapa */
+.mapa{position:relative;flex:none;overflow:hidden;background:#1A1C1F}
+.mapa>svg{display:block;width:100%;height:100%}
+.mapa .marca{position:absolute;left:12px;bottom:10px;font-size:10px;color:#6c737b;font-weight:600}
+
+/* Bienvenida */
+.bien{flex:1;display:flex;flex-direction:column;align-items:center;padding:24px 28px 32px;background:radial-gradient(120% 70% at 50% 0%,#2a2d31 0%,var(--carbon) 60%)}
+.bien img{width:150px;height:auto;margin-top:36px;filter:drop-shadow(0 18px 30px rgba(0,0,0,.6))}
+.bien h1{font-size:40px;font-weight:800;letter-spacing:-.02em;margin-top:18px;line-height:1}
+.bien h1 span{color:var(--rojo2)}
+.bien .lema{font-size:16px;color:var(--acero2);text-align:center;margin-top:12px;font-weight:500}
+.bien .tipos{display:flex;gap:10px;margin-top:28px}
+.bien .tipos div{width:92px;padding:14px 8px;border-radius:16px;background:var(--carbon2);text-align:center;font-size:12.5px;font-weight:700;color:var(--acero2)}
+.bien .tipos svg{width:34px;height:34px;margin:0 auto 6px;display:block;stroke:var(--blanco);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bien .legal{font-size:11.5px;color:var(--acero);text-align:center;margin-top:14px}
+
+/* Hoja inferior sobre el mapa */
+.hoja{background:var(--carbon);border-radius:22px 22px 0 0;margin-top:-22px;position:relative;z-index:3;padding:10px 0 0;flex:1;display:flex;flex-direction:column;min-height:0}
+.asa{width:40px;height:4px;border-radius:2px;background:var(--carbon3);margin:0 auto 12px}
+.campo{display:flex;align-items:center;gap:12px;background:var(--carbon2);border-radius:14px;padding:0 14px;height:54px}
+.campo input{flex:1;background:none;border:0;outline:0;font-weight:600;font-size:15px;min-width:0}
+.campo input::placeholder{color:var(--acero)}
+.punto{width:10px;height:10px;border-radius:50%;flex:none}
+.lugar{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--carbon2);text-align:left;width:100%}
+.lugar .ic{width:38px;height:38px;border-radius:12px;background:var(--carbon2);display:grid;place-items:center;flex:none}
+.lugar b{display:block;font-size:14.5px}
+.lugar small{color:var(--acero);font-size:12.5px}
+
+/* Ofertar precio */
+.tipos-v{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tipo-v{border-radius:14px;background:var(--carbon2);padding:12px 8px;text-align:center;border:2px solid transparent}
+.tipo-v.on{border-color:var(--rojo2);background:var(--rojo-bg)}
+.tipo-v svg{width:36px;height:36px;margin:0 auto 4px;display:block;stroke:var(--blanco);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tipo-v b{display:block;font-size:13px}
+.tipo-v small{font-size:11.5px;color:var(--acero)}
+.precio{display:flex;align-items:center;justify-content:space-between;background:var(--carbon2);border-radius:18px;padding:10px}
+.precio button{width:54px;height:54px;border-radius:14px;background:var(--carbon3);font-size:26px;font-weight:700}
+.precio .monto{font-size:40px;font-weight:800;letter-spacing:-.02em;text-align:center}
+.precio .monto small{display:block;font-size:12px;font-weight:600;color:var(--acero);letter-spacing:0}
+.pago{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;background:var(--carbon2)}
+
+/* Ofertas de pilotos */
+.buscando{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;background:var(--carbon2);font-weight:600;font-size:14px}
+.pulso{width:12px;height:12px;border-radius:50%;background:var(--rojo2);box-shadow:0 0 0 0 rgba(215,58,46,.7);animation:pulso 1.4s infinite}
+@keyframes pulso{70%{box-shadow:0 0 0 14px rgba(215,58,46,0)}100%{box-shadow:0 0 0 0 rgba(215,58,46,0)}}
+.oferta{background:var(--carbon2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px;animation:entra .35s ease both}
+@keyframes entra{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.oferta .monto{font-size:22px;font-weight:800;text-align:right}
+.oferta .monto small{display:block;font-size:11.5px;color:var(--acero);font-weight:600}
+.oferta .acc{display:grid;grid-template-columns:1fr 1.4fr;gap:10px}
+.oferta .acc .btn{height:46px;font-size:14px}
+.barra-t{height:3px;border-radius:2px;background:var(--carbon3);overflow:hidden}
+.barra-t i{display:block;height:100%;background:var(--acero2);animation:vence 15s linear forwards}
+@keyframes vence{from{width:100%}to{width:0}}
+
+/* Viaje en curso */
+.eta{position:absolute;top:56px;left:16px;right:16px;z-index:4;background:var(--blanco);color:var(--carbon);border-radius:16px;padding:12px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.eta b{font-size:17px}
+.placa{display:inline-block;border:2px solid var(--carbon);border-radius:6px;padding:1px 8px;font-weight:800;font-size:13px;letter-spacing:.06em;background:#fff;color:var(--carbon)}
+.acciones3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.acciones3 button{background:var(--carbon2);border-radius:14px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.acciones3 .sos{background:var(--rojo-bg);color:#ff8a80}
+.prog{height:6px;border-radius:3px;background:var(--carbon3);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--rojo2);width:0;transition:width .4s linear}
+
+/* Calificar */
+.estrellas{display:flex;justify-content:center;gap:8px}
+.estrellas button svg{width:42px;height:42px;stroke:var(--ambar);fill:none;stroke-width:1.6}
+.estrellas button.on svg{fill:var(--ambar)}
+.recibo{display:flex;justify-content:space-between;gap:14px;padding:8px 0;font-size:14px;border-bottom:1px dashed var(--carbon3)}
+.recibo:last-child{border:0;font-weight:800;font-size:16px}
+.etiquetas{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+
+/* Historial */
+.viaje{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid var(--carbon2)}
+.viaje .ic{width:42px;height:42px;border-radius:12px;background:var(--carbon2);display:grid;place-items:center;flex:none}
+.viaje b{font-size:14px;display:block}
+.viaje .der{text-align:right;margin-left:auto;flex:none}
+.viaje .der b{font-size:15px}
+
+/* Perfil y seguridad */
+.op{display:flex;align-items:center;gap:14px;padding:14px 4px;border-bottom:1px solid var(--carbon2);width:100%;text-align:left}
+.op .ic{width:40px;height:40px;border-radius:12px;background:var(--carbon2);display:grid;place-items:center;flex:none}
+.op b{display:block;font-size:14.5px}
+.op small{color:var(--acero);font-size:12.5px}
+.sw{margin-left:auto;width:46px;height:28px;border-radius:14px;background:var(--carbon3);position:relative;flex:none;transition:.2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--acero2);transition:.2s}
+.sw.on{background:var(--verde)}
+.sw.on::after{left:21px;background:#fff}
+
+/* Piloto */
+.conectar{display:flex;align-items:center;justify-content:space-between;background:var(--carbon2);border-radius:16px;padding:14px 16px}
+.conectar b{font-size:16px}
+.big-sw{width:64px;height:36px;border-radius:18px;background:var(--carbon3);position:relative;transition:.2s}
+.big-sw::after{content:"";position:absolute;top:4px;left:4px;width:28px;height:28px;border-radius:50%;background:var(--acero2);transition:.2s}
+.big-sw.on{background:var(--verde)}
+.big-sw.on::after{left:32px;background:#fff}
+.solicitud{background:var(--blanco);color:var(--carbon);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px;animation:entra .35s ease both}
+.solicitud .ruta{display:flex;flex-direction:column;gap:8px;font-size:14px;font-weight:600}
+.solicitud .ruta span{display:flex;gap:10px;align-items:center}
+.solicitud .of{font-size:30px;font-weight:800}
+.contra{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.contra button{height:44px;border-radius:12px;background:#E4E7EA;font-weight:700;color:var(--carbon)}
+.contra button.on{background:var(--carbon);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.kpi{background:var(--carbon2);border-radius:14px;padding:12px}
+.kpi b{display:block;font-size:19px;font-weight:800}
+.kpi small{font-size:11.5px;color:var(--acero)}
+
+/* Ganancias */
+.barras{display:flex;align-items:flex-end;gap:10px;height:150px;padding-top:10px}
+.barras div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.barras i{display:block;width:100%;border-radius:8px 8px 3px 3px;background:var(--carbon3)}
+.barras div.hoy i{background:var(--rojo2)}
+.barras small{font-size:11px;color:var(--acero);font-weight:600}
+.linea-g{display:flex;justify-content:space-between;padding:10px 0;font-size:14px;border-bottom:1px solid var(--carbon3)}
+.linea-g:last-child{border:0}
+
+/* Registro piloto */
+.pasos{display:flex;gap:6px;margin-bottom:6px}
+.pasos i{flex:1;height:4px;border-radius:2px;background:var(--carbon3)}
+.pasos i.on{background:var(--rojo2)}
+.doc{display:flex;align-items:center;gap:14px;padding:14px;border-radius:14px;background:var(--carbon2);width:100%;text-align:left}
+.doc .ic{width:42px;height:42px;border-radius:12px;background:var(--carbon3);display:grid;place-items:center;flex:none}
+.doc b{display:block;font-size:14.5px}
+.doc small{font-size:12.5px;color:var(--acero)}
+.doc .ok{margin-left:auto;font-size:12px;font-weight:700;color:var(--acero)}
+.doc.listo .ok{color:var(--verde)}
+.inp{width:100%;height:52px;border-radius:14px;background:var(--carbon2);border:1.5px solid transparent;padding:0 14px;font-weight:600;outline:0}
+.inp:focus{border-color:var(--acero)}
+label.l{display:block;font-size:12.5px;font-weight:700;color:var(--acero);margin:14px 0 6px}
+
+/* Panel administrativo */
+.adm{display:grid;grid-template-columns:220px 1fr;min-height:760px;width:100%}
+.adm aside{background:#101113;padding:20px 14px;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--carbon2)}
+.adm aside .logo{display:flex;align-items:center;gap:10px;padding:0 6px 18px}
+.adm aside .logo img{width:38px}
+.adm aside .logo b{font-size:16px;font-weight:800}
+.adm aside .logo b span{color:var(--rojo2)}
+.adm aside a{display:flex;gap:10px;align-items:center;padding:10px;border-radius:10px;text-decoration:none;font-size:13.5px;font-weight:600;color:var(--acero2)}
+.adm aside a.on{background:var(--carbon2);color:#fff}
+.adm main{padding:22px 26px;overflow:auto;min-width:0}
+.adm h2{font-size:22px;font-weight:800}
+.adm .sub{color:var(--acero);font-size:13px;margin:2px 0 18px}
+.adm .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.adm .kp div{background:var(--carbon2);border-radius:14px;padding:14px 16px}
+.adm .kp b{display:block;font-size:24px;font-weight:800;margin-top:2px}
+.adm .kp small{font-size:12px;color:var(--acero);font-weight:600}
+.adm .kp em{font-style:normal;font-size:12px;font-weight:700;color:var(--verde)}
+.adm .gr{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;margin-top:14px}
+.adm .caja{background:var(--carbon2);border-radius:14px;padding:16px;min-width:0}
+.adm .caja h3{font-size:14.5px;font-weight:800;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.adm table{width:100%;border-collapse:collapse;font-size:13px}
+.adm th{text-align:left;font-size:11.5px;color:var(--acero);font-weight:700;padding:8px 6px;border-bottom:1px solid var(--carbon3)}
+.adm td{padding:9px 6px;border-bottom:1px solid var(--carbon3)}
+.adm tr:last-child td{border:0}
+.est{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700}
+.est.v{background:rgba(47,163,107,.16);color:#5fd39a}
+.est.a{background:rgba(227,162,26,.16);color:#f1c25a}
+.est.r{background:var(--rojo-bg);color:#ff8a80}
+.verif{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--carbon3)}
+.verif:last-child{border:0}
+.verif .av{width:40px;height:40px;font-size:14px}
+.verif b{font-size:13.5px;display:block}
+.verif small{font-size:12px;color:var(--acero)}
+.verif .bt{margin-left:auto;display:flex;gap:6px}
+.verif .bt button{height:34px;padding:0 12px;border-radius:9px;font-size:12.5px;font-weight:700;background:var(--carbon3)}
+.verif .bt button.si{background:var(--verde);color:#fff}
+.adm .mapa{height:260px;border-radius:12px}
+@media(max-width:760px){
+  .adm{grid-template-columns:1fr}
+  .adm aside{flex-direction:row;overflow-x:auto;padding:12px;gap:6px}
+  .adm aside .logo{padding:0 8px 0 0}
+  .adm aside .logo b{display:none}
+  .adm aside a{white-space:nowrap}
+  .adm main{padding:16px}
+  .adm .kp{grid-template-columns:repeat(2,1fr)}
+  .adm .gr{grid-template-columns:1fr}
+  .adm .tabla-w{overflow-x:auto}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="escenario">
+  <nav class="guia" aria-label="Pantallas del prototipo">
+    <img src="emblema.webp" alt="Emblema GEA" width="64" height="72">
+    <h1>GEA <span>Drive</span></h1>
+    <p>Prototipo navegable. Puede seguir el flujo con los botones de la app o saltar a cualquier pantalla.</p>
+    <ol id="guia"></ol>
+    <p class="aviso">Datos de ejemplo: nombres, placas, precios y mapa son ilustrativos. No se guarda ni se envía nada.</p>
+  </nav>
+  <div class="tel" id="tel"></div>
+</div>
+<button class="menu-proto" id="menuProto" aria-label="Pantallas del prototipo"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<div class="hoja-proto" id="hojaProto"><div class="h"><b>Pantallas del prototipo</b><div id="listaProto"></div></div></div>
+
+<script>
+(()=>{
+'use strict';
+const $=s=>document.querySelector(s);
+const tel=$('#tel');
+
+/* ---------- Íconos ---------- */
+const I={
+  atras:'<path d="M15 18l-6-6 6-6"/>',
+  moto:'<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17h4l3-6h4l1 6M13 11l-2-4H8M15 7h3"/>',
+  mototaxi:'<path d="M3 15V9a3 3 0 0 1 3-3h7l4 5h2a2 2 0 0 1 2 2v2"/><circle cx="6.5" cy="17" r="2.5"/><circle cx="17.5" cy="17" r="2.5"/><path d="M9 17h6M3 11h11"/>',
+  auto:'<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="16" r="1.4"/><circle cx="16.5" cy="16" r="1.4"/><path d="M5 11h14"/>',
+  pin:'<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  reloj:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  casa:'<path d="M3 11l9-7 9 7v9H3z"/><path d="M9 20v-6h6v6"/>',
+  trabajo:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5h8v2"/>',
+  estrella:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  tel:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  chat:'<path d="M4 5h16v11H8l-4 4z"/>',
+  compartir:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  escudo:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  alerta:'<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',
+  efectivo:'<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9v.01M18 15v.01"/>',
+  lista:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  usuario:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+  grafica:'<path d="M3 20h18M6 16v-5M11 16V7M16 16v-8M21 16v-3"/>',
+  volante:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 14.5V21M9.6 11.2L3.5 9.5M14.4 11.2l6.1-1.7"/>',
+  doc:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  camara:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  check:'<path d="M5 12l5 5L20 7"/>',
+  personas:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14c2.8.3 5 2.2 5 5"/>',
+  panel:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/>',
+  dinero:'<path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5 9.2 9.5 12 10s5 1.6 5 3.5-2.2 3-5 3-5-1.1-5-3"/>',
+  mapa:'<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  salir:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+  bandera:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  mas:'<path d="M12 5v14M5 12h14"/>'
+};
+const ic=(n,c='')=>`<svg class="ico ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const icV=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+
+/* ---------- Datos de ejemplo ---------- */
+const LUGARES=[
+  {n:'Parque Central',d:'Centro, zona 1',x:200,y:205},
+  {n:'Terminal de buses',d:'Salida a Champerico',x:85,y:330},
+  {n:'Hospital Nacional',d:'Zona 2',x:300,y:120},
+  {n:'Mercado municipal',d:'Centro, zona 1',x:245,y:265},
+  {n:'Colonia Las Palmas',d:'Zona 4',x:330,y:330},
+  {n:'Gasolinera El Cruce',d:'Carretera al Pacífico',x:60,y:110}
+];
+const TIPOS={moto:{n:'Moto',d:'1 pasajero',f:1,ic:'moto'},mototaxi:{n:'Mototaxi',d:'Hasta 3',f:1.15,ic:'mototaxi'},auto:{n:'Auto',d:'Hasta 4',f:2.2,ic:'auto'}};
+const PILOTOS=[
+  {n:'Carlos Méndez',i:'CM',r:4.9,v:1240,veh:'Moto Honda XR150',pl:'M-482KTV',min:3,dx:0},
+  {n:'Ana Lucía Pérez',i:'AP',r:4.8,v:640,veh:'Mototaxi Bajaj RE',pl:'MT-219BRL',min:5,dx:2},
+  {n:'José Ramírez',i:'JR',r:4.7,v:2110,veh:'Moto Yamaha YBR',pl:'M-731HPS',min:6,dx:3},
+  {n:'Marvin Soto',i:'MS',r:5.0,v:388,veh:'Toyota Yaris 2015',pl:'P-588FLK',min:4,dx:5}
+];
+const S={
+  tipo:'moto',origen:LUGARES[0],destino:null,oferta:12,piloto:null,precioFinal:0,
+  viajes:[
+    {de:'Mercado municipal',a:'Colonia Las Palmas',t:'mototaxi',q:12,f:'Ayer, 6:40 p. m.',p:'Ana Lucía Pérez'},
+    {de:'Parque Central',a:'Terminal de buses',t:'moto',q:10,f:'Jue 26 nov, 7:15 a. m.',p:'Carlos Méndez'},
+    {de:'Hospital Nacional',a:'Parque Central',t:'auto',q:25,f:'Lun 23 nov, 2:05 p. m.',p:'Marvin Soto'}
+  ],
+  online:false,contra:0,ganHoy:184,viajesHoy:11,
+  verif:[{n:'Byron López',i:'BL',v:'Moto Suzuki GN125',d:'DPI, licencia M, tarjeta de circulación'},{n:'Gladys Morales',i:'GM',v:'Mototaxi TVS King',d:'DPI, licencia C, permiso municipal'},{n:'Erick Pac',i:'EP',v:'Nissan March 2017',d:'DPI, licencia B, seguro vigente'}],
+  seg:{compartir:true,codigo:true,grabar:false},
+  reg:{paso:1,docs:{dpi:false,lic:false,tc:false,foto:false}}
+};
+const q=n=>'Q'+Math.round(n);
+function sugerido(){
+  if(!S.destino) return 12;
+  const d=Math.hypot(S.destino.x-S.origen.x,S.destino.y-S.origen.y);
+  return Math.max(8,Math.round((6+d*0.045)*TIPOS[S.tipo].f));
+}
+
+/* ---------- Mapa ilustrativo (no es un mapa real) ---------- */
+function mapa(h,opt={}){
+  const {ruta,pines=true,carro,coches}=opt;
+  let s=`<svg viewBox="0 0 390 ${h}" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Mapa ilustrativo">
+  <rect width="390" height="${h}" fill="#1A1C1F"/>
+  <path d="M-10 ${h*0.78} C 80 ${h*0.7}, 140 ${h*0.92}, 230 ${h*0.82} S 360 ${h*0.7}, 410 ${h*0.76}" stroke="#1F3340" stroke-width="22" fill="none"/>
+  <g stroke="#2A2D31" stroke-width="9" fill="none" stroke-linecap="round">
+    <path d="M0 70H390M0 150H390M0 230H390M0 310H390M0 390H390"/>
+    <path d="M40 0V${h}M120 0V${h}M200 0V${h}M280 0V${h}M360 0V${h}"/>
+  </g>
+  <g stroke="#34383D" stroke-width="16" fill="none" stroke-linecap="round"><path d="M-10 40 L 410 260"/><path d="M200 -10 V ${h+10}"/></g>
+  <rect x="160" y="170" width="80" height="60" rx="8" fill="#1F2A22"/>
+  <rect x="300" y="80" width="60" height="50" rx="8" fill="#2A2224"/>`;
+  if(coches) coches.forEach(c=>{s+=`<g transform="translate(${c[0]} ${c[1]})"><circle r="9" fill="#3A3E44"/><circle r="4" fill="#B9C0C7"/></g>`;});
+  if(ruta){
+    s+=`<path id="rutaP" d="${ruta}" stroke="#D73A2E" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  if(pines){
+    const o=S.origen;s+=`<g transform="translate(${o.x} ${o.y})"><circle r="13" fill="rgba(247,248,249,.15)"/><circle r="7" fill="#F7F8F9"/></g>`;
+    if(S.destino){const d=S.destino;s+=`<g transform="translate(${d.x} ${d.y})"><rect x="-8" y="-8" width="16" height="16" rx="3" fill="#D73A2E" stroke="#fff" stroke-width="2.5"/></g>`;}
+  }
+  if(carro) s+=`<g id="carro"><circle r="13" fill="#F7F8F9"/><circle r="6" fill="#B3201F"/></g>`;
+  return s+'</svg>';
+}
+function rutaD(){
+  const o=S.origen,d=S.destino||LUGARES[3];
+  return `M${o.x} ${o.y} L${o.x} ${(o.y+d.y)/2} L${d.x} ${(o.y+d.y)/2} L${d.x} ${d.y}`;
+}
+
+/* ---------- Pantallas ---------- */
+const P={};
+const barra=()=>`<div class="estado"><span>9:41</span><i>GEA DRIVE</i><span>4G ▮▮▮</span></div>`;
+const cab=(t,back)=>`<div class="cab">${back?`<a class="atras" href="#/${back}" aria-label="Atrás">${ic('atras')}</a>`:''}<h2>${t}</h2></div>`;
+const pieP=act=>`<nav class="pie-nav">${[['pedir','Viajar','pin'],['historial','Viajes','lista'],['perfil','Seguridad','escudo'],['piloto','Manejar','volante']].map(([r,t,i])=>`<a href="#/${r}" class="${act===r?'on':''}">${ic(i)}${t}</a>`).join('')}</nav>`;
+const pieC=act=>`<nav class="pie-nav">${[['piloto','Solicitudes','bandera'],['ganancias','Ganancias','dinero'],['registro','Documentos','doc'],['pedir','Pasajero','usuario']].map(([r,t,i])=>`<a href="#/${r}" class="${act===r?'on':''}">${ic(i)}${t}</a>`).join('')}</nav>`;
+
+P.bienvenida={t:'Bienvenida',g:'Inicio',h:()=>`
+  <div class="bien">
+    <img src="emblema.webp" alt="Emblema GEA" width="150" height="168">
+    <h1>GEA <span>Drive</span></h1>
+    <p class="lema">Moto, mototaxi y auto en Retalhuleu.<br>Usted propone el precio.</p>
+    <div class="tipos"><div>${icV('moto')}Moto</div><div>${icV('mototaxi')}Mototaxi</div><div>${icV('auto')}Auto</div></div>
+    <div style="flex:1"></div>
+    <div style="width:100%;display:flex;flex-direction:column;gap:12px">
+      <a class="btn claro" href="#/pedir">Quiero viajar</a>
+      <a class="btn rojo" href="#/registro">Quiero manejar y ganar</a>
+    </div>
+    <p class="legal">Pilotos verificados con DPI y licencia. Pago en efectivo.</p>
+  </div>`};
+
+P.pedir={t:'Pedir viaje',g:'Pasajero',h:()=>`
+  <div class="mapa" style="height:330px">${mapa(330,{coches:[[120,95],[290,240],[60,250],[330,60]]})}<span class="marca">Mapa ilustrativo</span></div>
+  <div class="hoja"><div class="asa"></div>
+    <div class="scroll"><div class="sec">
+      <p class="etq">¿A dónde va?</p>
+      <div class="campo" style="margin-bottom:8px"><span class="punto" style="background:#F7F8F9"></span><input value="${S.origen.n}" aria-label="Origen" readonly></div>
+      <div class="campo"><span class="punto" style="background:var(--rojo2);border-radius:3px"></span><input id="dest" placeholder="Buscar destino" aria-label="Destino" value="${S.destino?S.destino.n:''}"></div>
+      <div id="lugares" style="margin-top:6px"></div>
+    </div></div>
+    ${pieP('pedir')}
+  </div>`,
+  on(){
+    const pinta=f=>{const l=LUGARES.filter(x=>x!==S.origen&&x.n.toLowerCase().includes(f.toLowerCase()));
+      $('#lugares').innerHTML=l.map((x,i)=>`<button class="lugar" data-i="${LUGARES.indexOf(x)}"><span class="ic">${ic(i<2&&!f?'reloj':'pin')}</span><span><b>${x.n}</b><small>${x.d}</small></span></button>`).join('')||'<p class="mut peq" style="padding:14px 4px">Sin resultados. En la app real se buscaría en el mapa.</p>';};
+    pinta('');
+    $('#dest').addEventListener('input',e=>pinta(e.target.value));
+    $('#lugares').addEventListener('click',e=>{const b=e.target.closest('.lugar');if(!b)return;S.destino=LUGARES[+b.dataset.i];S.oferta=sugerido();ir('ofertar');});
+  }};
+
+P.ofertar={t:'Proponer precio',g:'Pasajero',h:()=>{
+  if(!S.destino){S.destino=LUGARES[3];S.oferta=sugerido();}
+  const sug=sugerido();
+  return `
+  <div class="mapa" style="height:230px">${mapa(230,{ruta:rutaD()})}<span class="marca">Mapa ilustrativo</span></div>
+  <div class="hoja"><div class="asa"></div>
+   <div class="scroll"><div class="sec" style="display:flex;flex-direction:column;gap:16px;padding-bottom:16px">
+    <div class="fila"><a class="atras" href="#/pedir" aria-label="Cambiar destino">${ic('atras')}</a><div><b style="font-size:15px">${S.origen.n} → ${S.destino.n}</b><div class="mut peq">Aprox. 2.4 km · 8 min</div></div></div>
+    <div class="tipos-v">${Object.entries(TIPOS).map(([k,v])=>`<button class="tipo-v ${S.tipo===k?'on':''}" data-t="${k}">${icV(v.ic)}<b>${v.n}</b><small>${v.d}</small></button>`).join('')}</div>
+    <div><p class="etq">Su oferta · sugerido ${q(sug)}</p>
+      <div class="precio"><button id="menos" aria-label="Bajar Q1">−</button><div class="monto" id="monto">${q(S.oferta)}<small>Pago en efectivo</small></div><button id="mas" aria-label="Subir Q1">+</button></div>
+      <p class="mut peq" style="margin-top:8px" id="pista"></p></div>
+    <div class="pago">${ic('efectivo')}<div style="flex:1"><b style="font-size:14px">Efectivo</b><div class="mut peq">Tarjeta y transferencia, próximamente</div></div></div>
+    <button class="btn rojo" id="buscar">Buscar piloto por ${q(S.oferta)}</button>
+   </div></div>
+  </div>`},
+  on(){
+    const pista=()=>{const s=sugerido();const p=$('#pista');
+      p.textContent=S.oferta<s*0.8?'Oferta baja: puede tardar más en encontrar piloto.':S.oferta>=s?'Buena oferta: los pilotos cercanos responden más rápido.':'Oferta aceptable.';
+      $('#monto').firstChild.textContent=q(S.oferta);$('#buscar').textContent='Buscar piloto por '+q(S.oferta);};
+    pista();
+    $('#menos').onclick=()=>{S.oferta=Math.max(5,S.oferta-1);pista();};
+    $('#mas').onclick=()=>{S.oferta++;pista();};
+    document.querySelectorAll('.tipo-v').forEach(b=>b.onclick=()=>{S.tipo=b.dataset.t;S.oferta=sugerido();render();});
+    $('#buscar').onclick=()=>ir('ofertas');
+  }};
+
+let timers=[];
+const limpiar=()=>{timers.forEach(clearTimeout);timers=[];if(anim)cancelAnimationFrame(anim);};
+P.ofertas={t:'Ofertas de pilotos',g:'Pasajero',h:()=>`
+  ${cab('Ofertas de pilotos','ofertar')}
+  <div class="sec"><div class="buscando"><span class="pulso"></span><span>Su oferta: <b>${q(S.oferta)}</b> · ${TIPOS[S.tipo].n} · ${S.destino?S.destino.n:LUGARES[3].n}</span></div></div>
+  <div class="scroll"><div class="sec" id="lista" style="display:flex;flex-direction:column;gap:12px;padding-top:14px;padding-bottom:20px"></div></div>
+  <div class="sec" style="padding-bottom:20px"><a class="btn borde" href="#/ofertar">Cambiar oferta</a></div>`,
+  on(){
+    if(!S.destino){S.destino=LUGARES[3];}
+    const cand=PILOTOS.filter(p=>S.tipo==='auto'?p.veh.includes('Toyota'):S.tipo==='mototaxi'?p.veh.includes('Mototaxi'):p.veh.startsWith('Moto ')).concat(PILOTOS.filter(p=>!(S.tipo==='auto'?p.veh.includes('Toyota'):S.tipo==='mototaxi'?p.veh.includes('Mototaxi'):p.veh.startsWith('Moto ')))).slice(0,3);
+    cand.forEach((p,k)=>timers.push(setTimeout(()=>{
+      const precio=S.oferta+p.dx*(k?1:0);
+      const el=document.createElement('div');el.className='oferta';
+      el.innerHTML=`<div class="fila"><span class="av">${p.i}</span><div style="flex:1;min-width:0"><b>${p.n}</b><div class="mut peq"><span class="estrella">★</span> ${p.r.toFixed(1)} · ${p.v.toLocaleString('es-GT')} viajes</div><div class="mut peq">${p.veh}</div></div><div class="monto">${q(precio)}<small>${p.min} min</small></div></div>
+      <div class="barra-t"><i></i></div>
+      <div class="acc"><button class="btn borde" data-x>Rechazar</button><button class="btn rojo" data-ok>Aceptar ${q(precio)}</button></div>`;
+      el.querySelector('[data-x]').onclick=()=>el.remove();
+      el.querySelector('[data-ok]').onclick=()=>{S.piloto=p;S.precioFinal=precio;ir('viaje');};
+      $('#lista').appendChild(el);
+    },900+k*1400)));
+  }};
+
+let anim=null;
+P.viaje={t:'Viaje en curso',g:'Pasajero',h:()=>{
+  if(!S.piloto){S.piloto=PILOTOS[0];S.precioFinal=S.oferta;S.destino=S.destino||LUGARES[3];}
+  const p=S.piloto;
+  return `
+  <div class="mapa" style="height:400px">${mapa(400,{ruta:rutaD(),carro:true})}<span class="marca">Mapa ilustrativo</span>
+    <div class="eta">${ic('reloj')}<div style="flex:1"><b id="etaT">Su piloto llega en ${p.min} min</b><div class="peq" style="color:#5C5F63" id="etaS">Espérelo en ${S.origen.n}</div></div></div>
+  </div>
+  <div class="hoja"><div class="asa"></div>
+   <div class="scroll"><div class="sec" style="display:flex;flex-direction:column;gap:14px;padding-bottom:18px">
+    <div class="prog"><i id="prog"></i></div>
+    <div class="fila"><span class="av">${p.i}</span><div style="flex:1"><b>${p.n}</b><div class="mut peq"><span class="estrella">★</span> ${p.r.toFixed(1)} · ${p.veh}</div></div><span class="placa">${p.pl}</span></div>
+    <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><b style="font-size:20px;letter-spacing:.2em">4 7 2 9</b></div><div style="text-align:right"><div class="mut peq">Precio acordado</div><b style="font-size:20px">${q(S.precioFinal)}</b></div></div>
+    <div class="acciones3"><button>${ic('tel')}Llamar</button><button id="comp">${ic('compartir')}Compartir viaje</button><button class="sos" id="sos">${ic('alerta')}Emergencia</button></div>
+    <button class="btn borde" id="fin">Simular llegada</button>
+   </div></div>
+   <div class="toast" id="toast"></div>
+  </div>`},
+  on(){
+    const path=$('#rutaP'),car=$('#carro'),L=path.getTotalLength();let t0=null;const dur=9000;
+    const paso=ts=>{if(!t0)t0=ts;const k=Math.min(1,(ts-t0)/dur);const pt=path.getPointAtLength(L*k);car.setAttribute('transform',`translate(${pt.x} ${pt.y})`);
+      $('#prog').style.width=(k*100)+'%';
+      if(k<.25){$('#etaT').textContent='Su piloto va en camino';}else if(k<.35){$('#etaT').textContent='Su piloto llegó';$('#etaS').textContent='Confirme el código 4729 antes de subir';}else{$('#etaT').textContent='En viaje a '+S.destino.n;$('#etaS').textContent='Llegada estimada: '+Math.max(1,Math.round((1-k)*8))+' min';}
+      if(k<1)anim=requestAnimationFrame(paso);else timers.push(setTimeout(()=>ir('calificar'),900));};
+    anim=requestAnimationFrame(paso);
+    const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');timers.push(setTimeout(()=>t.classList.remove('on'),2600));};
+    $('#comp').onclick=()=>toast('Enlace del viaje enviado a sus contactos de confianza (simulado).');
+    $('#sos').onclick=()=>toast('En la app real: llamada al 110/122 y aviso a contactos y a GEA Drive con su ubicación.');
+    $('#fin').onclick=()=>ir('calificar');
+  }};
+
+P.calificar={t:'Calificar viaje',g:'Pasajero',h:()=>{
+  const p=S.piloto||PILOTOS[0];const tot=S.precioFinal||S.oferta;
+  return `${cab('Llegó a su destino')}
+  <div class="scroll"><div class="sec" style="display:flex;flex-direction:column;gap:18px;padding-bottom:20px">
+    <div style="text-align:center"><span class="av" style="width:72px;height:72px;font-size:22px;margin:0 auto 10px">${p.i}</span><b style="font-size:17px">¿Cómo fue su viaje con ${p.n.split(' ')[0]}?</b></div>
+    <div class="estrellas" id="est">${[1,2,3,4,5].map(n=>`<button data-n="${n}" aria-label="${n} estrellas" class="${n<=5?'on':''}"><svg viewBox="0 0 24 24">${I.estrella}</svg></button>`).join('')}</div>
+    <div class="etiquetas">${['Puntual','Manejo seguro','Amable','Vehículo limpio','Buena ruta'].map((e,i)=>`<button class="chip ${i<2?'on':''}">${e}</button>`).join('')}</div>
+    <div class="tarjeta"><p class="etq">Resumen</p>
+      <div class="recibo"><span>${S.origen.n} → ${(S.destino||LUGARES[3]).n}</span><span style="text-align:right">${TIPOS[S.tipo].n}</span></div>
+      <div class="recibo"><span>Precio acordado</span><span>${q(tot)}</span></div>
+      <div class="recibo"><span>Forma de pago</span><span>Efectivo</span></div>
+      <div class="recibo"><span>Total pagado</span><span>${q(tot)}</span></div></div>
+    <button class="btn rojo" id="env">Enviar calificación</button>
+  </div></div>`},
+  on(){
+    $('#est').onclick=e=>{const b=e.target.closest('button');if(!b)return;const n=+b.dataset.n;document.querySelectorAll('#est button').forEach(x=>x.classList.toggle('on',+x.dataset.n<=n));};
+    document.querySelectorAll('.etiquetas .chip').forEach(c=>c.onclick=()=>c.classList.toggle('on'));
+    $('#env').onclick=()=>{const p=S.piloto||PILOTOS[0];S.viajes.unshift({de:S.origen.n,a:(S.destino||LUGARES[3]).n,t:S.tipo,q:S.precioFinal||S.oferta,f:'Hoy, recién',p:p.n});S.piloto=null;S.destino=null;ir('historial');};
+  }};
+
+P.historial={t:'Mis viajes',g:'Pasajero',h:()=>{
+  const tot=S.viajes.reduce((a,v)=>a+v.q,0);
+  return `${cab('Mis viajes')}
+  <div class="scroll"><div class="sec">
+    <div class="kpis" style="grid-template-columns:1fr 1fr;margin-bottom:8px"><div class="kpi"><small>Viajes este mes</small><b>${S.viajes.length}</b></div><div class="kpi"><small>Gastado este mes</small><b>${q(tot)}</b></div></div>
+    ${S.viajes.map(v=>`<div class="viaje"><span class="ic">${ic(TIPOS[v.t].ic)}</span><div style="min-width:0"><b>${v.de} → ${v.a}</b><span class="mut peq">${v.f} · ${v.p}</span></div><div class="der"><b>${q(v.q)}</b><div class="mut peq">${TIPOS[v.t].n}</div></div></div>`).join('')}
+    <a class="btn borde" href="#/pedir" style="margin:18px 0">${ic('mas')}Pedir otro viaje</a>
+  </div></div>${pieP('historial')}`}};
+
+P.perfil={t:'Perfil y seguridad',g:'Pasajero',h:()=>`${cab('Perfil y seguridad')}
+  <div class="scroll"><div class="sec">
+    <div class="tarjeta fila" style="margin-bottom:10px"><span class="av">MA</span><div style="flex:1"><b>Pasajero de ejemplo</b><div class="mut peq">+502 •••• 4894 · verificado por SMS</div></div><span class="est v">★ 4.9</span></div>
+    <p class="etq" style="margin-top:14px">Seguridad en cada viaje</p>
+    ${[['compartir','compartir','Compartir viaje automáticamente','Sus contactos ven el recorrido en vivo'],['codigo','escudo','Código de seguridad al subir','El piloto debe decir su código de 4 cifras'],['grabar','camara','Grabar audio del viaje','Solo se revisa si usted reporta un problema']].map(([k,i,t,d])=>`<button class="op" data-k="${k}"><span class="ic">${ic(i)}</span><span><b>${t}</b><small>${d}</small></span><span class="sw ${S.seg[k]?'on':''}"></span></button>`).join('')}
+    <p class="etq" style="margin-top:18px">Contactos de confianza</p>
+    <div class="op"><span class="ic">${ic('personas')}</span><span><b>María (esposa)</b><small>+502 •••• 1120</small></span></div>
+    <button class="op"><span class="ic">${ic('mas')}</span><span><b>Agregar contacto</b><small>Hasta 5 contactos</small></span></button>
+    <p class="etq" style="margin-top:18px">Ayuda</p>
+    <button class="op"><span class="ic">${ic('chat')}</span><span><b>Soporte GEA Drive por WhatsApp</b><small>Objetos olvidados, cobros, reportes</small></span></button>
+    <button class="op" style="margin-bottom:16px"><span class="ic">${ic('alerta')}</span><span><b>Reportar un incidente</b><small>Respuesta en menos de 24 h</small></span></button>
+  </div></div>${pieP('perfil')}`,
+  on(){document.querySelectorAll('.op[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;S.seg[k]=!S.seg[k];b.querySelector('.sw').classList.toggle('on',S.seg[k]);});}};
+
+P.piloto={t:'Piloto: solicitudes',g:'Piloto',h:()=>`${cab('Modo piloto')}
+  <div class="scroll"><div class="sec" style="display:flex;flex-direction:column;gap:14px;padding-bottom:18px">
+    <div class="conectar"><div><b id="estTxt">${S.online?'Conectado':'Desconectado'}</b><div class="mut peq" id="estSub">${S.online?'Recibiendo solicitudes cercanas':'Conéctese para recibir viajes'}</div></div><button class="big-sw ${S.online?'on':''}" id="sw" aria-label="Conectarse"></button></div>
+    <div class="kpis"><div class="kpi"><small>Hoy</small><b>${q(S.ganHoy)}</b></div><div class="kpi"><small>Viajes</small><b>${S.viajesHoy}</b></div><div class="kpi"><small>Calificación</small><b>4.9</b></div></div>
+    <div id="sol"></div>
+    <div class="mapa" style="height:200px;border-radius:16px">${mapa(200,{pines:false,coches:[[200,100]]})}<span class="marca">Su zona · mapa ilustrativo</span></div>
+  </div></div>${pieC('piloto')}`,
+  on(){
+    const sol=()=>{
+      if(!S.online){$('#sol').innerHTML='<div class="tarjeta mut peq" style="text-align:center">Sin solicitudes mientras esté desconectado.</div>';return;}
+      $('#sol').innerHTML='<div class="buscando"><span class="pulso"></span>Buscando pasajeros cerca…</div>';
+      timers.push(setTimeout(()=>{
+        const base=12;
+        $('#sol').innerHTML=`<div class="solicitud">
+          <div class="fila"><span class="av" style="width:40px;height:40px;font-size:14px;background:#E4E7EA;color:#141517;border-color:#E4E7EA">RG</span><div style="flex:1"><b>Rosa G.</b><div class="peq" style="color:#5C5F63">★ 4.8 · a 600 m · Mototaxi</div></div><div class="of">${q(base)}</div></div>
+          <div class="ruta"><span><i class="punto" style="background:#141517"></i>Mercado municipal</span><span><i class="punto" style="background:#B3201F;border-radius:3px"></i>Colonia Las Palmas · 2.1 km</span></div>
+          <div><div class="peq" style="color:#5C5F63;margin-bottom:6px;font-weight:600">Contraoferta</div><div class="contra">${[14,15,17].map(v=>`<button data-v="${v}">${q(v)}</button>`).join('')}</div></div>
+          <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px"><button class="btn" style="background:#E4E7EA;color:#141517;height:48px" id="omitir">Omitir</button><button class="btn rojo" style="height:48px" id="acep">Aceptar ${q(base)}</button></div></div>`;
+        document.querySelectorAll('.contra button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.contra button').forEach(x=>x.classList.remove('on'));b.classList.add('on');S.contra=+b.dataset.v;$('#acep').textContent='Ofrecer '+q(S.contra);});
+        $('#omitir').onclick=()=>sol();
+        $('#acep').onclick=()=>{const fue=S.contra;const v=S.contra||base;if(!fue){S.ganHoy+=Math.round(v*0.9);S.viajesHoy++;}S.contra=0;$('#sol').innerHTML=`<div class="tarjeta fila">${ic('check')}<div><b>${fue?'Contraoferta de '+q(fue)+' enviada':'Viaje aceptado'}</b><div class="mut peq">${fue?'Si la pasajera acepta, el viaje aparece aquí.':'Diríjase al Mercado municipal. Pida el código de seguridad al pasajero.'}</div></div></div>`;};
+      },1800));
+    };
+    sol();
+    $('#sw').onclick=()=>{S.online=!S.online;$('#sw').classList.toggle('on',S.online);$('#estTxt').textContent=S.online?'Conectado':'Desconectado';$('#estSub').textContent=S.online?'Recibiendo solicitudes cercanas':'Conéctese para recibir viajes';limpiar();sol();};
+  }};
+
+P.ganancias={t:'Piloto: ganancias',g:'Piloto',h:()=>{
+  const dias=[['L',212],['M',168],['M',240],['J',195],['V',286],['S',310],['D',S.ganHoy]];const max=Math.max(...dias.map(d=>d[1]));
+  const bruto=dias.reduce((a,d)=>a+d[1],0);const com=Math.round(bruto*0.10);
+  return `${cab('Ganancias')}
+  <div class="scroll"><div class="sec" style="display:flex;flex-direction:column;gap:14px;padding-bottom:18px">
+    <div class="tarjeta"><div class="mut peq">Esta semana (neto)</div><b style="font-size:34px;font-weight:800">${q(bruto-com)}</b><div class="mut peq">${dias.length*9+S.viajesHoy} viajes · 31 h conectado</div>
+      <div class="barras">${dias.map((d,i)=>`<div class="${i===6?'hoy':''}"><i style="height:${Math.round(d[1]/max*100)}%"></i><small>${d[0]}</small></div>`).join('')}</div></div>
+    <div class="tarjeta"><p class="etq">Detalle</p>
+      <div class="linea-g"><span>Cobrado a pasajeros</span><b>${q(bruto)}</b></div>
+      <div class="linea-g"><span>Comisión GEA Drive (10 %)</span><b style="color:#ff8a80">−${q(com)}</b></div>
+      <div class="linea-g"><span>Para usted</span><b>${q(bruto-com)}</b></div></div>
+    <div class="tarjeta fila">${ic('dinero')}<div style="flex:1"><b style="font-size:14px">Comisión pendiente: ${q(com)}</b><div class="mut peq">Se paga cada lunes por depósito o en oficina</div></div></div>
+    <div class="tarjeta fila">${ic('estrella')}<div style="flex:1"><b style="font-size:14px">Meta semanal: 70 viajes</b><div class="mut peq">Al cumplirla, la comisión baja a 8 %</div></div></div>
+  </div></div>${pieC('ganancias')}`}};
+
+P.registro={t:'Piloto: registro',g:'Piloto',h:()=>{
+  const r=S.reg;const docs=[['dpi','DPI (ambos lados)','Documento de identificación'],['lic','Licencia de conducir','Tipo M para moto; B o C para auto'],['tc','Tarjeta de circulación','Del vehículo con el que trabajará'],['foto','Fotografía de perfil','Fondo claro, sin lentes oscuros']];
+  const listos=Object.values(r.docs).filter(Boolean).length;
+  return `${cab('Registro de piloto','bienvenida')}
+  <div class="scroll"><div class="sec" style="padding-bottom:20px">
+    <div class="pasos">${[1,2,3].map(n=>`<i class="${n<=r.paso?'on':''}"></i>`).join('')}</div>
+    <p class="mut peq">Paso ${r.paso} de 3 · ${['Sus datos','Documentos','Revisión'][r.paso-1]}</p>
+    ${r.paso===1?`
+      <label class="l" for="nom">Nombre completo</label><input class="inp" id="nom" placeholder="Como aparece en su DPI">
+      <label class="l" for="telf">Teléfono</label><input class="inp" id="telf" inputmode="tel" placeholder="+502">
+      <label class="l" for="veh">Vehículo</label><select class="inp" id="veh"><option>Moto</option><option>Mototaxi</option><option>Auto</option></select>
+      <label class="l" for="pla">Placa</label><input class="inp" id="pla" placeholder="M-000AAA">
+      <p class="mut peq" style="margin:14px 0">Prototipo: lo que escriba aquí no se guarda ni se envía.</p>
+      <button class="btn rojo" id="sig">Continuar</button>`:
+    r.paso===2?`
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${docs.map(([k,t,d])=>`<button class="doc ${r.docs[k]?'listo':''}" data-k="${k}"><span class="ic">${ic(r.docs[k]?'check':k==='foto'?'camara':'doc')}</span><span><b>${t}</b><small>${d}</small></span><span class="ok">${r.docs[k]?'Listo':'Subir'}</span></button>`).join('')}</div>
+      <p class="mut peq" style="margin:14px 0">Toque cada documento para simular la foto. En la app real se toma con la cámara.</p>
+      <button class="btn rojo" id="sig" ${listos<4?'disabled':''}>Enviar a revisión (${listos}/4)</button>`:`
+      <div style="text-align:center;padding:30px 0 10px"><div style="width:76px;height:76px;border-radius:50%;background:rgba(47,163,107,.16);display:grid;place-items:center;margin:0 auto 14px;color:#5fd39a">${ic('check')}</div>
+      <b style="font-size:18px">Documentos recibidos</b><p class="mut" style="margin-top:8px">GEA Drive revisa sus documentos y antecedentes en 24 a 48 horas. Le avisamos por WhatsApp.</p></div>
+      <div class="tarjeta"><p class="etq">Requisitos para activar su cuenta</p>
+        ${['Documentos verificados','Entrevista corta y prueba de manejo','Charla de seguridad y servicio','Vehículo revisado en persona'].map((t,i)=>`<div class="linea-g"><span>${t}</span><span class="est ${i===0?'a':'r'}">${i===0?'En revisión':'Pendiente'}</span></div>`).join('')}</div>
+      <a class="btn borde" href="#/piloto" style="margin-top:16px">Ver modo piloto (demostración)</a>`}
+  </div></div>`},
+  on(){
+    const r=S.reg;
+    document.querySelectorAll('.doc').forEach(b=>b.onclick=()=>{r.docs[b.dataset.k]=true;render();});
+    const s=$('#sig');if(s)s.onclick=()=>{r.paso=Math.min(3,r.paso+1);render();};
+  }};
+
+P.admin={t:'Panel administrativo',g:'Administración',ancho:true,h:()=>`
+  <div class="adm">
+    <aside>
+      <div class="logo"><img src="emblema.webp" alt="" width="38" height="43"><b>GEA <span>Drive</span></b></div>
+      ${[['Resumen','panel',1],['Viajes','mapa'],['Pilotos','volante'],['Pasajeros','personas'],['Comisiones','dinero'],['Incidentes','alerta']].map(([t,i,on])=>`<a href="#/admin" class="${on?'on':''}">${ic(i)}${t}</a>`).join('')}
+      <a href="#/bienvenida" style="margin-top:auto">${ic('salir')}Salir a la app</a>
+    </aside>
+    <main>
+      <h2>Resumen de hoy</h2><p class="sub">Domingo 29 de noviembre · Retalhuleu · datos de ejemplo</p>
+      <div class="kp">
+        <div><small>Viajes completados</small><b>146</b><em>+12 % vs. domingo pasado</em></div>
+        <div><small>Cobrado por pilotos</small><b>Q2,184</b><em>Ticket promedio Q15</em></div>
+        <div><small>Comisión GEA (10 %)</small><b>Q218</b><em>Semana: Q1,402</em></div>
+        <div><small>Pilotos conectados</small><b>23 / 41</b><em style="color:#f1c25a">3 en verificación</em></div>
+      </div>
+      <div class="gr">
+        <div class="caja"><h3>Mapa en vivo <span class="est v">23 activos</span></h3><div class="mapa">${mapa(260,{pines:false,coches:[[70,60],[150,120],[220,210],[300,90],[340,250],[110,240],[260,160],[40,180],[190,40]]})}<span class="marca">Mapa ilustrativo</span></div></div>
+        <div class="caja"><h3>Verificación de pilotos</h3><div id="verif">${S.verif.map((v,k)=>`<div class="verif" data-k="${k}"><span class="av">${v.i}</span><div style="min-width:0"><b>${v.n}</b><small>${v.v}<br>${v.d}</small></div><div class="bt"><button data-a="no">Rechazar</button><button class="si" data-a="si">Aprobar</button></div></div>`).join('')||'<p class="mut peq">Sin pendientes.</p>'}</div></div>
+      </div>
+      <div class="caja" style="margin-top:14px"><h3>Últimos viajes</h3><div class="tabla-w"><table>
+        <thead><tr><th>Hora</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead>
+        <tbody>${[['8:52 p. m.','Rosa G.','Ana L. Pérez','Mototaxi','Mercado → Las Palmas','Q12','v','Completado'],['8:47 p. m.','Kevin T.','Carlos Méndez','Moto','Parque Central → Terminal','Q10','v','Completado'],['8:41 p. m.','Sandra M.','Marvin Soto','Auto','Hospital → El Cruce','Q28','a','En curso'],['8:30 p. m.','Luis P.','José Ramírez','Moto','Terminal → Parque Central','Q11','v','Completado'],['8:22 p. m.','Andrea C.','—','Mototaxi','Las Palmas → Mercado','Q8','r','Sin piloto']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td><b>${r[5]}</b></td><td><span class="est ${r[6]}">${r[7]}</span></td></tr>`).join('')}</tbody></table></div></div>
+    </main>
+  </div>`,
+  on(){
+    $('#verif').onclick=e=>{const b=e.target.closest('button');if(!b)return;const row=b.closest('.verif');const k=+row.dataset.k;
+      row.querySelector('.bt').innerHTML=`<span class="est ${b.dataset.a==='si'?'v':'r'}">${b.dataset.a==='si'?'Aprobado':'Rechazado'}</span>`;};
+  }};
+
+/* ---------- Enrutador ---------- */
+const ORDEN=['bienvenida','pedir','ofertar','ofertas','viaje','calificar','historial','perfil','registro','piloto','ganancias','admin'];
+function guia(r){
+  let html='',g='';
+  ORDEN.forEach(k=>{const p=P[k];if(p.g!==g){g=p.g;html+=`<li class="grp">${g}</li>`;}html+=`<li><a href="#/${k}" class="${k===r?'on':''}">${p.t}</a></li>`;});
+  $('#guia').innerHTML=html;
+  $('#listaProto').innerHTML=ORDEN.map(k=>`<a href="#/${k}" class="${k===r?'on':''}">${P[k].g} · ${P[k].t}</a>`).join('');
+}
+function ruta(){const r=(location.hash.replace('#/','')||'bienvenida');return P[r]?r:'bienvenida';}
+function render(){
+  limpiar();
+  const r=ruta(),p=P[r];
+  tel.className='tel'+(p.ancho?' ancho':'');
+  tel.innerHTML=`<section class="pant" aria-label="${p.t}">${p.ancho?'':barra()}${p.h()}</section>`;
+  guia(r);
+  document.title=p.t+' · GEA Drive';
+  if(p.on)p.on();
+}
+function ir(r){if(location.hash==='#/'+r)render();else location.hash='#/'+r;}
+window.addEventListener('hashchange',()=>{$('#hojaProto').classList.remove('on');render();});
+$('#menuProto').onclick=()=>$('#hojaProto').classList.add('on');
+$('#hojaProto').onclick=e=>{if(e.target.id==='hojaProto')e.currentTarget.classList.remove('on');};
+render();
+})();
+</script>
+</body>
+</html>
