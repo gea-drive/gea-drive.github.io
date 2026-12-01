@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.6';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.7';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -91,15 +91,31 @@ class ErrorApi extends Error { constructor(m, codigo, estado) { super(m); this.c
 async function api(metodo, ruta, cuerpo) {
   const h = { 'Content-Type': 'application/json' };
   if (S.sesion?.token) h.Authorization = 'Bearer ' + S.sesion.token;
+  // con poca señal: tiempo máximo por intento y un reintento automático en las consultas
   let r;
-  try { r = await fetch(API + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined }); }
-  catch { throw new ErrorApi('Sin conexión. Revise su internet e intente de nuevo.', 'red', 0); }
+  for (let intento = 0; ; intento++) {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), metodo === 'GET' ? 15000 : 25000);
+    try { r = await fetch(API + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: ctrl.signal }); clearTimeout(t); senal(true); break; }
+    catch { clearTimeout(t);
+      if (metodo === 'GET' && intento < 1) { await new Promise(ok => setTimeout(ok, 1500)); continue; }
+      senal(false); throw new ErrorApi(navigator.onLine === false ? 'Sin internet. Revise sus datos o wifi e intente de nuevo.' : 'Señal débil: no se pudo conectar. Intente de nuevo en un momento.', 'red', 0); }
+  }
   let j = {}; try { j = await r.json(); } catch {}
   if (r.status === 401 && j.codigo === 'sesion') { cerrarSesion(false); toast('Su sesión terminó. Entre de nuevo.'); throw new ErrorApi(j.error, 'sesion', 401); }
   if (r.status === 403 && j.codigo === 'cuenta') { cerrarSesion(false); toast(j.error, 5000); throw new ErrorApi(j.error, 'cuenta', 403); }
   if (!r.ok || j.ok === false) throw new ErrorApi(j.error || 'Algo salió mal. Intente de nuevo.', j.codigo, r.status);
   return j;
 }
+// aviso discreto arriba cuando no hay internet o la señal es muy débil
+let senalMala = 0;
+function senal(bien) {
+  senalMala = bien ? 0 : senalMala + 1;
+  let b = document.getElementById('sin-senal');
+  const mostrar = navigator.onLine === false || senalMala >= 2;
+  if (mostrar && !b) { b = document.createElement('div'); b.id = 'sin-senal'; b.setAttribute('role', 'status'); document.body.append(b); }
+  if (b) { b.textContent = navigator.onLine === false ? 'Sin internet · reintentando…' : 'Señal débil · reintentando…'; b.hidden = !mostrar; }
+}
+addEventListener('online', () => senal(true)); addEventListener('offline', () => senal(false));
 function cerrarSesion(avisar = true) {
   if (avisar && S.sesion) { const ses = S.sesion; quitarAvisos().finally(() => { if (S.sesion === ses || !S.sesion) fetch(API + '/api/salir', { method: 'POST', headers: { Authorization: 'Bearer ' + ses.token } }).catch(() => {}); }); }
   detenerGeo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
@@ -113,32 +129,60 @@ function limpiar() { tareas.forEach(t => clearInterval(t)); tareas = []; detener
 function cada(ms, fn) { const id = setInterval(() => { if (!document.hidden) fn(); }, ms); tareas.push(id); return id; }
 
 /* ---------- ubicación ---------- */
-function ubicacionActual(timeout = 9000) {
+// Con poca señal el teléfono da primero una ubicación aproximada (antenas o wifi, a veces a cientos de metros)
+// y el GPS mejora en los segundos siguientes. Escuchamos varias lecturas y nos quedamos con la más precisa.
+const ERR_GEO = e => new Error(e && e.code === 1 ? 'Permita el acceso a su ubicación en el navegador.' : 'No se pudo obtener su ubicación. Mueva el mapa hasta su punto.');
+function ubicacionPrecisa({ objetivo = 30, maxMs = 12000, alMejorar } = {}) {
   return new Promise((ok, mal) => {
     if (!navigator.geolocation) return mal(new Error('Este teléfono no permite ubicación.'));
-    navigator.geolocation.getCurrentPosition(p => ok([p.coords.latitude, p.coords.longitude]), e => mal(new Error(e.code === 1 ? 'Permita el acceso a su ubicación en el navegador.' : 'No se pudo obtener su ubicación.')), { enableHighAccuracy: true, timeout, maximumAge: 30000 });
+    let mejor = null, fin = false, id = null;
+    const terminar = () => { if (fin) return; fin = true; clearTimeout(t); if (id != null) navigator.geolocation.clearWatch(id);
+      if (mejor) { guardar('geadrive.ubic', { ...mejor, ts: Date.now() }); ok(mejor); }
+      else { const c = leer('geadrive.ubic'); c && Date.now() - c.ts < 10 * 60000 ? ok({ ...c, viejo: true }) : mal(ERR_GEO()); } };
+    const t = setTimeout(terminar, maxMs);
+    id = navigator.geolocation.watchPosition(p => {
+      const f = { ll: [p.coords.latitude, p.coords.longitude], acc: Math.round(p.coords.accuracy || 9999) };
+      if (!mejor || f.acc < mejor.acc) { mejor = f; alMejorar && alMejorar(f); }
+      if (f.acc <= objetivo) terminar();
+    }, e => { if (e.code === 1) { fin = true; clearTimeout(t); navigator.geolocation.clearWatch(id); mal(ERR_GEO(e)); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: maxMs });
   });
+}
+async function ubicacionActual(maxMs = 10000) { return (await ubicacionPrecisa({ objetivo: 50, maxMs })).ll; }
+// Filtro de lecturas en movimiento: descarta las muy imprecisas y los saltos imposibles (señal débil o rebote de antenas)
+function filtroUbic() {
+  let ult = null;
+  return p => {
+    const f = { ll: [p.coords.latitude, p.coords.longitude], acc: p.coords.accuracy || 9999, ts: p.timestamp || Date.now() };
+    if (!ult) { if (f.acc > 500) return null; ult = f; return f; }
+    const seg = Math.max(1, (f.ts - ult.ts) / 1000), m = kmEntre(ult.ll, f.ll) * 1000;
+    if (f.acc > 100 && f.acc > ult.acc * 1.5 && seg < 90) return null;          // mucho peor que la anterior: ignorar
+    if (m / seg > 40 && m > f.acc + ult.acc) return null;                       // más de 140 km/h: salto falso
+    ult = f; return f;
+  };
 }
 function iniciarGeo() {
   if (S.geoWatch != null || !navigator.geolocation) return;
+  const filtro = filtroUbic();
   S.geoWatch = navigator.geolocation.watchPosition(p => {
-    S.ultimaUbic = [p.coords.latitude, p.coords.longitude];
+    const f = filtro(p); if (!f) return;
+    S.ultimaUbic = f.ll; S.ultimaPrec = Math.round(f.acc);
     if (Date.now() - S.ultimoEnvio > 15000) { S.ultimoEnvio = Date.now(); api('POST', '/api/piloto/estado', { lat: S.ultimaUbic[0], lng: S.ultimaUbic[1] }).catch(() => {}); }
     if (window._marcaYo) window._marcaYo.setLatLng(S.ultimaUbic);
     if (S.alMover) S.alMover(S.ultimaUbic);
-  }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
 }
 function detenerGeo() { if (S.geoWatch != null) { navigator.geolocation.clearWatch(S.geoWatch); S.geoWatch = null; } }
 // El pasajero comparte su ubicación con su piloto solo mientras la pantalla del viaje está abierta
 function compartirUbicacion(viajeId, alMover, alFallar) {
   detenerCompartir();
   if (!navigator.geolocation) return alFallar && alFallar();
-  let ultimo = 0;
+  let ultimo = 0; const filtro = filtroUbic();
   S.geoPas = navigator.geolocation.watchPosition(p => {
-    const ll = [p.coords.latitude, p.coords.longitude];
+    const f = filtro(p); if (!f) return;
+    const ll = f.ll;
     if (alMover) alMover(ll);
     if (Date.now() - ultimo > 12000) { ultimo = Date.now(); api('POST', `/api/viajes/${viajeId}/ubicacion`, { lat: ll[0], lng: ll[1] }).catch(() => {}); }
-  }, e => { if (alFallar) alFallar(e); }, { enableHighAccuracy: true, maximumAge: 10000 });
+  }, e => { if (alFallar) alFallar(e); }, { enableHighAccuracy: true, maximumAge: 5000 });
 }
 function detenerCompartir() { if (S.geoPas != null) { navigator.geolocation.clearWatch(S.geoPas); S.geoPas = null; } }
 
@@ -635,11 +679,15 @@ function vPedir() {
       <div id="res" class="resultados" hidden></div>
       <button class="burbuja" id="bur" type="button"><span><small>${esO ? 'Punto de recogida' : 'Destino'}</small><b id="dir">${esc(previo ? previo.txt : 'Buscando dirección…')}</b></span>${ic('derecha')}</button>
       <button class="mapa-btn" id="gps" aria-label="Ir a mi ubicación">${ic('navegar')}</button>
+      ${esO ? '<div class="prec" id="prec" role="status" hidden></div>' : ''}
     </div>
     <div class="hoja hoja-pie">${esO
       ? `${bannerPromo()}${tabsVehiculo(P.tipo)}<button class="buscar" id="dest">${ic('lupa')}<span>¿A dónde y por cuánto?</span></button>`
       : `<div id="err"></div><button class="btn rojo" id="ok">Confirmar destino</button>`}</div>
   </section>`;
+  // el botón de GPS siempre queda justo encima de la hoja inferior (su alto cambia con la promoción)
+  const altoHoja = () => { const h = $('.hoja-pie'), pm = $('.pant-mapa'); if (h && pm) pm.style.setProperty('--hoja-h', h.offsetHeight + 'px'); };
+  altoHoja(); requestAnimationFrame(altoHoja);
   const centro = previo ? [previo.lat, previo.lng] : esO ? CENTRO : [P.origen.lat + .004, P.origen.lng + .004];
   const m = crearMapa($('#mapa'), { centro, zoom: 16, mira: true });
   if (!esO && m) marcar(m, [P.origen.lat, P.origen.lng], 'pin-o', 18);
@@ -649,7 +697,20 @@ function vPedir() {
   if (m) { m.on('movestart', () => $('#bur') && $('#bur').classList.add('mov')); m.on('moveend', () => { $('#bur') && $('#bur').classList.remove('mov'); if (editado && previo && kmEntre([previo.lat, previo.lng], [m.getCenter().lat, m.getCenter().lng]) > .03) editado = false; actualizarDir(); }); }
   if (!previo) actualizarDir();
   $('#bur').onclick = () => editarReferencia(esO ? 'Punto de recogida' : 'Destino', txt, v => { editado = true; ponerTxt(v); });
-  const irGps = async silencio => { try { const p = await ubicacionActual(); m && m.setView(p, 17); } catch (e) { if (!silencio) toast(e.message, 4500); } };
+  // GPS progresivo: centra el mapa con cada lectura mejor, hasta que la persona mueva el mapa a mano
+  let tocado = false;
+  if (m) m.on('dragstart', () => { tocado = true; const pr = $('#prec'); if (pr) pr.hidden = true; });
+  const precision = f => { const pr = $('#prec'); if (!pr || !esO) return; pr.hidden = false;
+    pr.className = 'prec ' + (f.acc <= 30 ? 'ok' : f.acc <= 100 ? 'media' : 'mala');
+    pr.textContent = f.acc <= 30 ? `Ubicación precisa (±${f.acc} m)` : f.acc <= 100 ? `Precisión ±${f.acc} m · confirme que el pin esté en su punto` : `Señal débil (±${f.acc >= 1000 ? (f.acc / 1000).toFixed(1) + ' km' : f.acc + ' m'}): mueva el mapa hasta su punto exacto`; };
+  const irGps = async silencio => {
+    tocado = false;
+    const pr = $('#prec'); if (pr && esO) { pr.hidden = false; pr.className = 'prec media'; pr.textContent = 'Buscando su ubicación con GPS…'; }
+    try { const f = await ubicacionPrecisa({ objetivo: 25, maxMs: 15000, alMejorar: f => { if (!tocado && m) m.setView(f.ll, f.acc > 300 ? 15 : 17); precision(f); } });
+      if (!tocado && m) m.setView(f.ll, f.acc > 300 ? 15 : 17); precision(f);
+      if (f.viejo && esO) { const p2 = $('#prec'); if (p2) { p2.className = 'prec mala'; p2.textContent = 'Sin señal de GPS: se usa su última ubicación. Mueva el mapa hasta su punto.'; } } }
+    catch (e) { const p2 = $('#prec'); if (p2 && esO) { p2.className = 'prec mala'; p2.textContent = 'No se encontró su ubicación: mueva el mapa hasta su punto.'; } if (!silencio) toast(e.message, 4500); }
+  };
   $('#gps').onclick = () => irGps(false);
   if (esO && !previo) irGps(true);
   const fijar = () => { const c = m.getCenter(); return { txt: (txt || 'Punto en el mapa').slice(0, 110), lat: +c.lat.toFixed(6), lng: +c.lng.toFixed(6), editado }; };

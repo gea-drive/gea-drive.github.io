@@ -293,7 +293,7 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .burbuja small{display:block;font-size:12px;color:var(--acero);font-weight:600}
 .burbuja b{display:block;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .burbuja.mov{opacity:.55}
-.pant-mapa .mapa-btn{bottom:auto;top:auto;right:14px;bottom:calc(170px + var(--sab));width:54px;height:54px;border-radius:50%;background:var(--carbon2);color:var(--blanco)}
+.pant-mapa .mapa-btn{top:auto;right:14px;bottom:calc(var(--hoja-h, 170px) + 14px);width:54px;height:54px;border-radius:50%;background:var(--carbon2);color:var(--blanco)}
 .hoja-pie{position:absolute;left:0;right:0;bottom:0;margin:0;flex:none;padding:16px 16px calc(18px + var(--sab));gap:14px;box-shadow:0 -8px 30px rgba(0,0,0,.4)}
 .tabs-v{display:flex;gap:8px}
 .tab-v{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border-radius:14px;color:var(--acero2)}
@@ -488,3 +488,7 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .comp-l li::before{content:"";position:absolute;left:2px;top:8px;width:6px;height:6px;border-radius:50%;background:#f1c25a}
 .comp-l b{color:#fff}
 .precio button:disabled{opacity:.35}
+/* precisión de la ubicación y aviso de señal débil */
+.prec{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);z-index:640;max-width:min(86vw,340px);text-align:center;font-size:12.5px;font-weight:600;line-height:1.3;padding:7px 12px;border-radius:12px;background:rgba(20,21,23,.92);color:var(--acero3);box-shadow:0 4px 12px rgba(0,0,0,.35);pointer-events:none}
+.prec.ok{color:#5fd39a}.prec.media{color:#f1c25a}.prec.mala{color:#ff8a80}
+#sin-senal{position:fixed;top:calc(70px + var(--sat,0px));left:50%;transform:translateX(-50%);z-index:4000;background:#f1c25a;color:#141517;font-size:13px;font-weight:700;padding:7px 14px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.35)}

@@ -113,7 +113,10 @@ public class ServicioPiloto extends Service implements LocationListener {
     // ---- ubicación ----
     @Override public void onLocationChanged(Location l) {
         Location u = ultima;
-        if (u == null || l.getAccuracy() <= u.getAccuracy() + 30 || l.getTime() - u.getTime() > 20000) ultima = l;
+        // con poca señal llegan lecturas de antenas muy imprecisas: solo reemplazan al GPS si son razonables o si el GPS lleva 2 min sin dar lectura
+        if (u == null || l.getAccuracy() <= u.getAccuracy() + 30
+                || (l.getTime() - u.getTime() > 20000 && l.getAccuracy() <= 300)
+                || l.getTime() - u.getTime() > 120000) ultima = l;
         if (System.currentTimeMillis() - ultimoEnvio > ENVIO_UBIC_MS) enviarUbicacion();
     }
     @Override public void onStatusChanged(String p, int s, Bundle b) {}
