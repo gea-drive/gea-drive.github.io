@@ -197,7 +197,7 @@ public class ServicioPiloto extends Service implements LocationListener {
 
     private PendingIntent abrirApp(String url) {
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        i.setClassName(this, "com.google.androidbrowserhelper.trusted.LauncherActivity");
+        i.setClassName(this, "com.geadrive.app.Lanzador");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         return PendingIntent.getActivity(this, 0, i, f);
