@@ -578,6 +578,13 @@ function vCorreoNuevo() {
   setTimeout(() => $('#cor') && $('#cor').focus(), 200);
   $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), () => pedirCodigo('registro', $('#err'), $('#cor').value.trim())); };
 }
+// aviso para pilotos nuevos: cómo funciona el bono de bienvenida de los pasajeros y la comisión
+const avisoPiloto = () => {
+  const com = leer('geadrive.ajustes')?.comision, pr = C.promo, por = pr && pr.por_viaje || 5;
+  return `<div class="aviso-piloto"><b>Aviso para pilotos nuevos</b>
+    ${com === 0 ? '<span><b>Por tiempo limitado, 0 % de comisión.</b> Se quedará con todo lo que cobre en cada viaje.</span>' : ''}
+    <span>Los pasajeros nuevos tienen un <b>bono de bienvenida</b>: pagan hasta <b>${q(por)} menos</b> en cada viaje. Ese descuento <b>se le abona a su saldo</b> y lo recupera como <b>crédito cuando empiece a pagar comisión</b>.</span></div>`;
+};
 const AVISO_SPAM = `<div class="aviso-spam"><b>¿No le llegó el código?</b><span>Revise <b>Spam</b> o <b>Correo no deseado</b> y también <b>Promociones</b>. Busque un correo de <b>GEAdrive</b>. Si está en Spam, toque <b>«No es spam»</b> para que los próximos lleguen a su bandeja.</span></div>`;
 function vCodigo() {
   const t = S.tmp; if (!t || !t.telefono || !t.motivo) { location.hash = '#/telefono'; return; }
@@ -1211,6 +1218,7 @@ async function vPromo() {
       <div class="tarjeta"><p class="etq">Ingrese el código</p><div class="fila"><input class="inp" id="cod" maxlength="20" value="${esc(pr.codigo)}" style="text-transform:uppercase;font-size:20px;font-weight:800;letter-spacing:.06em"><button class="btn rojo" id="can" style="width:auto;flex:none">Canjear</button></div><div id="err"></div>
         <p class="mut peq" style="margin-top:10px">${piloto ? `Recibe ${q(monto)} de saldo: sus primeros viajes sin pagar comisión.` : `Recibe ${q(monto)} de bono. Se descuenta hasta ${q(pr.por_viaje)} en cada viaje.`}</p></div>`
       : '<div class="vacio"><b>No hay promociones activas</b>Le avisaremos cuando haya una nueva.</div>'}
+    ${piloto ? avisoPiloto() : ''}
     ${pr ? `<button class="btn borde" data-compartir>${ic('compartir')}Invitar a un amigo</button>
     <p class="mut peq">*Aplican términos y condiciones. Solo para usuarios nuevos, un uso por número. Válido hasta el ${vence} o hasta agotar existencias.</p>` : ''}
   </div></div></section>`;
@@ -1517,6 +1525,7 @@ function vRegistroPiloto() {
     <div class="fotos">${P.fotos.map(([k, t, cam]) => `<label class="foto-in ${R.fotos[k] ? 'con' : ''}" ${k === 'perfil' ? 'data-redonda' : ''}>${R.fotos[k] ? `<img src="${R.fotos[k]}" alt="">` : `<span>${ic('camara')}</span>`}<small>${t}</small><input type="file" accept="image/*" capture="${cam}" data-f="${k}" hidden></label>`).join('')}</div>
     ${P.campos.map(([k, t, tipo, ac]) => `<div class="flot"><input class="inp" id="c_${k}" type="${tipo}" ${ac ? `autocomplete="${ac}"` : ''} ${k === 'placa' ? 'style="text-transform:uppercase"' : ''} ${tipo === 'date' ? `max="${new Date(Date.now() - 18 * 365.25 * DIA_MS).toISOString().slice(0, 10)}"` : ''} maxlength="30" placeholder=" " value="${esc(R[k] || '')}"><label for="c_${k}">${t}</label></div>`).join('')}
     ${P.nota ? `<p class="mut peq">${P.nota}</p>` : ''}
+    ${R.paso === 1 ? avisoPiloto() : ''}
     <div id="err"></div>
   </form></div>
   <div class="pie-pasos"><div><b>${R.paso} de 3</b><i><s style="width:${R.paso / 3 * 100}%"></s></i></div><button class="btn gris cuadro" id="ant" aria-label="Paso anterior" ${R.paso === 1 ? 'disabled' : ''}>${ic('atras')}</button><button class="btn rojo" id="sig">${R.paso === 3 ? 'Enviar' : 'Siguiente'}${ic('derecha')}</button></div></section>`;
@@ -1562,6 +1571,7 @@ async function vPiloto() {
   const u = yo.usuario;
   if (u.estado === 'pendiente') {
     app.innerHTML = `<section class="pant">${cab('Registro en revisión')}<div class="scroll"><div class="sec col">
+      ${avisoPiloto()}
       <div class="tarjeta"><b>Gracias, ${esc(primerNombre(u.nombre))}.</b><p class="mut" style="margin-top:6px">GEAdrive revisará en persona sus documentos y su vehículo. Le avisaremos por WhatsApp cuando su cuenta esté activa.</p></div>
       <div class="tarjeta"><p class="etq">Lleve a la revisión</p>${['DPI vigente', 'Licencia de conducir vigente', 'Tarjeta de circulación del vehículo', 'Su vehículo en buen estado'].map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
       ${avisosEstado() === 'granted' ? '<p class="mut peq" style="text-align:center">Le enviaremos una notificación cuando su cuenta esté aprobada.</p>' : avisosEstado() === 'default' ? '<button class="btn rojo" id="av">Avisarme cuando me aprueben</button>' : ''}
