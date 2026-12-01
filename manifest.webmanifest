@@ -1,7 +1,7 @@
 {
   "name": "GEAdrive",
   "short_name": "GEAdrive",
-  "description": "Viajes en moto, mototaxi y auto en Retalhuleu. Usted propone el precio.",
+  "description": "Viajes en mototaxi en Retalhuleu. Usted propone el precio.",
   "lang": "es-GT",
   "start_url": "./",
   "scope": "./",
