@@ -11,5 +11,7 @@ database_name = "gea-drive"
 [vars]
 ORIGENES = "https://gea-drive.github.io"
 COMISION = "10"
+# ID de cliente de Google para "Continuar con Google" (no es secreto)
+GOOGLE_CLIENT_ID = "1038450021735-96l4atueptk0eh7v7u0pf4blm26e55jj.apps.googleusercontent.com"
 
 # La clave del panel administrativo NO va aquí: se guarda como secreto ADMIN_CLAVE en Cloudflare.

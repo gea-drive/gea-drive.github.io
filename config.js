@@ -13,7 +13,7 @@ window.GEA_DRIVE = {
   // Servicio gratuito para trazar rutas por calles (OSRM). Vacío = línea recta aproximada.
   rutas: 'https://router.project-osrm.org',
   // ID de cliente de Google para "Continuar con Google" (termina en .apps.googleusercontent.com). Vacío = no se muestra.
-  google: '',
+  google: '1038450021735-96l4atueptk0eh7v7u0pf4blm26e55jj.apps.googleusercontent.com',
   // Número de WhatsApp de soporte de GEA Drive (8 dígitos). Vacío = no se muestra.
   soporte: ''
 };

@@ -1,13 +1,12 @@
 {
-  "version": "3.7",
+  "version": "3.8",
   "fecha": "2026-12-01",
   "apk_minima": "3.0",
   "cambios": [
+    "Continuar con Google: entre con su cuenta de Gmail y solo confirme su número",
     "Ubicación más precisa con poca señal: la app espera la mejor lectura del GPS y le avisa si la señal es débil",
     "Aviso de «Sin internet» y reintentos automáticos cuando la señal es mala",
     "El botón de GPS ya no queda tapado en la pantalla de inicio",
-    "Precios claros: desde Q10 dentro de la misma zona y de Q5 en Q5 según la distancia",
-    "Compromiso con el piloto: cancelar tarde o no presentarse cuenta como falta (2.ª: 24 h sin servicio; 3.ª: cuenta suspendida)",
-    "El piloto puede liberar el viaje si el pasajero no aparece en 5 minutos"
+    "Precios claros: desde Q10 dentro de la misma zona y de Q5 en Q5 según la distancia"
   ]
 }
