@@ -8,6 +8,10 @@ compatibility_date = "2025-11-01"
 binding = "DB"
 database_name = "gea-drive"
 
+# Cada minuto revisa los viajes que siguen sin piloto y amplía el radio de aviso (ver ampliarAvisos en worker.js)
+[triggers]
+crons = ["* * * * *"]
+
 [vars]
 ORIGENES = "https://gea-drive.github.io"
 COMISION = "10"

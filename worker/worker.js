@@ -17,13 +17,18 @@ const VERSION = '3.9';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
-const RADIO_AVISO_KM = 1;         // radio para avisar y mostrar solicitudes al piloto: solo a 1 km a la redonda del punto de recogida
+const RADIO_AVISO_KM = 1;         // radio inicial para avisar y mostrar solicitudes al piloto: 1 km a la redonda del punto de recogida
+const AMPLIAR_CADA_MIN = 2;       // excepción: si el viaje sigue sin piloto, cada tantos minutos el radio crece...
+const AMPLIAR_KM = 0.5;           // ...en esta fracción de kilómetro...
+const RADIO_MAX_KM = 3;           // ...hasta este máximo
 const UBIC_VIGENTE = 10 * MIN;    // ubicación del piloto se considera vigente por 10 min
 const UBIC_PAS_VIGENTE = 3 * MIN; // ubicación compartida del pasajero, vigente por 3 min
 const PUNTO_MIN_S = 8;            // separación mínima (segundos) entre puntos del recorrido de una misma persona
 const TIPOS = ['moto', 'mototaxi', 'auto'];
 const ACTIVOS = ['aceptado', 'llego', 'en_viaje'];
 const ZONA = 'America/Guatemala';
+// radio vigente de un viaje: 1 km al pedirlo y, solo si pasa el tiempo sin piloto, crece de a media fracción de km
+const radioDelViaje = creado => Math.min(RADIO_MAX_KM, RADIO_AVISO_KM + AMPLIAR_KM * Math.floor(Math.max(0, ahora() - creado) / (AMPLIAR_CADA_MIN * MIN)));
 
 export default {
   async fetch(req, envBase, ctx) {
@@ -40,6 +45,11 @@ export default {
       console.error(e && e.stack || e);
       return responder({ ok: false, error: 'Error interno del servidor. Intente de nuevo.' }, 500, cors);
     }
+  },
+  // cada minuto: avisa a más pilotos cuando un viaje lleva tiempo sin piloto (ver ampliarAvisos)
+  async scheduled(evento, envBase, ctx) {
+    const env = Object.create(envBase); env.ctx = ctx;
+    ctx.waitUntil((async () => { try { if (!env.DB) return; await asegurarEsquema(env); await cargarAjustes(env); await ampliarAvisos(env); } catch (e) { console.error('ampliar', e && e.stack || e); } })());
   }
 };
 
@@ -439,7 +449,7 @@ async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT', 'ALTER TABLE viajes ADD COLUMN radio_aviso REAL']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS ix_viajes_seguir ON viajes(seguir)').run();
@@ -1005,6 +1015,22 @@ async function pedirViaje(req, env, u) {
   return detalleViaje(env, u, id, 201);
 }
 
+// Excepción: si un viaje lleva tiempo sin piloto, el radio de aviso crece una fracción de km cada pocos minutos.
+// Solo se avisa a los pilotos del anillo nuevo (los de más cerca ya recibieron el aviso). Lo ejecuta el cron cada minuto.
+async function ampliarAvisos(env) {
+  const t = ahora();
+  const r = await env.DB.prepare("SELECT id, tipo, oferta, origen_txt, origen_lat, origen_lng, destino_txt, creado, radio_aviso FROM viajes WHERE estado = 'buscando' AND creado > ?").bind(t - BUSQUEDA_MIN * MIN).all();
+  for (const v of r.results || []) {
+    const nuevo = radioDelViaje(v.creado), previo = v.radio_aviso ?? RADIO_AVISO_KM;
+    if (nuevo <= previo) continue;
+    const g = await env.DB.prepare("UPDATE viajes SET radio_aviso = ? WHERE id = ? AND estado = 'buscando' AND (radio_aviso IS NULL OR radio_aviso < ?)").bind(nuevo, v.id, nuevo).run();
+    if (!g.meta || !g.meta.changes) continue;
+    const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND (fondo_ts IS NULL OR fondo_ts < ?) AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje'))").bind(t - 60000, v.tipo, t - UBIC_VIGENTE).all();
+    const ids = (cerca.results || []).filter(x => { const d = km(x.lat, x.lng, v.origen_lat, v.origen_lng); return d > previo && d <= nuevo; }).map(x => x.id);
+    await notificar(env, ids, { titulo: `Nueva solicitud · Q${v.oferta}`, cuerpo: `${v.origen_txt} → ${v.destino_txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: Math.max(60, Math.round((v.creado + BUSQUEDA_MIN * MIN - t) / 1000)) });
+  }
+}
+
 async function viajeActual(env, u) {
   let v = null;
   if (u.rol === 'pasajero') {
@@ -1173,7 +1199,7 @@ async function solicitudes(env, u) {
     origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
     km_a_origen: conUbic ? Math.round(km(u.lat, u.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null,
     mi_oferta: mapa[v.id] || null
-  })).filter(s => s.km_a_origen == null || s.km_a_origen <= RADIO_AVISO_KM)
+  })).filter(s => s.km_a_origen == null || s.km_a_origen <= radioDelViaje(s.creado))
     .sort((a, b) => (a.km_a_origen ?? 99) - (b.km_a_origen ?? 99));
   return { cuerpo: { ok: true, solicitudes: lista, ocupado: false, online: true, con_ubicacion: conUbic, cuenta: await saldoPiloto(env, u.id) } };
 }
