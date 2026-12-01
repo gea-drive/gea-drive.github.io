@@ -372,3 +372,25 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .fondo-card .ico{color:#ff8a80;margin-top:2px}
 .fondo-card b{display:block;font-size:14.5px}
 .fondo-card small{color:var(--acero);font-size:12.5px}
+
+/* campanita con cheque: notificaciones activadas */
+.campana-ok{width:64px;height:64px;color:var(--blanco);overflow:visible}
+.avi-estado{background:var(--carbon2);border-radius:20px;padding:24px 18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;margin-top:4px}
+.avi-estado .campana-ok{width:76px;height:76px;color:var(--acero)}
+.avi-estado.on{background:var(--verde-bg);box-shadow:inset 0 0 0 1.5px rgba(47,163,107,.45)}
+.avi-estado.on .campana-ok{color:var(--blanco)}
+.avi-estado b{font-size:19px}
+.avi-estado span{font-size:13.5px;color:var(--acero2);max-width:300px}
+.avi-ok{position:fixed;left:50%;top:38%;z-index:4000;transform:translate(-50%,-50%) scale(.8);opacity:0;transition:opacity .25s,transform .3s cubic-bezier(.2,1.4,.4,1);background:var(--carbon);border-radius:24px;padding:26px 28px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6),inset 0 0 0 1.5px rgba(47,163,107,.5);width:min(300px,82vw);pointer-events:none}
+.avi-ok.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.avi-ok .campana-ok{width:84px;height:84px}
+.avi-ok b{font-size:19px}
+.avi-ok span{font-size:13.5px;color:var(--acero2)}
+.avi-ok.on .campana-ok{animation:campanear .8s ease .15s}
+.avi-ok.on .co-cheque{transform-origin:48px 17px;animation:chequePop .45s cubic-bezier(.2,1.6,.4,1) .1s both}
+@keyframes campanear{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(11deg)}60%{transform:rotate(-7deg)}80%{transform:rotate(4deg)}}
+@keyframes chequePop{from{transform:scale(0)}to{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.avi-ok.on .campana-ok,.avi-ok.on .co-cheque{animation:none}}
+
+.version{text-align:center;font-size:12px;color:var(--acero);margin:14px 0 18px}
+.cajon-pie .version{margin:10px 0 0}

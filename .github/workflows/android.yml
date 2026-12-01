@@ -5,7 +5,7 @@ name: App Android
 on:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', '.github/workflows/android.yml', 'version.txt']
   workflow_dispatch:
 
 permissions:
@@ -73,7 +73,7 @@ jobs:
         run: |
           set -o pipefail
           if [ "${{ steps.firma.outputs.hay }}" = "si" ]; then TAREA=assembleRelease; else TAREA=assembleDebug; fi
-          gradle -p android "$TAREA" -PcodigoVersion=${{ github.run_number }} -PnombreVersion=1.3.${{ github.run_number }} --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle -p android "$TAREA" -PcodigoVersion=${{ github.run_number }} -PnombreVersion="$(cat version.txt)" --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Mostrar el error de compilación
         if: failure()
@@ -89,8 +89,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk gea-drive.apk
-          gh release create "v1.3.${{ github.run_number }}" gea-drive.apk \
-            --title "GEA Drive 1.3.${{ github.run_number }}" --latest \
+          VER=$(cat version.txt)
+          gh release delete "v$VER" --cleanup-tag -y 2>/dev/null || true
+          gh release create "v$VER" gea-drive.apk \
+            --title "GEAdrive $VER" --latest \
             --notes "App Android de GEA Drive. Descarga directa: https://github.com/${{ github.repository }}/releases/latest/download/gea-drive.apk · Huella SHA-256: ${{ steps.firma.outputs.huella }}"
 
       - name: Guardar la versión de prueba

@@ -2,6 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
+const VERSION_APP = '2.4';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -231,7 +232,7 @@ function abrirMenu() {
       ${sop ? `<a href="https://wa.me/502${sop}" target="_blank" rel="noopener">${ic('chat')}<span>Soporte</span></a>` : ''}
       <a href="#" data-compartir>${ic('compartir')}<span>Compartir GEAdrive</span></a>
       ${enApp() ? '' : `<a href="instalar/">${ic('descargar')}<span>Instalar la app</span></a>`}</nav>
-    <div class="cajon-pie"><button class="btn rojo" id="modo">${piloto ? 'Modo pasajero' : 'Modo piloto'}</button></div>
+    <div class="cajon-pie"><button class="btn rojo" id="modo">${piloto ? 'Modo pasajero' : 'Modo piloto'}</button><p class="version">Versión ${VERSION_APP}</p></div>
   </div>`;
   document.body.append(caja);
   requestAnimationFrame(() => caja.classList.add('on'));
@@ -652,7 +653,7 @@ function vDetalle() {
     $('#camO').onclick = () => { P.paso = 'origen'; vPedir(); };
     $('#camD').onclick = () => { P.paso = 'destino'; vPedir(); };
     $('#ok').onclick = () => conBoton($('#ok'), async () => {
-      if (avisosEstado() === 'default') activarAvisos(true);
+      if (avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
       const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
       try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined }); S.vistos = new Set(); vOfertas(j.viaje); }
       catch (e) { if (e.codigo === 'en_curso') return render(); errorEn($('#err'), e); }
@@ -810,7 +811,8 @@ function vCuenta() {
     <button class="op" id="son"><span class="ic">${ic('sonido')}</span><span><b>Sonido al abrir la app</b><small id="sonT">${sonidoOn() ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'}</small></span></button>
     <a class="op" href="terminos/"><span class="ic">${ic('lista')}</span><span><b>Términos de uso</b><small>Reglas del servicio</small></span></a>
     <a class="op" href="privacidad/"><span class="ic">${ic('escudo')}</span><span><b>Política de privacidad</b><small>Qué datos guardamos y para qué</small></span></a>
-    <button class="op" id="salir" style="margin-bottom:20px"><span class="ic">${ic('salir')}</span><span><b>Salir</b><small>Cerrar sesión en este teléfono</small></span></button>
+    <button class="op" id="salir"><span class="ic">${ic('salir')}</span><span><b>Salir</b><small>Cerrar sesión en este teléfono</small></span></button>
+    <p class="version">GEAdrive versión ${VERSION_APP}</p>
   </div></div></section>`;
   $('#salir').onclick = () => { if (confirmar('¿Cerrar sesión?')) cerrarSesion(); };
   $('#son').onclick = () => { const on = !sonidoOn(); try { localStorage.setItem('gd.sonido', on ? '1' : '0'); } catch {} $('#sonT').textContent = on ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'; if (on) { try { const a = new Audio('sonido-inicio.mp3'); a.volume = .8; a.play().catch(() => {}); } catch {} } };
@@ -826,23 +828,48 @@ function vSeguridad() {
     <a class="op" href="tel:110"><span class="ic">${ic('alerta')}</span><span><b>Emergencia: PNC 110</b><small>Llame si se siente en peligro.</small></span></a>
   </div></div></section>`;
 }
+// Campanita con cheque: confirmación visual y sonora de que las notificaciones quedaron activas
+const CAMPANA_OK = `<svg class="campana-ok" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 44V30a14 14 0 0 1 28 0v14l5 5H13z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 53a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><g class="co-cheque"><circle cx="48" cy="17" r="13" fill="#2FA36B" stroke="#141517" stroke-width="3"/><path d="M42 17l4.5 4.5L54.5 13" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+function sonidoListo() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audio.currentTime;
+    [[1046.5, 0], [1568, .11]].forEach(([f, d]) => { const o = audio.createOscillator(), g = audio.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t + d); g.gain.exponentialRampToValueAtTime(.22, t + d + .015); g.gain.exponentialRampToValueAtTime(.0001, t + d + .5); o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + .55); });
+  } catch {}
+  try { navigator.vibrate && navigator.vibrate(60); } catch {}
+}
+function avisosActivados() {
+  sonidoListo();
+  document.querySelectorAll('.avi-ok').forEach(x => x.remove());
+  const c = document.createElement('div'); c.className = 'avi-ok'; c.setAttribute('role', 'status');
+  c.innerHTML = `${CAMPANA_OK}<b>Notificaciones activadas</b><span>Le avisaremos aunque la app esté cerrada.</span>`;
+  document.body.append(c);
+  requestAnimationFrame(() => c.classList.add('on'));
+  setTimeout(() => { c.classList.remove('on'); setTimeout(() => c.remove(), 350); }, 2600);
+}
 function vNotificaciones() {
-  const textoAvisos = () => ({ granted: 'Activadas · toque para enviar una prueba', default: 'Desactivadas · toque para activarlas', denied: 'Bloqueadas en este teléfono · toque para ver cómo activarlas', no: 'Instale GEAdrive como app para recibirlas' })[avisosEstado()] || '';
   const piloto = S.sesion.usuario.rol === 'piloto';
-  app.innerHTML = `<section class="pant">${cab('Notificaciones')}<div class="scroll"><div class="sec">
-    <button class="op" id="avi"><span class="ic">${ic('campana')}</span><span><b>Notificaciones de GEAdrive</b><small id="aviT">${textoAvisos()}</small></span></button>
-    <p class="etq" style="margin-top:18px">Le avisamos cuando</p>
-    ${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}
-  </div></div></section>`;
-  $('#avi').onclick = () => conBoton($('#avi'), async () => {
-    const e = avisosEstado();
-    if (e === 'no') { location.href = 'instalar/'; return; }
-    if (e === 'denied') { toast('Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.', 7000); return; }
-    const r = await activarAvisos(true);
-    if (r === 'granted') { try { const j = await api('POST', '/api/push/prueba'); toast(j.enviados ? 'Prueba enviada. Debe llegarle en unos segundos.' : 'No se pudo entregar la prueba. Intente de nuevo.', 4500); } catch (er) { toast(er.message); } }
-    else if (r === 'error') toast('No se pudieron activar. Revise su conexión e intente de nuevo.');
-    $('#aviT').textContent = textoAvisos();
-  });
+  const pinta = () => {
+    const e = avisosEstado(), on = e === 'granted';
+    app.innerHTML = `<section class="pant">${cab('Notificaciones')}<div class="scroll"><div class="sec col">
+      <div class="avi-estado ${on ? 'on' : ''}">${on ? CAMPANA_OK : `<svg class="campana-ok" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 44V30a14 14 0 0 1 28 0v14l5 5H13z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 53a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>${e === 'denied' ? '<path d="M12 12l40 40" stroke="#ff8a80" stroke-width="4" stroke-linecap="round"/>' : ''}</svg>`}
+        <b>${on ? 'Notificaciones activadas' : e === 'denied' ? 'Notificaciones bloqueadas' : 'Notificaciones desactivadas'}</b>
+        <span>${on ? 'Le avisaremos aunque la app esté cerrada o el teléfono bloqueado.' : e === 'denied' ? 'Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.' : e === 'no' ? 'Instale GEAdrive como app para recibirlas.' : 'Actívelas para enterarse al momento de sus viajes.'}</span></div>
+      ${on ? '<button class="btn borde" id="pru">Enviar notificación de prueba</button>' : e === 'no' ? '<a class="btn rojo" href="instalar/">Instalar GEAdrive</a>' : e === 'denied' ? '' : '<button class="btn rojo" id="act">Activar notificaciones</button>'}
+      <p class="etq" style="margin-top:8px">Le avisamos cuando</p>
+      <div>${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada', 'Su saldo está bajo o recibe una recarga'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
+    </div></div></section>`;
+    $('#act') && ($('#act').onclick = () => conBoton($('#act'), async () => {
+      const r = await activarAvisos(true);
+      if (r === 'granted') { pinta(); avisosActivados(); }
+      else if (r === 'error') toast('No se pudieron activar. Revise su conexión e intente de nuevo.');
+      else pinta();
+    }));
+    $('#pru') && ($('#pru').onclick = () => conBoton($('#pru'), async () => {
+      try { await activarAvisos(false); const j = await api('POST', '/api/push/prueba'); toast(j.enviados ? 'Prueba enviada. Debe llegarle en unos segundos.' : 'No se pudo entregar la prueba. Intente de nuevo.', 4500); } catch (er) { toast(er.message); }
+    }));
+  };
+  pinta();
 }
 
 /* ---------- quiero ser piloto: presentación, vehículo y registro en 3 pasos ---------- */
@@ -942,7 +969,7 @@ async function vPiloto() {
       <button class="btn borde" id="re">Revisar si ya fue aprobada</button>
     </div></div>${navC('piloto')}</section>`;
     $('#re').onclick = () => conBoton($('#re'), async () => { await vPiloto(); });
-    $('#av') && ($('#av').onclick = () => conBoton($('#av'), async () => { const r = await activarAvisos(true); toast(r === 'granted' ? 'Listo. Le avisaremos por notificación.' : 'No se activaron las notificaciones. Puede hacerlo en Cuenta.', 4500); vPiloto(); }));
+    $('#av') && ($('#av').onclick = () => conBoton($('#av'), async () => { const r = await activarAvisos(true); if (r === 'granted') avisosActivados(); else toast('No se activaron las notificaciones. Puede hacerlo en Menú → Notificaciones.', 4500); vPiloto(); }));
     return;
   }
   let j; try { j = await api('GET', '/api/viaje/actual'); } catch (e) { return vFalla(e, navC('piloto')); }
@@ -996,7 +1023,7 @@ async function vPiloto() {
     try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); } catch (e) { toast(e.message); return; }
     if (enApk()) { guardar('geadrive.fondo', quiere ? true : null); location.href = intentoPiloto(quiere ? 'encender' : 'apagar', S.sesion.token); }
     vPiloto();
-    if (quiere && avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') toast('Listo: le avisaremos de nuevas solicitudes aunque la app esté cerrada.', 4500); });
+    if (quiere && avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
   });
 }
 
