@@ -17,7 +17,8 @@ const VERSION = '3.9';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
-const RADIO_KM = 8;               // radio para mostrar solicitudes al piloto
+const RADIO_KM = 8;               // radio para mostrar solicitudes al piloto en la pantalla
+const RADIO_AVISO_KM = 1;         // radio de la notificación al piloto: solo a 1 km a la redonda del punto de recogida
 const UBIC_VIGENTE = 10 * MIN;    // ubicación del piloto se considera vigente por 10 min
 const UBIC_PAS_VIGENTE = 3 * MIN; // ubicación compartida del pasajero, vigente por 3 min
 const PUNTO_MIN_S = 8;            // separación mínima (segundos) entre puntos del recorrido de una misma persona
@@ -998,9 +999,9 @@ async function pedirViaje(req, env, u) {
   await env.DB.prepare('INSERT INTO viajes (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, codigo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(distCalle * 100) / 100, oferta, codigo4(), ahora()).run();
   await bitacora(env, u.id, id, 'viaje_pedido', `${tipo} Q${oferta}`);
-  // aviso a los pilotos libres y cercanos de ese tipo de vehículo
+  // aviso a los pilotos libres de ese tipo de vehículo que estén a 1 km o menos del punto de recogida
   const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND (fondo_ts IS NULL OR fondo_ts < ?) AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje'))").bind(ahora() - 60000, tipo, ahora() - UBIC_VIGENTE).all();
-  const ids = (cerca.results || []).filter(x => km(x.lat, x.lng, o.lat, o.lng) <= RADIO_KM).map(x => x.id);
+  const ids = (cerca.results || []).filter(x => km(x.lat, x.lng, o.lat, o.lng) <= RADIO_AVISO_KM).map(x => x.id);
   await notificar(env, ids, { titulo: `Nueva solicitud · Q${oferta}`, cuerpo: `${o.txt} → ${d.txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: BUSQUEDA_MIN * 60 });
   return detalleViaje(env, u, id, 201);
 }
