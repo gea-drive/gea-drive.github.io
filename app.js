@@ -299,8 +299,8 @@ function abrirMenu() {
   caja.innerHTML = `<div class="cajon-panel">
     <a class="cajon-perfil" href="#/cuenta">${avatar(u)}<span><b>${esc(u.nombre)}</b><small>${piloto ? (u.calificacion ? `<span class="estrella">★</span> ${u.calificacion.toFixed(2)} (${u.viajes_calificados})` : 'Piloto nuevo') : 'Pasajero'}</small></span>${ic('derecha')}</a>
     <nav>${piloto
-      ? it('#/piloto', 'bandera', 'Solicitudes', r === 'piloto') + it('#/saldo', 'billetera', 'Saldo', r === 'saldo') + it('#/ganancias', 'dinero', 'Ganancias', r === 'ganancias') + it('#/historial', 'reloj2', 'Viajes realizados', r === 'historial')
-      : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/programados', 'reloj2', 'Viajes programados', r === 'programados') + it('#/favoritos', 'estrella', 'Pilotos favoritos', r === 'favoritos') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
+      ? it('#/piloto', 'bandera', 'Solicitudes', r === 'piloto') + it('#/saldo', 'billetera', 'Saldo', r === 'saldo') + it('#/ganancias', 'dinero', 'Ganancias', r === 'ganancias') + it('#/historial', 'reloj2', 'Viajes realizados', r === 'historial') + it('#/llamadas', 'tel', 'Llamadas', r === 'llamadas')
+      : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/programados', 'reloj2', 'Viajes programados', r === 'programados') + it('#/favoritos', 'estrella', 'Pilotos favoritos', r === 'favoritos') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes') + it('#/llamadas', 'tel', 'Llamadas', r === 'llamadas')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
       ${it('#/soporte', 'chat', 'Soporte', r === 'soporte')}
       ${it('#/comentarios', 'idea', 'Comentarios y sugerencias', r === 'comentarios')}
@@ -1046,17 +1046,18 @@ let timbre = null;
 function sonarTimbre(entrante) {
   pararTimbre();
   const uno = () => {
-    try { navigator.vibrate && navigator.vibrate(entrante ? [700, 300, 700] : 0); } catch {}
+    try { navigator.vibrate && navigator.vibrate(entrante ? [800, 350, 800, 350, 800] : 0); } catch {}
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
-      const t = audio.currentTime, notas = entrante ? [[0, 784], [.22, 988], [.44, 784], [.66, 988]] : [[0, 440]];
-      notas.forEach(([d, f]) => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.0001, t + d); g.gain.exponentialRampToValueAtTime(entrante ? .28 : .12, t + d + .02); g.gain.exponentialRampToValueAtTime(.0001, t + d + (entrante ? .2 : 1)); o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + (entrante ? .22 : 1.05)); });
+      const t = audio.currentTime, notas = entrante ? [[0, 784], [.2, 988], [.4, 784], [.6, 988], [1, 784], [1.2, 988], [1.4, 784], [1.6, 988]] : [[0, 440]];
+      notas.forEach(([d, f]) => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.0001, t + d); g.gain.exponentialRampToValueAtTime(entrante ? .7 : .12, t + d + .02); g.gain.exponentialRampToValueAtTime(.0001, t + d + (entrante ? .2 : 1)); o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + (entrante ? .22 : 1.05)); });
     } catch {}
   };
-  uno(); timbre = setInterval(uno, entrante ? 2200 : 3000);
+  if (entrante) { try { navigator.wakeLock && navigator.wakeLock.request('screen').then(w => { sonarTimbre.w = w; }).catch(() => {}); } catch {} }
+  uno(); timbre = setInterval(uno, entrante ? 3000 : 3000);
 }
-function pararTimbre() { clearInterval(timbre); timbre = null; try { navigator.vibrate && navigator.vibrate(0); } catch {} }
+function pararTimbre() { clearInterval(timbre); timbre = null; try { sonarTimbre.w && sonarTimbre.w.release(); sonarTimbre.w = null; } catch {} try { navigator.vibrate && navigator.vibrate(0); } catch {} }
 
 function pantallaLlamada(nombre, entrante) {
   const p = document.createElement('div'); p.className = 'llamada'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Llamada');
@@ -1235,6 +1236,19 @@ function vCalificar(v) {
   $('#ok').onclick = () => conBoton($('#ok'), async () => { try { await api('POST', `/api/viajes/${v.id}/calificar`, { estrellas: n, comentario: $('#com').value.trim() || undefined, favorito: $('#fav').checked }); S.pedido = null; toast('¡Gracias! Su calificación ayuda a mantener el servicio seguro.'); render(); } catch (e) { errorEn($('#err'), e); } });
 }
 
+async function vLlamadas() {
+  const piloto = S.sesion.usuario.rol === 'piloto';
+  app.innerHTML = `<section class="pant">${cab('Llamadas')}<div class="scroll"><div class="sec col" id="lista"><div class="cargando" style="padding:40px"><i></i></div></div></div>${piloto ? navC('piloto') : navP('viajar')}</section>`;
+  const dur = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`;
+  try {
+    const ls = (await api('GET', '/api/llamadas')).llamadas;
+    $('#lista').innerHTML = ls.length ? ls.map(l => {
+      const perdida = !l.saliente && (l.estado === 'perdida' || l.estado === 'cancelada'), cont = l.estado === 'contestada';
+      const det = cont ? `${l.saliente ? 'Hecha' : 'Recibida'} · ${dur(l.segundos)}` : l.saliente ? (l.estado === 'rechazada' ? 'No contestó' : l.estado === 'perdida' ? 'Sin respuesta' : 'Cancelada') : perdida ? 'Perdida' : 'Rechazada';
+      return `<div class="tarjeta"><div class="fila"><span class="av">${esc(iniciales(l.con))}</span><div style="flex:1;min-width:0"><b>${esc(l.con)}</b><div class="mut peq" style="${perdida ? 'color:#ff8a80' : ''}">${det}</div><div class="mut peq">${esc(fecha(l.ts))} · viaje a ${esc(l.destino)}</div></div></div></div>`; }).join('')
+      : '<div class="vacio"><b>Aún no hay llamadas</b>Las llamadas con su piloto o pasajero aparecerán aquí.</div>';
+  } catch (e) { $('#lista').innerHTML = `<p class="mut">${esc(e.message)}</p>`; }
+}
 async function vFavoritos() {
   app.innerHTML = `<section class="pant">${cab('Pilotos favoritos')}<div class="scroll"><div class="sec col" id="lista"><div class="cargando" style="padding:40px"><i></i></div></div></div>${navP('viajar')}</section>`;
   const pinta = fs => {
@@ -1822,6 +1836,7 @@ function render() {
   if (r === 'comentarios') return vComentarios();
   if (r === 'promociones') return vPromo();
   if (r === 'favoritos') return vFavoritos();
+  if (r === 'llamadas') return vLlamadas();
   if (r === 'programados') return vProgramados();
   if (r === 'seguridad') return vSeguridad();
   if (r === 'notificaciones') return vNotificaciones();

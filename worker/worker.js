@@ -288,6 +288,13 @@ async function enviarMensaje(req, env, u, id) {
   return { cuerpo: { ok: true, id: r.meta && r.meta.last_row_id } };
 }
 function sdp(x) { const t = String(x || ''); if (t.length < 50 || t.length > 20000 || !t.startsWith('v=0')) falla('Datos de la llamada inválidos.'); return t; }
+// historial de llamadas del usuario: hechas, recibidas y perdidas
+async function historialLlamadas(env, u) {
+  const r = await env.DB.prepare("SELECT l.id, l.estado, l.de_id, l.creado, l.inicio_ts, l.fin_ts, v.destino_txt, o.nombre FROM llamadas l JOIN viajes v ON v.id = l.viaje_id JOIN usuarios o ON o.id = CASE WHEN l.de_id = ? THEN l.para_id ELSE l.de_id END WHERE l.de_id = ? OR l.para_id = ? ORDER BY l.creado DESC LIMIT 50").bind(u.id, u.id, u.id).all();
+  return { cuerpo: { ok: true, llamadas: (r.results || []).map(l => ({ id: l.id, ts: l.creado, saliente: l.de_id === u.id, con: nombreCorto(l.nombre), destino: l.destino_txt,
+    estado: l.estado === 'terminada' ? 'contestada' : l.estado === 'en_curso' ? 'contestada' : l.estado === 'sonando' ? 'sonando' : l.estado,
+    segundos: l.inicio_ts && l.fin_ts ? Math.max(0, Math.round((l.fin_ts - l.inicio_ts) / 1000)) : 0 })) } };
+}
 async function iniciarLlamada(req, env, u, id) {
   const { v, otroId, rol } = await participante(env, u, id);
   if (!ACTIVOS.includes(v.estado)) falla('Solo puede llamar durante el viaje.', 409, 'estado');
@@ -533,6 +540,7 @@ async function ruta(req, env, url) {
   if (m === 'POST' && p === '/api/viajes') return pedirViaje(req, env, u);
 
   if (m === 'GET' && p === '/api/favoritos') return listarFavoritos(env, u);
+  if (m === 'GET' && p === '/api/llamadas') return historialLlamadas(env, u);
   if (m === 'GET' && p === '/api/programados') return listarProgramados(env, u);
   if (m === 'POST' && p === '/api/programados') return crearProgramado(req, env, u);
   const mfav = p.match(/^\/api\/favoritos\/([0-9a-f-]{36})\/quitar$/);
