@@ -133,7 +133,7 @@ const limiteCredito = () => { const n = Number(AJ.limite_credito); return Number
 const metodoVerificacion = env => env.WA_TOKEN && env.WA_TELEFONO_ID ? 'whatsapp' : env.CORREO_URL && env.CORREO_CLAVE ? 'correo' : null;
 const verificacionActiva = env => !!metodoVerificacion(env);
 // Promoción de bienvenida (código para usuarios nuevos), configurable desde el panel
-const PROMO_BASE = { activa: true, codigo: 'GEADRIVE20', pasajero: 20, por_viaje: 10, piloto: 30, vence: '2026-12-31', usos_max: 200 };
+const PROMO_BASE = { activa: true, codigo: 'GEADRIVE20', pasajero: 20, por_viaje: 5, piloto: 30, vence: '2026-12-31', usos_max: 200 };
 const promoConfig = () => ({ ...PROMO_BASE, ...(AJ.promo || {}) });
 const promoVigente = p => p.activa && p.codigo && Date.parse(p.vence + 'T23:59:59-06:00') > ahora();
 const ajustesPublicos = env => ({ tarifas: tarifasActuales(), tipos: tiposActivos(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
@@ -1099,7 +1099,7 @@ async function aceptarOferta(req, env, u, id) {
     env.DB.prepare("UPDATE ofertas SET estado = 'rechazada' WHERE viaje_id = ? AND id <> ? AND estado = 'pendiente'").bind(id, o.id),
     env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE piloto_id = ? AND estado = 'pendiente'").bind(o.piloto_id)
   ]);
-  if (u.bono > 0 && comisionPct(env) > 0) {   // aplica el bono de bienvenida solo cuando el piloto ya paga comisión (con 0 % el bono queda guardado): el pasajero paga menos y GEAdrive se lo abona al piloto
+  if (u.bono > 0) {   // aplica el bono de bienvenida: el pasajero paga menos y el descuento se abona al saldo del piloto, que lo recupera como crédito contra sus comisiones cuando empiece a pagarlas
     const d = Math.min(u.bono, promoConfig().por_viaje || u.bono, Math.max(0, o.monto - 1));
     if (d > 0) await env.DB.batch([
       env.DB.prepare('UPDATE viajes SET descuento = ? WHERE id = ?').bind(d, id),
