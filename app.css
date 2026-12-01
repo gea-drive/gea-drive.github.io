@@ -419,3 +419,16 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .promo-g{background:linear-gradient(150deg,#D73A2E,#9E1A19);border-radius:24px;padding:24px 22px;color:#fff;line-height:1}
 .promo-g p{font-size:20px;font-weight:700}
 .promo-g b{display:block;font-size:96px;font-weight:900;letter-spacing:-.04em;margin:4px 0}
+/* comentarios y sugerencias */
+.etq-campo{display:block;font-size:14px;font-weight:700;line-height:1.35}
+.tipos-com{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tipo-com{display:flex;align-items:center;gap:8px;padding:12px;border-radius:14px;background:var(--carbon2);color:var(--acero2);font:inherit;font-weight:700;font-size:14px;border:2px solid transparent;cursor:pointer;text-align:left}
+.tipo-com svg{width:20px;height:20px;flex:none}
+.tipo-com.on{border-color:var(--rojo2);background:var(--rojo-bg);color:#fff}
+.estrellas-com{display:flex;gap:6px;margin-top:6px}
+.estrellas-com button{background:none;border:0;font-size:32px;line-height:1;color:var(--carbon4);cursor:pointer;padding:2px;transition:transform .12s}
+.estrellas-com button.on{color:#F5B83D}
+.estrellas-com button:active{transform:scale(1.15)}
+.com-item{margin-top:10px}
+.com-resp{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--rojo-bg);border-left:3px solid var(--rojo2)}
+.com-resp p{margin-top:4px;white-space:pre-wrap}

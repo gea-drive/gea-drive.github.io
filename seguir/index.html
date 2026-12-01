@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141517">
+<meta name="robots" content="noindex">
+<title>Viaje en vivo · GEAdrive</title>
+<meta property="og:title" content="Siga este viaje en vivo · GEAdrive">
+<meta property="og:description" content="Vea en el mapa, en tiempo real, por dónde va el viaje.">
+<meta property="og:image" content="https://gea-drive.github.io/og.jpg">
+<link rel="icon" href="../icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+@font-face{font-family:"Montserrat";src:url(../fonts/Montserrat-var.woff) format("woff");font-weight:100 900;font-display:swap}
+:root{--fondo:#141517;--panel:#1E2024;--borde:#2A2D33;--txt:#F7F8F9;--mut:#9AA1A9;--rojo:#B3201F;--rojo2:#D73A2E;--verde:#2FBF71}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--fondo);color:var(--txt);font-family:Montserrat,system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+#mapa{flex:1;min-height:45vh;background:#1b1d21}
+.sup{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;z-index:500;display:flex;align-items:center;gap:10px;background:rgba(20,21,23,.92);border-radius:16px;padding:10px 14px;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+.sup img{width:34px;height:34px;border-radius:9px;flex:none}
+.sup b{display:block;font-size:15px}.sup span{font-size:12.5px;color:var(--mut)}
+.vivo{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--verde);flex:none}
+.vivo i{width:8px;height:8px;border-radius:50%;background:var(--verde);animation:lat 1.4s infinite}
+.vivo.off{color:var(--mut)}.vivo.off i{background:var(--mut);animation:none}
+@keyframes lat{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.vivo i{animation:none}}
+.hoja{background:var(--fondo);border-radius:20px 20px 0 0;margin-top:-18px;position:relative;z-index:600;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.prog{display:flex;gap:6px;margin-bottom:14px}.prog i{flex:1;height:5px;border-radius:3px;background:var(--borde)}.prog i.on{background:var(--rojo2)}
+h1{font-size:20px;font-weight:800;line-height:1.2}
+.sub{color:var(--mut);font-size:14px;margin-top:4px;line-height:1.35}
+.pil{display:flex;align-items:center;gap:12px;background:var(--panel);border-radius:16px;padding:12px 14px;margin-top:14px}
+.av{width:48px;height:48px;border-radius:50%;background:#2c2f35;flex:none;object-fit:cover;display:grid;place-items:center;font-weight:800;font-size:18px}
+.pil .n{flex:1;min-width:0}.pil .n b{display:block;font-size:15.5px}.pil .n span{font-size:13px;color:var(--mut)}
+.placa{border:2px solid var(--txt);border-radius:8px;padding:4px 8px;font-weight:800;font-size:14px;letter-spacing:1px;white-space:nowrap}
+.ruta{margin-top:12px;font-size:13.5px;line-height:1.5}.ruta div{display:flex;gap:10px;align-items:flex-start}.ruta i{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none;background:#fff}.ruta div+div i{background:var(--rojo2);border-radius:3px}
+.acc{display:flex;gap:10px;margin-top:16px}
+.acc a{flex:1;text-align:center;text-decoration:none;font-weight:700;font-size:14px;padding:13px 10px;border-radius:14px;background:var(--panel);color:var(--txt)}
+.acc a.sos{background:rgba(215,58,46,.16);color:#ff8a80}
+.nota{font-size:12px;color:var(--mut);margin-top:14px;line-height:1.4}
+.nota a{color:var(--txt)}
+.pin{border-radius:50%;border:3px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.5)}
+.pin-o{background:#141517}.pin-d{background:var(--rojo2);border-radius:5px}.pin-p{background:var(--verde)}
+.fin{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:30px;background:var(--fondo);z-index:900}
+.fin img{width:64px;height:64px;border-radius:16px;margin-bottom:16px}.fin p{color:var(--mut);margin-top:8px;line-height:1.4}
+.fin a{display:inline-block;margin-top:20px;background:var(--rojo);color:#fff;font-weight:700;padding:13px 22px;border-radius:14px;text-decoration:none}
+</style>
+</head>
+<body>
+<div style="position:relative;flex:1;display:flex;flex-direction:column">
+  <div class="sup"><img src="../icon-192.png" alt=""><div><b>GEAdrive</b><span>Viaje en vivo</span></div><div class="vivo" id="vivo"><i></i><span>En vivo</span></div></div>
+  <div id="mapa"></div>
+</div>
+<div class="hoja">
+  <div class="prog" id="prog"><i></i><i></i><i></i><i></i></div>
+  <h1 id="tit">Cargando el viaje…</h1>
+  <p class="sub" id="sub"></p>
+  <div class="pil" id="pil" hidden></div>
+  <div class="ruta" id="ruta"></div>
+  <div class="acc"><a class="sos" href="tel:110">Emergencia 110</a><a href="../instalar/">Descargar GEAdrive</a></div>
+  <p class="nota">Este enlace lo compartió el pasajero. Se actualiza solo cada 5 segundos y deja de funcionar 30 minutos después de terminar el viaje.</p>
+</div>
+<div class="fin" id="fin"><div><img src="../icon-192.png" alt=""><h1 id="fint"></h1><p id="finp"></p><a href="../instalar/">Conocer GEAdrive</a></div></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="../config.js?v=4"></script>
+<script>
+(function () {
+  const API = (window.GEA_DRIVE && window.GEA_DRIVE.api) || '';
+  const token = (location.hash || '').slice(1).replace(/[^\w-]/g, '');
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const TIPO = { moto: 'moto', mototaxi: 'mototaxi', auto: 'auto' };
+  const hora = ts => new Date(ts).toLocaleTimeString('es-GT', { hour: 'numeric', minute: '2-digit' });
+  const PASOS = ['aceptado', 'llego', 'en_viaje', 'completado'];
+  let timer = null;
+  function terminar(t, p) { $('fint').textContent = t; $('finp').textContent = p; $('fin').style.display = 'grid'; clearInterval(timer); }
+  if (!token) { terminar('Enlace incompleto', 'Pídale a la persona que le vuelva a enviar el enlace del viaje.'); return; }
+
+  let m = null, mp = null, linea = null, guia = null, encuadrado = false;
+  const icono = (cls, t) => L.divIcon({ className: '', html: `<div class="pin ${cls}" style="width:${t}px;height:${t}px"></div>`, iconSize: [t, t], iconAnchor: [t / 2, t / 2] });
+  function mapa(v) {
+    if (m || !window.L) return;
+    m = L.map($('mapa'), { zoomControl: false, attributionControl: true }).setView([v.origen.lat, v.origen.lng], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+    L.marker([v.origen.lat, v.origen.lng], { icon: icono('pin-o', 18), interactive: false }).addTo(m);
+    L.marker([v.destino.lat, v.destino.lng], { icon: icono('pin-d', 18), interactive: false }).addTo(m);
+  }
+  function pintar(v) {
+    try { mapa(v); } catch (e) { console.error('mapa', e); }
+    const p = v.piloto || {}, quien = esc(v.pasajero || 'El pasajero');
+    const ubic = p.ubicacion ? [p.ubicacion.lat, p.ubicacion.lng] : null;
+    const tit = {
+      aceptado: `${quien} espera a su piloto`, llego: `El piloto llegó por ${quien}`, en_viaje: `${quien} va en camino a su destino`,
+      completado: `${quien} llegó a su destino`, cancelado: 'El viaje se canceló', sin_piloto: 'El viaje no se realizó', buscando: `${quien} está buscando piloto`
+    }[v.estado] || 'Viaje en GEAdrive';
+    const sub = {
+      aceptado: v.aceptado_ts ? `Viaje en ${TIPO[v.tipo]} aceptado a las ${hora(v.aceptado_ts)}` : '',
+      llego: v.llego_ts ? `Llegó al punto de recogida a las ${hora(v.llego_ts)}` : '',
+      en_viaje: v.inicio_ts ? `Subió a las ${hora(v.inicio_ts)}` : '',
+      completado: v.fin_ts ? `Llegó a las ${hora(v.fin_ts)}` : '',
+      cancelado: v.cancelado_por === 'piloto' ? 'El piloto canceló. El pasajero puede pedir otro viaje.' : 'El pasajero canceló el viaje.'
+    }[v.estado] || '';
+    $('tit').textContent = tit; $('sub').textContent = sub;
+    const k = PASOS.indexOf(v.estado);
+    [...$('prog').children].forEach((i, n) => i.classList.toggle('on', k >= 0 && n <= k));
+    if (v.piloto) {
+      const ini = esc(String(p.nombre || '?').trim().charAt(0).toUpperCase());
+      const foto = p.id && API ? `<img class="av" src="${API}/api/foto/${p.id}" alt="">` : `<div class="av">${ini}</div>`;
+      $('pil').innerHTML = `${foto}<div class="n"><b>${esc(p.nombre)}</b><span>${p.calificacion ? '★ ' + p.calificacion + ' · ' : ''}${esc(p.vehiculo || '')}${p.color ? ' ' + esc(String(p.color).toLowerCase()) : ''}${p.verificado ? ' · verificado' : ''}</span></div><span class="placa">${esc(p.placa || '')}</span>`;
+      $('pil').hidden = false;
+    }
+    $('ruta').innerHTML = `<div><i></i><span>${esc(v.origen.txt)}</span></div><div><i></i><span>${esc(v.destino.txt)}</span></div>`;
+    const activo = ['aceptado', 'llego', 'en_viaje'].includes(v.estado);
+    const fresco = p.ubicacion && v.ahora - p.ubicacion.ts < 60000;
+    $('vivo').className = 'vivo' + (activo && fresco ? '' : ' off');
+    $('vivo').lastElementChild.textContent = !activo ? 'Terminado' : fresco ? 'En vivo' : p.ubicacion ? `Hace ${Math.round((v.ahora - p.ubicacion.ts) / 60000)} min` : 'Sin señal';
+    if (!m) return;
+    try {
+    if (ubic) { if (mp) mp.setLatLng(ubic); else mp = L.marker(ubic, { icon: icono('pin-p', 22), interactive: false, zIndexOffset: 500 }).addTo(m); }
+    if (v.recorrido && v.recorrido.length > 1) { if (linea) linea.setLatLngs(v.recorrido); else linea = L.polyline(v.recorrido, { color: '#2FBF71', weight: 5, opacity: .9 }).addTo(m); }
+    const meta = v.estado === 'en_viaje' ? [v.destino.lat, v.destino.lng] : [v.origen.lat, v.origen.lng];
+    if (ubic && activo) { if (guia) guia.setLatLngs([ubic, meta]); else guia = L.polyline([ubic, meta], { color: '#fff', weight: 3, dashArray: '6 8', opacity: .7 }).addTo(m); }
+    else if (guia) { m.removeLayer(guia); guia = null; }
+    if (!encuadrado) {
+      const pts = [[v.origen.lat, v.origen.lng], [v.destino.lat, v.destino.lng]]; if (ubic) pts.push(ubic);
+      m.fitBounds(L.latLngBounds(pts), { padding: [70, 40], maxZoom: 16 }); encuadrado = true;
+    } else if (ubic && activo && !m.getBounds().pad(-.15).contains(ubic)) m.panTo(ubic);
+    } catch (e) { console.error('mapa', e); }
+  }
+  async function cargar() {
+    if (!API) { terminar('GEAdrive en configuración', 'Intente más tarde.'); return; }
+    try {
+      const r = await fetch(`${API}/api/seguir/${token}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404) return terminar('Este enlace no existe', 'Revise que el enlace esté completo o pida que se lo envíen de nuevo.');
+      if (r.status === 410) return terminar('El viaje ya terminó', 'Por privacidad, el enlace deja de mostrar el viaje 30 minutos después de terminar.');
+      if (!r.ok || !j.viaje) throw new Error();
+      pintar(j.viaje);
+      if (!['aceptado', 'llego', 'en_viaje'].includes(j.viaje.estado)) clearInterval(timer);
+    } catch (e) { console.error('seguir', e); $('vivo').className = 'vivo off'; $('vivo').lastElementChild.textContent = 'Sin conexión'; }
+  }
+  timer = setInterval(() => { if (!document.hidden) cargar(); }, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(); });
+  cargar();
+})();
+</script>
+</body>
+</html>

@@ -162,9 +162,9 @@ function login() {
 }
 
 /* ---------- estructura y pestañas ---------- */
-const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['ajustes', 'Ajustes']];
+const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['comentarios', 'Comentarios'], ['ajustes', 'Ajustes']];
 const VISTAS = {};
-let pendientes = 0;
+let pendientes = 0, comNuevos = 0;
 function panel() {
   app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA<span>drive</span> · Administración</h1><button id="avi" hidden>Activar avisos</button><button id="ref">Actualizar</button><button id="salir">Salir</button></header>
     <nav class="pest" id="pest" aria-label="Secciones"></nav><main id="m"></main>`;
@@ -197,7 +197,7 @@ function avisosPanel() {
   });
 }
 const actual = () => { const h = location.hash.slice(1); return PEST.some(p => p[0] === h) ? h : 'resumen'; };
-function pintarPest() { const a = actual(); $('#pest').innerHTML = PEST.map(([k, n]) => `<a href="#${k}" class="${k === a ? 'on' : ''}">${n}${k === 'pilotos' && pendientes ? `<i>${pendientes}</i>` : ''}</a>`).join(''); }
+function pintarPest() { const a = actual(); $('#pest').innerHTML = PEST.map(([k, n]) => `<a href="#${k}" class="${k === a ? 'on' : ''}">${n}${k === 'pilotos' && pendientes ? `<i>${pendientes}</i>` : ''}${k === 'comentarios' && comNuevos ? `<i>${comNuevos}</i>` : ''}</a>`).join(''); }
 function mostrar() {
   if (!token || !$('#m')) return;
   clearInterval(timer); timer = null;
@@ -222,7 +222,7 @@ function serieSvg(s) {
 VISTAS.resumen = async function resumen(silencio) {
   let R; try { R = await api('GET', '/api/admin/resumen'); } catch (e) { return silencio || falloEn(e); }
   if (actual() !== 'resumen') return;
-  pendientes = R.pilotos.pendientes; pintarPest();
+  pendientes = R.pilotos.pendientes; api('GET', '/api/admin/comentarios').then(c => { comNuevos = c.nuevos; pintarPest(); }).catch(() => {}); pintarPest();
   const rep = R.pasajeros_que_repiten, pctRep = rep.total ? Math.round(rep.repiten / rep.total * 100) : 0;
   $('#m').innerHTML = `
     <div class="kp">
@@ -371,6 +371,44 @@ VISTAS.pasajeros = async function pasajeros() {
     });
   };
   $('#bus').oninput = pinta; pinta();
+};
+
+/* ---------- comentarios y sugerencias ---------- */
+const TC = { sugerencia: ['Sugerencia', 'a'], comentario: ['Comentario', 'g'], problema: ['Problema', 'r'], felicitacion: ['Felicitación', 'v'] };
+const ECOM = { nuevo: ['Nuevo', 'a'], leido: ['Leído', 'g'], respondido: ['Respondido', 'v'], archivado: ['Archivado', 'g'] };
+VISTAS.comentarios = async function comentarios() {
+  let C; try { C = await api('GET', '/api/admin/comentarios'); } catch (e) { return falloEn(e); }
+  if (actual() !== 'comentarios') return;
+  comNuevos = C.nuevos; pintarPest();
+  const M = Object.fromEntries(C.comentarios.map(c => [c.id, c]));
+  const cal = C.comentarios.filter(c => c.calificacion), prom = cal.length ? (cal.reduce((a, c) => a + c.calificacion, 0) / cal.length).toFixed(1) : null;
+  $('#m').innerHTML = `<div class="filtros"><select class="inp" id="ft"><option value="">Todos los tipos</option>${Object.entries(TC).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select>
+    <select class="inp" id="fe"><option value="activos">Sin archivar</option><option value="nuevo">Solo nuevos</option><option value="">Todos</option></select>
+    <span class="nota">${pl(C.comentarios.length, 'mensaje')}${prom ? ` · calificación promedio de la app: ★ ${prom} (${cal.length})` : ''}</span></div><div class="fichas" id="lista"></div>`;
+  const pinta = () => {
+    const ft = $('#ft').value, fe = $('#fe').value;
+    const l = C.comentarios.filter(c => (!ft || c.tipo === ft) && (fe === '' || (fe === 'activos' ? c.estado !== 'archivado' : c.estado === fe)));
+    $('#lista').innerHTML = l.length ? l.map(c => `<div class="fi">
+      <div class="t"><b>${esc(c.nombre)}</b>${chip(TC, c.tipo)}${chip(ECOM, c.estado)}</div>
+      <div class="d">${c.rol === 'piloto' ? 'Piloto' + (c.placa ? ' · placa ' + esc(c.placa) : '') : 'Pasajero'} · <a href="${wa(c.telefono)}" target="_blank" rel="noopener">${tel(c.telefono)}</a> · ${fecha(c.creado)}${c.calificacion ? ' · ' + '★'.repeat(c.calificacion) : ''}</div>
+      <div class="m" style="white-space:pre-wrap;color:var(--blanco,#F7F8F9)">${esc(c.texto)}</div>
+      ${c.respuesta ? `<div class="m" style="white-space:pre-wrap"><b>Su respuesta:</b> ${esc(c.respuesta)}</div>` : ''}
+      <div class="acc" data-id="${c.id}"><button data-r>${c.respuesta ? 'Responder de nuevo' : 'Responder'}</button>${c.estado === 'nuevo' ? '<button data-e="leido">Marcar leído</button>' : ''}${c.estado !== 'archivado' ? '<button class="no" data-e="archivado">Archivar</button>' : '<button data-e="leido">Desarchivar</button>'}</div>
+    </div>`).join('') : '<div class="vacio-a">No hay mensajes con ese filtro.</div>';
+    $$('#lista .acc').forEach(a => {
+      const c = M[a.dataset.id];
+      $$('[data-e]', a).forEach(b => b.onclick = () => accion(b, async () => { await api('POST', '/api/admin/comentarios/' + c.id, { estado: b.dataset.e }); c.estado = b.dataset.e; comNuevos = C.comentarios.filter(x => x.estado === 'nuevo').length; pintarPest(); pinta(); }));
+      a.querySelector('[data-r]').onclick = () => {
+        const w = modal('Responder a ' + c.nombre, `<form class="col" style="gap:12px;padding:16px"><p class="nota" style="white-space:pre-wrap">${esc(c.texto)}</p>
+          <textarea class="inp" id="resp" maxlength="1000" style="height:140px;padding:10px 12px" placeholder="Escriba su respuesta. Le llega como notificación y la ve en la app."></textarea>
+          <button class="btn rojo" id="envr">Enviar respuesta</button></form>`);
+        const f = w.querySelector('form'); setTimeout(() => f.querySelector('#resp').focus(), 50);
+        f.onsubmit = e => { e.preventDefault(); const t = f.querySelector('#resp').value.trim(); if (t.length < 2) return;
+          accion(f.querySelector('#envr'), async () => { await api('POST', '/api/admin/comentarios/' + c.id, { respuesta: t }); c.respuesta = t; c.estado = 'respondido'; w.cerrar(); toast('Respuesta enviada.'); comNuevos = C.comentarios.filter(x => x.estado === 'nuevo').length; pintarPest(); pinta(); }); };
+      };
+    });
+  };
+  $('#ft').onchange = pinta; $('#fe').onchange = pinta; pinta();
 };
 
 /* ---------- viajes ---------- */

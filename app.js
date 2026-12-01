@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.2';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.3';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -34,6 +34,7 @@ const I = {
   compartir: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
   escudo: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   alerta: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',
+  idea: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
   lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
   sonido: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
@@ -251,6 +252,7 @@ function abrirMenu() {
       : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
       ${it('#/soporte', 'chat', 'Soporte', r === 'soporte')}
+      ${it('#/comentarios', 'idea', 'Comentarios y sugerencias', r === 'comentarios')}
       <a href="#/promociones" class="${r === 'promociones' ? 'on' : ''}">${ic('regalo')}<span>Promociones</span>${C.promo && !u.promo ? '<i class="punto-nuevo" aria-label="Promoción disponible"></i>' : ''}</a>
       <a href="#/actualizar" class="${r === 'actualizar' ? 'on' : ''}">${ic('descargar')}<span>Actualizar app</span>${S.nueva ? '<i class="punto-nuevo" aria-label="Hay una versión nueva"></i>' : ''}</a>
       <a href="#" data-compartir>${ic('compartir')}<span>Compartir GEAdrive</span></a>
@@ -762,23 +764,34 @@ function vSinPiloto(v) {
   $('#camb').onclick = () => { S.pedido = { paso: 'detalle', ...base, oferta: v.oferta + 2 }; vPedir(); };
 }
 
+// Enlace para que un familiar vea el viaje en vivo, sin descargar la app
+async function compartirSeguimiento(v) {
+  const p = v.piloto || {};
+  let token;
+  try { token = (await api('POST', `/api/viajes/${v.id}/compartir`)).token; } catch (e) { toast(e.message); return; }
+  const url = `${location.origin}/seguir/#${token}`;
+  const texto = `Voy en GEAdrive (${TIPOS[v.tipo].n}) con ${p.nombre || ''}, placa ${p.placa || ''}. Siga mi viaje en vivo aquí:`;
+  if (navigator.share) { try { await navigator.share({ title: 'Mi viaje en GEAdrive', text: texto, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  window.open(`https://wa.me/?text=${encodeURIComponent(texto + ' ' + url)}`, '_blank', 'noopener');
+}
+
 const PASOS = ['aceptado', 'llego', 'en_viaje', 'completado'];
 function vViajePas(v) {
   const p = v.piloto || {};
   const titulo = { aceptado: 'Su piloto va en camino', llego: 'Su piloto llegó', en_viaje: 'En viaje a su destino' }[v.estado] || '';
   const sub = { aceptado: `Espérelo en: ${esc(v.origen.txt)}`, llego: `Antes de subir, dígale su código: <b>${esc(v.codigo)}</b>`, en_viaje: esc(v.destino.txt) }[v.estado] || '';
-  const compartir = `https://wa.me/?text=${encodeURIComponent(`Voy en GEAdrive (${TIPOS[v.tipo].n}) con ${p.nombre || ''}, placa ${p.placa || ''}. De: ${v.origen.txt}. A: ${v.destino.txt}.`)}`;
   app.innerHTML = `<section class="pant">
     <div class="mapa-caja mapa-medio" id="mapa"><div class="mapa-sup">${botonMenu()}<div class="estado-viaje">${ic('reloj')}<div><b id="tit">${titulo}</b><span class="peq" style="color:#5C5F63" id="sub">${sub}</span></div></div></div></div>
     <div class="hoja"><div class="asa"></div><div class="scroll"><div class="sec col">
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
       <div class="fila">${avatar(p)}<div style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><div class="mut peq">${calif(p)} · ${esc(p.vehiculo || '')}${p.color ? ' ' + esc(p.color.toLowerCase()) : ''}</div></div><span class="placa">${esc(p.placa || '')}</span></div>
       <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">${v.descuento ? 'Usted paga' : 'Precio acordado'}</div><b style="font-size:22px">${q(v.precio_final - (v.descuento || 0))}</b><div class="mut peq">${v.descuento ? `en efectivo · bono −${q(v.descuento)}` : 'en efectivo'}</div></div></div>
-      <div class="acciones3"><a href="tel:${esc(p.telefono || '')}">${ic('tel')}Llamar</a><a href="${compartir}" target="_blank" rel="noopener">${ic('compartir')}Compartir viaje</a><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>
+      <div class="acciones3"><a href="tel:${esc(p.telefono || '')}">${ic('tel')}Llamar</a><a href="#" id="seg">${ic('compartir')}Compartir viaje</a><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>
       <p class="mut peq" id="comp">${v.estado === 'en_viaje' ? 'Su recorrido queda registrado como respaldo de seguridad.' : 'Su piloto ve su ubicación mientras lo espera, para encontrarlo más fácil.'}</p>
       <div id="err"></div>
       ${v.estado !== 'en_viaje' ? '<button class="btn borde peq" id="can">Cancelar viaje</button>' : ''}
     </div></div></div>${navP('viajar')}</section>`;
+  $('#seg').onclick = e => { e.preventDefault(); compartirSeguimiento(v); };
   const m = crearMapa($('#mapa'));
   let mp = null, my = null, yo = null;
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
@@ -925,6 +938,54 @@ function editarMensaje(titulo, texto, sop) {
   $('form', c).onsubmit = e => { e.preventDefault(); const m = t.value.trim() + `\n— App GEAdrive ${VERSION_APP}`; cerrar(); location.href = `https://wa.me/502${sop}?text=${encodeURIComponent(m)}`; };
 }
 
+/* ---------- comentarios y sugerencias ---------- */
+const TIPOS_COM = [['sugerencia', 'idea', 'Sugerencia'], ['comentario', 'chat', 'Comentario'], ['problema', 'alerta', 'Problema'], ['felicitacion', 'estrella', 'Felicitación']];
+async function vComentarios() {
+  const u = S.sesion.usuario, piloto = u.rol === 'piloto';
+  let tipo = 'sugerencia', estrellas = 0;
+  const ayuda = { sugerencia: piloto ? '¿Qué le ayudaría a conseguir más viajes o trabajar mejor?' : '¿Qué le gustaría que GEAdrive tuviera o hiciera mejor?', comentario: 'Cuéntenos lo que quiera sobre GEAdrive.', problema: 'Describa qué pasó y cuándo. Si es urgente, use Soporte por WhatsApp.', felicitacion: piloto ? '¿Qué le gusta de trabajar con GEAdrive?' : '¿Qué le gustó? Si fue un piloto, díganos su nombre o placa.' };
+  app.innerHTML = `<section class="pant">${cab('Comentarios y sugerencias')}<div class="scroll"><div class="sec col" style="padding-bottom:24px">
+    <p class="mut">Su opinión nos ayuda a mejorar GEAdrive. Leemos cada mensaje y le respondemos aquí mismo.</p>
+    <form class="col" id="f" style="gap:14px">
+      <div class="tipos-com" role="radiogroup" aria-label="Tipo de mensaje">${TIPOS_COM.map(([k, i, t]) => `<button type="button" role="radio" class="tipo-com${k === tipo ? ' on' : ''}" data-t="${k}" aria-checked="${k === tipo}">${ic(i)}<span>${t}</span></button>`).join('')}</div>
+      <div><label class="etq-campo" for="txt" id="ay">${ayuda[tipo]}</label>
+      <textarea class="inp" id="txt" maxlength="1000" placeholder="Escriba aquí…" style="height:140px;padding:12px 14px;resize:vertical;font-weight:500;line-height:1.45;margin-top:8px"></textarea>
+      <div class="mut peq" style="text-align:right;margin-top:4px"><span id="cnt">0</span>/1000</div></div>
+      <div><span class="etq-campo">¿Cómo califica GEAdrive? <span class="mut">(opcional)</span></span>
+      <div class="estrellas-com" id="est">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-n="${n}" aria-label="${n} estrella${n > 1 ? 's' : ''}">★</button>`).join('')}</div></div>
+      <div id="err"></div>
+      <button class="btn rojo" id="env">Enviar</button>
+    </form>
+    <div id="mios"></div>
+  </div></div></section>`;
+  const txt = $('#txt');
+  txt.oninput = () => { $('#cnt').textContent = txt.value.length; };
+  $$('.tipo-com', app).forEach(b => b.onclick = () => { tipo = b.dataset.t; $$('.tipo-com', app).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); $('#ay').textContent = ayuda[tipo]; });
+  const pintarEst = () => $$('#est button', app).forEach(b => b.classList.toggle('on', +b.dataset.n <= estrellas));
+  $$('#est button', app).forEach(b => b.onclick = () => { estrellas = estrellas === +b.dataset.n ? 0 : +b.dataset.n; pintarEst(); });
+  $('#f').onsubmit = e => { e.preventDefault(); $('#err').innerHTML = '';
+    if (txt.value.trim().length < 5) { $('#err').innerHTML = '<div class="error">Escriba su mensaje (al menos unas palabras).</div>'; txt.focus(); return; }
+    conBoton($('#env'), async () => {
+      try { await api('POST', '/api/comentarios', { tipo, texto: txt.value.trim(), calificacion: estrellas || null });
+        txt.value = ''; $('#cnt').textContent = '0'; estrellas = 0; pintarEst(); toast('¡Gracias! Recibimos su mensaje.'); cargar(); }
+      catch (er) { $('#err').innerHTML = `<div class="error">${esc(er.message)}</div>`; }
+    });
+  };
+  const nombreTipo = k => (TIPOS_COM.find(x => x[0] === k) || [, , 'Mensaje'])[2];
+  async function cargar() {
+    try {
+      const j = await api('GET', '/api/comentarios');
+      if (!j.comentarios.length) { $('#mios').innerHTML = ''; return; }
+      $('#mios').innerHTML = `<p class="etq" style="margin-top:8px">Mis mensajes</p>${j.comentarios.map(c => `<div class="tarjeta com-item">
+        <div class="fila" style="justify-content:space-between"><b>${nombreTipo(c.tipo)}</b><span class="mut peq">${fecha(c.creado)}</span></div>
+        <p style="margin-top:6px;white-space:pre-wrap">${esc(c.texto)}</p>
+        ${c.respuesta ? `<div class="com-resp"><b>Respuesta de GEAdrive</b><p>${esc(c.respuesta)}</p></div>` : `<p class="mut peq" style="margin-top:8px">${c.estado === 'nuevo' ? 'Enviado' : 'Leído por GEAdrive'}</p>`}
+      </div>`).join('')}`;
+    } catch { }
+  }
+  cargar();
+}
+
 /* ---------- actualizaciones ---------- */
 const APK_URL = 'https://github.com/gea-drive/gea-drive.github.io/releases/latest/download/gea-drive.apk';
 const verNum = v => String(v || '0').split('.').map(Number).reduce((a, n, i) => a + (n || 0) * [1e6, 1e3, 1][i], 0);
@@ -1024,7 +1085,7 @@ function vSeguridad() {
   app.innerHTML = `<section class="pant">${cab('Seguridad')}<div class="scroll"><div class="sec">
     <div class="op"><span class="ic">${ic('escudo')}</span><span><b>Código de seguridad</b><small>${piloto ? 'Pida el código de 4 números antes de iniciar cada viaje. Sin código, no inicie.' : 'Dé su código de 4 números solo al piloto asignado, al subir. Revise que la placa coincida.'}</small></span></div>
     <div class="op"><span class="ic">${ic('usuario')}</span><span><b>Pilotos verificados en persona</b><small>GEAdrive revisa DPI, licencia, tarjeta de circulación y vehículo antes de activar a cada piloto.</small></span></div>
-    <div class="op"><span class="ic">${ic('compartir')}</span><span><b>Compartir el viaje</b><small>Durante el viaje puede enviar los datos del piloto y la placa a un familiar por WhatsApp.</small></span></div>
+    <div class="op"><span class="ic">${ic('compartir')}</span><span><b>Compartir el viaje en vivo</b><small>Envíe a un familiar un enlace para que vea en el mapa, en tiempo real, por dónde va su viaje. No necesita tener la app.</small></span></div>
     <div class="op"><span class="ic">${ic('pin')}</span><span><b>Recorrido registrado</b><small>Cada viaje guarda su recorrido como respaldo ante cualquier reclamo. Se borra a los 90 días.</small></span></div>
     <a class="op" href="tel:110"><span class="ic">${ic('alerta')}</span><span><b>Emergencia: PNC 110</b><small>Llame si se siente en peligro.</small></span></a>
   </div></div></section>`;
@@ -1336,6 +1397,7 @@ function render() {
   if (r === 'cuenta') return vCuenta();
   if (r === 'actualizar') return vActualizar();
   if (r === 'soporte') return vSoporte();
+  if (r === 'comentarios') return vComentarios();
   if (r === 'promociones') return vPromo();
   if (r === 'seguridad') return vSeguridad();
   if (r === 'notificaciones') return vNotificaciones();

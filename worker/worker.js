@@ -12,7 +12,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '3.2';
+const VERSION = '3.3';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -152,6 +152,70 @@ function publico(u) {
     calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
 }
 
+// ---------- comentarios y sugerencias de pasajeros y pilotos ----------
+const TIPOS_COMENTARIO = ['sugerencia', 'comentario', 'problema', 'felicitacion'];
+async function enviarComentario(req, env, u) {
+  const b = await cuerpoJson(req);
+  const tipo = TIPOS_COMENTARIO.includes(b.tipo) ? b.tipo : falla('Elija el tipo de mensaje.');
+  const txt = texto(b.texto, 5, 1000, 'su mensaje');
+  const cal = b.calificacion == null || b.calificacion === '' ? null : Math.round(Number(b.calificacion));
+  if (cal != null && !(cal >= 1 && cal <= 5)) falla('La calificación va de 1 a 5 estrellas.');
+  const n = await env.DB.prepare('SELECT COUNT(*) n FROM comentarios WHERE usuario_id = ? AND creado > ?').bind(u.id, ahora() - DIA).first();
+  if (n.n >= 5) falla('Ya nos envió varios mensajes hoy. Gracias, los estamos leyendo. Intente mañana.', 429, 'intentos');
+  const id = crypto.randomUUID();
+  await env.DB.prepare('INSERT INTO comentarios (id, usuario_id, rol, tipo, texto, calificacion, creado) VALUES (?,?,?,?,?,?,?)').bind(id, u.id, u.rol, tipo, txt, cal, ahora()).run();
+  const admins = await env.DB.prepare("SELECT id FROM usuarios WHERE rol = 'admin'").all();
+  const et = { sugerencia: 'Nueva sugerencia', comentario: 'Nuevo comentario', problema: 'Reporte de problema', felicitacion: 'Nueva felicitación' }[tipo];
+  await notificar(env, (admins.results || []).map(x => x.id), { titulo: et, cuerpo: `${String(u.nombre).split(' ')[0]} (${u.rol}): ${txt.slice(0, 110)}`, url: '/admin/#comentarios', tag: 'coment-' + id });
+  return { cuerpo: { ok: true, id } };
+}
+async function misComentarios(env, u) {
+  const r = await env.DB.prepare('SELECT id, tipo, texto, calificacion, estado, respuesta, respondido_ts, creado FROM comentarios WHERE usuario_id IN (SELECT id FROM usuarios WHERE telefono = ?) ORDER BY creado DESC LIMIT 30').bind(u.telefono).all();
+  return { cuerpo: { ok: true, comentarios: r.results || [] } };
+}
+
+// ---------- seguimiento en vivo para un familiar (enlace público, sin cuenta) ----------
+const SEGUIR_FIN_MIN = 30;   // el enlace muestra el viaje terminado 30 minutos más y luego deja de funcionar
+async function compartirViaje(env, u, id) {
+  const v = await env.DB.prepare('SELECT id, pasajero_id, estado, seguir FROM viajes WHERE id = ?').bind(id).first();
+  if (!v || v.pasajero_id !== u.id) falla('Viaje no encontrado.', 404, 'viaje');
+  if (!ACTIVOS.includes(v.estado)) falla('Solo puede compartir un viaje que está en curso.', 409, 'estado');
+  let t = v.seguir;
+  if (!t) {
+    const b = crypto.getRandomValues(new Uint8Array(18));
+    t = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    await env.DB.prepare('UPDATE viajes SET seguir = ? WHERE id = ?').bind(t, id).run();
+    await bitacora(env, u.id, id, 'viaje_compartido', null);
+  }
+  return { cuerpo: { ok: true, token: t } };
+}
+
+async function seguirViaje(env, token) {
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE seguir = ?').bind(token).first();
+  if (!v) falla('Este enlace no existe.', 404, 'enlace');
+  const fin = v.fin_ts || null;
+  if (!ACTIVOS.includes(v.estado) && (!fin || fin < ahora() - SEGUIR_FIN_MIN * MIN)) falla('Este viaje ya terminó y el enlace dejó de funcionar.', 410, 'terminado');
+  const pl = v.piloto_id ? await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(v.piloto_id).first() : null;
+  const pa = await env.DB.prepare('SELECT nombre FROM usuarios WHERE id = ?').bind(v.pasajero_id).first();
+  const out = {
+    estado: v.estado, tipo: v.tipo, cancelado_por: v.cancelado_por || null,
+    pasajero: String(pa?.nombre || '').split(' ')[0],
+    origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
+    aceptado_ts: v.aceptado_ts, llego_ts: v.llego_ts, inicio_ts: v.inicio_ts, fin_ts: fin, ahora: ahora()
+  };
+  if (pl) {
+    out.piloto = { id: pl.foto ? pl.id : null, nombre: pl.nombre, vehiculo: pl.vehiculo, color: pl.color || null, placa: pl.placa, verificado: !!pl.verificado,
+      calificacion: pl.calif_n ? Math.round(pl.calif_suma / pl.calif_n * 10) / 10 : null };
+    if (ACTIVOS.includes(v.estado) && pl.lat != null && pl.ubic_ts > ahora() - UBIC_VIGENTE) out.piloto.ubicacion = { lat: pl.lat, lng: pl.lng, ts: pl.ubic_ts };
+  }
+  // recorrido ya hecho durante el viaje (solo desde que subió el pasajero)
+  if (v.inicio_ts) {
+    const r = await env.DB.prepare("SELECT lat, lng FROM recorrido WHERE viaje_id = ? AND quien = 'piloto' AND ts >= ? ORDER BY ts LIMIT 400").bind(v.id, v.inicio_ts).all();
+    out.recorrido = (r.results || []).map(x => [x.lat, x.lng]);
+  }
+  return { cuerpo: { ok: true, viaje: out } };
+}
+
 // ---------- mantenimiento ligero ----------
 // Limpieza automática (como máximo una vez por hora): recorridos de más de 90 días y sesiones vencidas
 const RECORRIDO_DIAS = 90;
@@ -184,6 +248,8 @@ const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS archivos (usuario_id TEXT NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('perfil','vehiculo','dpi','licencia')), mime TEXT NOT NULL, datos TEXT NOT NULL, creado INTEGER NOT NULL, PRIMARY KEY (usuario_id, tipo))`,
   `CREATE TABLE IF NOT EXISTS llaves (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), alg INTEGER NOT NULL, jwk TEXT NOT NULL, contador INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, usado INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ix_llaves_usr ON llaves(usuario_id)`,
+  `CREATE TABLE IF NOT EXISTS comentarios (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), rol TEXT, tipo TEXT NOT NULL, texto TEXT NOT NULL, calificacion INTEGER, estado TEXT NOT NULL DEFAULT 'nuevo', respuesta TEXT, respondido_ts INTEGER, creado INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ix_comentarios_usuario ON comentarios(usuario_id, creado)`,
   `CREATE TABLE IF NOT EXISTS retos (reto TEXT PRIMARY KEY, tipo TEXT NOT NULL, usuario_id TEXT, datos TEXT, creado INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS pagos (id TEXT PRIMARY KEY, piloto_id TEXT NOT NULL REFERENCES usuarios(id), monto REAL NOT NULL, nota TEXT, anulado INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL)`,
@@ -199,9 +265,10 @@ async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
+  await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS ix_viajes_seguir ON viajes(seguir)').run();
   await cargarAjustes(env, true);
   // viajes completados antes de guardar la comisión por viaje
   await env.DB.prepare("UPDATE viajes SET comision = ROUND(precio_final * ? ) / 100.0 WHERE estado = 'completado' AND comision IS NULL").bind(comisionPct(env)).run();
@@ -231,6 +298,8 @@ async function ruta(req, env, url) {
   const mf = p.match(/^\/api\/foto\/([0-9a-f-]{36})$/);
   if (m === 'GET' && mf) return foto(env, mf[1], 'perfil');
   if (m === 'POST' && p === '/api/admin/entrar') return adminEntrar(req, env);
+  const ms = p.match(/^\/api\/seguir\/([\w-]{20,40})$/);
+  if (m === 'GET' && ms) return seguirViaje(env, ms[1]);
 
   const u = await usuarioDe(req, env);
   if (m === 'GET' && p === '/api/yo') return { cuerpo: { ok: true, usuario: publico(u), comision: comisionPct(env) } };
@@ -255,6 +324,8 @@ async function ruta(req, env, url) {
     return { cuerpo: { ok: true, enviados: r.filter(x => x >= 200 && x < 300).length, total: r.length } };
   }
   if (m === 'POST' && p === '/api/modo') return cambiarModo(req, env, u);
+  if (m === 'POST' && p === '/api/comentarios') return enviarComentario(req, env, u);
+  if (m === 'GET' && p === '/api/comentarios') return misComentarios(env, u);
   if (m === 'POST' && p === '/api/promo') return canjearPromo(req, env, u);
   if (m === 'POST' && p === '/api/correo/enviar') return correoEnviar(req, env, u);
   if (m === 'POST' && p === '/api/correo/confirmar') return correoConfirmar(req, env, u);
@@ -281,6 +352,7 @@ async function ruta(req, env, url) {
     if (m === 'POST' && accion === 'ofertar') return ofertar(req, env, u, id);
     if (m === 'POST' && accion === 'estado') return cambiarEstado(req, env, u, id);
     if (m === 'POST' && accion === 'ubicacion') return ubicacionPasajero(req, env, u, id);
+    if (m === 'POST' && accion === 'compartir') return compartirViaje(env, u, id);
   }
   if (m === 'POST' && p === '/api/piloto/estado') return pilotoEstado(req, env, u);
   // el servicio nativo del APK se identifica: ya avisa con su propia alarma, así que no se duplica la notificación
@@ -960,6 +1032,26 @@ async function movimientosPiloto(env, u) {
 // ---------- administración ----------
 async function admin(req, env, u, p, url) {
   const m = req.method, pct = comisionPct(env), t = ahora(), hoy = inicioDiaGT(t);
+  if (m === 'GET' && p === '/api/admin/comentarios') {
+    const r = await env.DB.prepare('SELECT c.*, u.nombre, u.telefono, u.placa FROM comentarios c JOIN usuarios u ON u.id = c.usuario_id ORDER BY CASE c.estado WHEN \'nuevo\' THEN 0 ELSE 1 END, c.creado DESC LIMIT 200').all();
+    const nuevos = await env.DB.prepare("SELECT COUNT(*) n FROM comentarios WHERE estado = 'nuevo'").first();
+    return { cuerpo: { ok: true, nuevos: nuevos.n, comentarios: r.results || [] } };
+  }
+  const mcom = p.match(/^\/api\/admin\/comentarios\/([0-9a-f-]{36})$/);
+  if (m === 'POST' && mcom) {
+    const b = await cuerpoJson(req);
+    const c = await env.DB.prepare('SELECT * FROM comentarios WHERE id = ?').bind(mcom[1]).first();
+    if (!c) falla('Mensaje no encontrado.', 404, 'comentario');
+    const resp = b.respuesta == null ? null : texto(b.respuesta, 2, 1000, 'la respuesta');
+    if (resp) {
+      await env.DB.prepare("UPDATE comentarios SET estado = 'respondido', respuesta = ?, respondido_ts = ? WHERE id = ?").bind(resp, t, c.id).run();
+      await notificar(env, [c.usuario_id], { titulo: 'GEAdrive respondió su mensaje', cuerpo: resp.slice(0, 140), url: '/#/comentarios', tag: 'coment-' + c.id });
+    } else {
+      const est = ['nuevo', 'leido', 'archivado'].includes(b.estado) ? b.estado : falla('Estado inválido.');
+      await env.DB.prepare('UPDATE comentarios SET estado = ? WHERE id = ?').bind(est, c.id).run();
+    }
+    return { cuerpo: { ok: true } };
+  }
   if (m === 'GET' && p === '/api/admin/resumen') {
     const uno = (sql, ...a) => env.DB.prepare(sql).bind(...a).first();
     const comp = await uno("SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total, COALESCE(SUM(comision),0) com FROM viajes WHERE estado = 'completado' AND fin_ts >= ?", hoy);
