@@ -72,6 +72,12 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Pide el permiso de ubicación cuando la página lo solicita (delegación de ubicación) -->
+        <activity
+            android:name="com.google.androidbrowserhelper.locationdelegation.PermissionRequestActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.geadrive.app.fileprovider"
@@ -82,7 +88,7 @@
 
         <!-- Notificaciones: Chrome las entrega como notificaciones de la app GEA Drive -->
         <service
-            android:name="com.google.androidbrowserhelper.trusted.DelegationService"
+            android:name=".DelegationService"
             android:enabled="true"
             android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_notificacion" />

@@ -35,7 +35,8 @@ public class PuenteActivity extends Activity {
         p.edit().putString("token", token).apply();
 
         java.util.ArrayList<String> faltan = new java.util.ArrayList<>();
-        if (checkSelfPermissionCompat(Manifest.permission.ACCESS_FINE_LOCATION)) faltan.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        // Android 12+: la ubicación precisa solo se puede pedir junto con la aproximada
+        if (checkSelfPermissionCompat(Manifest.permission.ACCESS_FINE_LOCATION)) { faltan.add(Manifest.permission.ACCESS_FINE_LOCATION); faltan.add(Manifest.permission.ACCESS_COARSE_LOCATION); }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermissionCompat("android.permission.POST_NOTIFICATIONS")) faltan.add("android.permission.POST_NOTIFICATIONS");
         if (faltan.isEmpty() || Build.VERSION.SDK_INT < 23) { arrancar(); return; }
         requestPermissions(faltan.toArray(new String[0]), PERMISOS);
