@@ -1099,7 +1099,7 @@ async function aceptarOferta(req, env, u, id) {
     env.DB.prepare("UPDATE ofertas SET estado = 'rechazada' WHERE viaje_id = ? AND id <> ? AND estado = 'pendiente'").bind(id, o.id),
     env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE piloto_id = ? AND estado = 'pendiente'").bind(o.piloto_id)
   ]);
-  if (u.bono > 0) {   // aplica el bono de bienvenida: el pasajero paga menos y GEAdrive se lo abona al piloto
+  if (u.bono > 0 && comisionPct(env) > 0) {   // aplica el bono de bienvenida solo cuando el piloto ya paga comisión (con 0 % el bono queda guardado): el pasajero paga menos y GEAdrive se lo abona al piloto
     const d = Math.min(u.bono, promoConfig().por_viaje || u.bono, Math.max(0, o.monto - 1));
     if (d > 0) await env.DB.batch([
       env.DB.prepare('UPDATE viajes SET descuento = ? WHERE id = ?').bind(d, id),
