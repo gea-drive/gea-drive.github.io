@@ -122,5 +122,5 @@ export async function verificarGoogle(credencial, clienteId) {
   if (!['accounts.google.com', 'https://accounts.google.com'].includes(dat.iss)) mal('Emisor inválido');
   if (!dat.exp || dat.exp * 1000 < Date.now()) mal('Credencial vencida');
   if (!dat.sub) mal('Credencial incompleta');
-  return { sub: String(dat.sub), email: dat.email || '', nombre: dat.given_name || dat.name || '', apellido: dat.family_name || '' };
+  return { sub: String(dat.sub), email: dat.email || '', email_verificado: dat.email_verified === true || dat.email_verified === 'true', nombre: dat.given_name || dat.name || '', apellido: dat.family_name || '' };
 }

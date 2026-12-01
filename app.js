@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.8';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.9';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -475,7 +475,7 @@ function vTelefono() {
     try {
       const j = await api('POST', '/api/telefono', { telefono: tel.value });
       S.tmp = { ...(S.tmp || {}), telefono: tel.value.replace(/\D/g, '') };
-      if (!j.existe && C.verificacion) { if (C.metodo === 'correo') { location.hash = '#/correo'; return; } return pedirCodigo('registro', $('#err')); }
+      if (!j.existe && C.verificacion && !(S.tmp.google && C.metodo === 'correo')) { if (C.metodo === 'correo') { location.hash = '#/correo'; return; } return pedirCodigo('registro', $('#err')); }
       location.hash = j.existe ? '#/pin' : '#/nuevo';
     } catch (e) { errorEn($('#err'), e); }
   }); };

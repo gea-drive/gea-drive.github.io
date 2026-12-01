@@ -12,6 +12,8 @@ database_name = "gea-drive"
 ORIGENES = "https://gea-drive.github.io"
 COMISION = "10"
 # ID de cliente de Google para "Continuar con Google" (no es secreto)
+# Programa de Gmail (Apps Script) que envía los códigos por correo. La clave va como secreto CORREO_CLAVE en Cloudflare.
+CORREO_URL = "https://script.google.com/macros/s/AKfycby424PVN66HIuYPl8sL1HXdhXZhIvSqaEke1jeR7cTP0Tn8Qoq9xTSITsREb5j02nAB/exec"
 GOOGLE_CLIENT_ID = "1038450021735-96l4atueptk0eh7v7u0pf4blm26e55jj.apps.googleusercontent.com"
 
 # La clave del panel administrativo NO va aquí: se guarda como secreto ADMIN_CLAVE en Cloudflare.

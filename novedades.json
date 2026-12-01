@@ -1,12 +1,12 @@
 {
-  "version": "3.8",
+  "version": "3.9",
   "fecha": "2026-12-01",
   "apk_minima": "3.0",
   "cambios": [
+    "Código de verificación por correo al crear la cuenta y para recuperar el PIN",
+    "Quien entra con Google no necesita código: Google ya verificó su correo",
     "Continuar con Google: entre con su cuenta de Gmail y solo confirme su número",
     "Ubicación más precisa con poca señal: la app espera la mejor lectura del GPS y le avisa si la señal es débil",
-    "Aviso de «Sin internet» y reintentos automáticos cuando la señal es mala",
-    "El botón de GPS ya no queda tapado en la pantalla de inicio",
-    "Precios claros: desde Q10 dentro de la misma zona y de Q5 en Q5 según la distancia"
+    "Aviso de «Sin internet» y reintentos automáticos cuando la señal es mala"
   ]
 }

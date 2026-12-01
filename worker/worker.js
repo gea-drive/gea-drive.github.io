@@ -13,7 +13,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '3.8';
+const VERSION = '3.9';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -566,8 +566,10 @@ async function registro(req, env) {
   const existe = await env.DB.prepare('SELECT id FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
   if (existe) falla('Ese teléfono ya tiene una cuenta. Use "Entrar".', 409, 'existe');
   let verificado = 0, correo = null;
-  if (verificacionActiva(env)) { const d = await usarTelVerificado(env, b.verificado, tel, 'registro'); correo = d.correo || null; verificado = d.correo ? 0 : 1; }
   const g = b.google ? await usarTicketGoogle(env, b.google) : null;
+  // con verificación por correo, quien entra con Google ya tiene su correo verificado por Google: no necesita otro código
+  const googleOk = g && g.email && g.email_verificado && metodoVerificacion(env) === 'correo';
+  if (verificacionActiva(env) && !googleOk) { const d = await usarTelVerificado(env, b.verificado, tel, 'registro'); correo = d.correo || null; verificado = d.correo ? 0 : 1; }
   const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
   await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, verificado, correo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, verificado, correo || (g && g.email ? g.email.toLowerCase() : null), ahora()).run();
