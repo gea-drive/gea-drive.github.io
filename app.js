@@ -466,7 +466,8 @@ async function pedirCodigoGoogle() {
 function vCodigoGoogle() {
   const t = S.tmp; if (!t || !t.google || !t.destino) { location.hash = '#/'; return; }
   app.innerHTML = `<section class="pant">${cab('Confirme su correo', '')}<div class="scroll"><form class="pad col" id="f" novalidate>
-    <p class="mut">Le enviamos un código de 6 números a su correo <b style="color:var(--blanco)">${esc(t.destino)}</b>. Si no lo ve, revise Spam o Promociones.</p>
+    <p class="mut">Le enviamos un código de 6 números a su correo <b style="color:var(--blanco)">${esc(t.destino)}</b>.</p>
+    ${AVISO_SPAM}
     <input class="inp pin codigo6" id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Código de 6 números">
     <div id="err"></div>
     <button class="btn rojo" id="ok">Verificar</button>
@@ -577,10 +578,12 @@ function vCorreoNuevo() {
   setTimeout(() => $('#cor') && $('#cor').focus(), 200);
   $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), () => pedirCodigo('registro', $('#err'), $('#cor').value.trim())); };
 }
+const AVISO_SPAM = `<div class="aviso-spam"><b>¿No le llegó el código?</b><span>Revise <b>Spam</b> o <b>Correo no deseado</b> y también <b>Promociones</b>. Busque un correo de <b>GEAdrive</b>. Si está en Spam, toque <b>«No es spam»</b> para que los próximos lleguen a su bandeja.</span></div>`;
 function vCodigo() {
   const t = S.tmp; if (!t || !t.telefono || !t.motivo) { location.hash = '#/telefono'; return; }
   app.innerHTML = `<section class="pant">${cab('Código de verificación', t.motivo === 'pin' ? 'pin' : 'telefono')}<div class="scroll"><form class="pad col" id="f" novalidate>
-    <p class="mut">${t.metodo === 'correo' ? `Le enviamos un código de 6 números a su correo <b style="color:var(--blanco)">${esc(t.destino)}</b>. Si no lo ve, revise Spam o Promociones.` : `Le enviamos un código de 6 números por WhatsApp al <b style="color:var(--blanco)">${esc(telTxt(t.telefono))}</b>.`}</p>
+    <p class="mut">${t.metodo === 'correo' ? `Le enviamos un código de 6 números a su correo <b style="color:var(--blanco)">${esc(t.destino)}</b>.` : `Le enviamos un código de 6 números por WhatsApp al <b style="color:var(--blanco)">${esc(telTxt(t.telefono))}</b>.`}</p>
+    ${t.metodo === 'correo' ? AVISO_SPAM : ''}
     <input class="inp pin codigo6" id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Código de 6 números">
     <div id="err"></div>
     <button class="btn rojo" id="ok">Verificar</button>
