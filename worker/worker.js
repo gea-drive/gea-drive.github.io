@@ -192,7 +192,7 @@ async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await cargarAjustes(env, true);
@@ -273,6 +273,8 @@ async function ruta(req, env, url) {
     if (m === 'POST' && accion === 'ubicacion') return ubicacionPasajero(req, env, u, id);
   }
   if (m === 'POST' && p === '/api/piloto/estado') return pilotoEstado(req, env, u);
+  // el servicio nativo del APK se identifica: ya avisa con su propia alarma, así que no se duplica la notificación
+  if (req.headers.get('X-GEA-Fondo') === '1' && u.rol === 'piloto') await env.DB.prepare('UPDATE usuarios SET fondo_ts = ? WHERE id = ?').bind(ahora(), u.id).run();
   if (m === 'GET' && p === '/api/piloto/solicitudes') return solicitudes(env, u);
   if (m === 'GET' && p === '/api/piloto/resumen') return resumenPiloto(env, u);
   if (m === 'GET' && p === '/api/piloto/saldo') return movimientosPiloto(env, u);
@@ -573,7 +575,7 @@ async function pedirViaje(req, env, u) {
     .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(distCalle * 100) / 100, oferta, codigo4(), ahora()).run();
   await bitacora(env, u.id, id, 'viaje_pedido', `${tipo} Q${oferta}`);
   // aviso a los pilotos libres y cercanos de ese tipo de vehículo
-  const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje'))").bind(tipo, ahora() - UBIC_VIGENTE).all();
+  const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND (fondo_ts IS NULL OR fondo_ts < ?) AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje'))").bind(ahora() - 60000, tipo, ahora() - UBIC_VIGENTE).all();
   const ids = (cerca.results || []).filter(x => km(x.lat, x.lng, o.lat, o.lng) <= RADIO_KM).map(x => x.id);
   await notificar(env, ids, { titulo: `Nueva solicitud · Q${oferta}`, cuerpo: `${o.txt} → ${d.txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: BUSQUEDA_MIN * 60 });
   return detalleViaje(env, u, id, 201);

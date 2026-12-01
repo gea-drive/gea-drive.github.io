@@ -91,7 +91,7 @@ async function api(metodo, ruta, cuerpo) {
 }
 function cerrarSesion(avisar = true) {
   if (avisar && S.sesion) { const ses = S.sesion; quitarAvisos().finally(() => { if (S.sesion === ses || !S.sesion) fetch(API + '/api/salir', { method: 'POST', headers: { Authorization: 'Bearer ' + ses.token } }).catch(() => {}); }); }
-  detenerGeo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null);
+  detenerGeo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
   location.hash = '#/'; render();
 }
 function guardarSesion(token, usuario) { S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); }
@@ -253,7 +253,7 @@ document.addEventListener('click', async e => {
 async function cambiarModo(modo) {
   try {
     const j = await api('POST', '/api/modo', { modo });
-    detenerGeo(); S.pedido = null; guardarSesion(j.token, j.usuario);
+    detenerGeo(); S.pedido = null; guardar('geadrive.fondo', null); guardarSesion(j.token, j.usuario);
     if (avisosEstado() === 'granted') activarAvisos(false);
     toast(modo === 'piloto' ? 'Modo piloto' : 'Modo pasajero');
     location.hash = modo === 'piloto' ? '#/piloto' : '#/viajar'; render();
@@ -273,7 +273,12 @@ function sugerido(tipo, km) { const t = TARIFAS[tipo] || TARIFAS.moto; return Ma
 /* ---------- instalación como app ---------- */
 let pideInstalar = null;
 const DIA_MS = 864e5;
-const enApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const enApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || enApk();
+// ¿Abierta desde la app Android (APK)? La app abre ?app=android o llega con referrer android-app://
+try { if (/[?&]app=android/.test(location.search) || document.referrer.startsWith('android-app://com.geadrive.app')) localStorage.setItem('geadrive.apk', '1'); } catch {}
+function enApk() { try { return localStorage.getItem('geadrive.apk') === '1'; } catch { return false; } }
+// Servicio nativo del piloto (pantalla apagada + alarma de solicitudes), solo dentro del APK
+const intentoPiloto = (accion, token) => `intent://piloto?accion=${accion}${token ? '&token=' + encodeURIComponent(token) : ''}#Intent;scheme=geadrive;package=com.geadrive.app;end`;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pideInstalar = e; });
 window.addEventListener('appinstalled', () => { pideInstalar = null; ocultarBanner(); const b = $('#instalar'); if (b) b.hidden = true; toast('GEAdrive quedó instalada en su teléfono.'); });
 // Si Chrome ofrece instalar, se instala directo; si no (iPhone, WhatsApp, Chrome sin aviso), va a la página de instalación con los pasos
@@ -947,6 +952,7 @@ async function vPiloto() {
   app.innerHTML = `<section class="pant">${cab('Modo piloto')}<div class="scroll"><div class="sec col" style="padding-bottom:20px">
     <div class="conectar"><div><b id="estT">${S.online ? 'Conectado' : 'Desconectado'}</b><div class="mut peq" id="estS">${S.online ? 'Recibiendo solicitudes cercanas' : 'Conéctese para recibir viajes'}</div></div><button class="big-sw ${S.online ? 'on' : ''}" id="sw" aria-label="Conectarse" aria-pressed="${S.online}"></button></div>
     <div class="kpis" id="kp"><div class="kpi"><small>Hoy</small><b>—</b></div><div class="kpi"><small>Viajes</small><b>—</b></div><div class="kpi"><small>Calificación</small><b>—</b></div></div>
+    ${S.online && enApk() ? `<div class="fondo-card"><div>${ic('campana')}<span><b>${leer('geadrive.fondo') ? 'Alarma activa con pantalla apagada' : 'Reciba solicitudes con la pantalla apagada'}</b><small>${leer('geadrive.fondo') ? 'Le sonará una alarma con cada solicitud nueva cerca de usted.' : 'Active la alarma para no perder viajes aunque guarde el teléfono.'}</small></span></div><a class="btn ${leer('geadrive.fondo') ? 'borde' : 'rojo'} peq" id="fondo" href="${intentoPiloto('encender', S.sesion.token)}">${leer('geadrive.fondo') ? 'Reactivar' : 'Activar alarma'}</a></div>` : ''}
     <div id="aviSaldo"></div>
     <div id="sol" class="col"></div>
   </div></div>${navC('piloto')}</section>`;
@@ -983,10 +989,13 @@ async function vPiloto() {
   };
   pintar();
   cada(5000, async () => { await pintar(); });
+  $('#fondo') && ($('#fondo').onclick = () => guardar('geadrive.fondo', true));
   $('#sw').onclick = () => conBoton($('#sw'), async () => {
     const quiere = !S.online, b = { online: quiere };
     if (quiere) { try { const p = await ubicacionActual(); b.lat = p[0]; b.lng = p[1]; S.ultimaUbic = p; } catch (e) { toast(e.message + ' Igual verá las solicitudes, sin distancia.', 5000); } }
-    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); vPiloto(); } catch (e) { toast(e.message); return; }
+    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); } catch (e) { toast(e.message); return; }
+    if (enApk()) { guardar('geadrive.fondo', quiere ? true : null); location.href = intentoPiloto(quiere ? 'encender' : 'apagar', S.sesion.token); }
+    vPiloto();
     if (quiere && avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') toast('Listo: le avisaremos de nuevas solicitudes aunque la app esté cerrada.', 4500); });
   });
 }

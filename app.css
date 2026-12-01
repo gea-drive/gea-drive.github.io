@@ -366,3 +366,9 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .mov .pos{color:#5fd39a}.mov .neg{color:var(--acero2)}
 
 .codigo6{font-size:28px;letter-spacing:.4em;text-align:center}
+
+.fondo-card{background:var(--carbon2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.fondo-card>div{display:flex;gap:12px;align-items:flex-start}
+.fondo-card .ico{color:#ff8a80;margin-top:2px}
+.fondo-card b{display:block;font-size:14.5px}
+.fondo-card small{color:var(--acero);font-size:12.5px}

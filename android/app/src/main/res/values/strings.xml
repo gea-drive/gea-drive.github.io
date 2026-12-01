@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GEAdrive</string>
-    <string name="url_inicio">https://gea-drive.github.io/</string>
+    <string name="url_inicio">https://gea-drive.github.io/?app=android</string>
+    <string name="url_api" translatable="false">https://gea-drive-github-io.geadrive-soporte.workers.dev</string>
     <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://gea-drive.github.io\" } }]</string>
 </resources>
