@@ -7,11 +7,12 @@
 //   GOOGLE_CLIENT_ID → (opcional) ID de cliente OAuth de Google para "Continuar con Google"
 //   WA_TOKEN, WA_TELEFONO_ID → (opcionales) WhatsApp Cloud API para enviar el código de verificación del teléfono
 //   WA_PLANTILLA → (opcional) nombre de la plantilla de autenticación aprobada en Meta. Por defecto codigo_geadrive
+//   CORREO_URL, CORREO_CLAVE → (opcionales) Apps Script de Gmail para enviar el código por correo (si no hay WhatsApp)
 
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '2.6';
+const VERSION = '2.7';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -112,8 +113,9 @@ const tarifasActuales = () => { const t = AJ.tarifas || {}; return Object.fromEn
 // Saldo prepago del piloto: recarga por adelantado y cada viaje completado descuenta la comisión.
 // Puede quedar en negativo solo hasta el límite de crédito; debajo de eso no puede tomar viajes.
 const limiteCredito = () => { const n = Number(AJ.limite_credito); return Number.isFinite(n) && n >= 0 ? n : 25; };
-const verificacionActiva = env => !!(env.WA_TOKEN && env.WA_TELEFONO_ID);
-const ajustesPublicos = env => ({ tarifas: tarifasActuales(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env),
+const metodoVerificacion = env => env.WA_TOKEN && env.WA_TELEFONO_ID ? 'whatsapp' : env.CORREO_URL && env.CORREO_CLAVE ? 'correo' : null;
+const verificacionActiva = env => !!metodoVerificacion(env);
+const ajustesPublicos = env => ({ tarifas: tarifasActuales(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
   recarga: { instrucciones: (AJ.recarga && AJ.recarga.instrucciones) || '', enlace: (AJ.recarga && AJ.recarga.enlace) || '' } });
 
 async function bitacora(env, usuario, viaje, tipo, detalle) {
@@ -141,7 +143,7 @@ const pide = (u, rol) => { if (u.rol !== rol) falla('Esta acción no corresponde
 
 function publico(u) {
   if (!u) return null;
-  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, verificado: !!u.verificado, online: !!u.online,
+  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, verificado: !!u.verificado, correo: u.correo || null, online: !!u.online,
     calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
 }
 
@@ -192,7 +194,7 @@ async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await cargarAjustes(env, true);
@@ -248,6 +250,8 @@ async function ruta(req, env, url) {
     return { cuerpo: { ok: true, enviados: r.filter(x => x >= 200 && x < 300).length, total: r.length } };
   }
   if (m === 'POST' && p === '/api/modo') return cambiarModo(req, env, u);
+  if (m === 'POST' && p === '/api/correo/enviar') return correoEnviar(req, env, u);
+  if (m === 'POST' && p === '/api/correo/confirmar') return correoConfirmar(req, env, u);
   if (m === 'POST' && p === '/api/piloto/registro') return registroPiloto(req, env, u);
   if (m === 'GET' && p === '/api/llave/opciones-registro') return opcionesRegistroLlave(env, u);
   if (m === 'POST' && p === '/api/llave/registrar') return registrarLlave(req, env, u);
@@ -296,12 +300,12 @@ async function registro(req, env) {
   }
   const existe = await env.DB.prepare('SELECT id FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
   if (existe) falla('Ese teléfono ya tiene una cuenta. Use "Entrar".', 409, 'existe');
-  let verificado = 0;
-  if (verificacionActiva(env)) { await usarTelVerificado(env, b.verificado, tel, 'registro'); verificado = 1; }
+  let verificado = 0, correo = null;
+  if (verificacionActiva(env)) { const d = await usarTelVerificado(env, b.verificado, tel, 'registro'); correo = d.correo || null; verificado = d.correo ? 0 : 1; }
   const g = b.google ? await usarTicketGoogle(env, b.google) : null;
   const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
-  await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, verificado, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, verificado, ahora()).run();
+  await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, verificado, correo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, verificado, correo || (g && g.email ? g.email.toLowerCase() : null), ahora()).run();
   await bitacora(env, id, null, 'registro', rol);
   if (rol === 'piloto') await notificar(env, ['admin'], { titulo: 'Nuevo piloto por revisar', cuerpo: `${nombre} · ${vehiculo} · placa ${placa}`, url: '/admin/#pilotos', tag: 'pilotos' });
   const token = await crearSesion(env, id);
@@ -356,17 +360,82 @@ async function enviarCodigo(req, env) {
   if (porIp.n >= 10) falla('Demasiados códigos desde esta conexión. Intente más tarde.', 429, 'intentos');
   const existe = await env.DB.prepare("SELECT COUNT(*) n FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(tel).first();
   if (motivo === 'pin' && !existe.n) falla('Ese número no tiene cuenta en GEAdrive.', 404, 'sin_cuenta');
+  const metodo = metodoVerificacion(env);
+  let correo = null;
+  if (metodo === 'correo') {
+    if (motivo === 'registro') correo = correoValido(b.correo);
+    else {
+      const c = await env.DB.prepare("SELECT correo FROM usuarios WHERE telefono = ? AND correo IS NOT NULL LIMIT 1").bind(tel).first();
+      if (!c) falla('Su cuenta no tiene correo registrado. Escriba a soporte de GEAdrive para restablecer su PIN.', 409, 'sin_correo');
+      correo = c.correo;
+    }
+  }
   const n = new Uint32Array(1); crypto.getRandomValues(n);
   const codigo = String(100000 + (n[0] % 900000));
   await env.DB.prepare('INSERT OR REPLACE INTO retos (reto, tipo, usuario_id, datos, creado) VALUES (?,?,?,?,?)')
-    .bind('tel:' + tel, 'codigo', null, JSON.stringify({ hash: await sha256hex(codigo + ':' + tel), intentos: 0, motivo }), ahora()).run();
+    .bind('tel:' + tel, 'codigo', null, JSON.stringify({ hash: await sha256hex(codigo + ':' + tel), intentos: 0, motivo, correo }), ahora()).run();
+  if (metodo === 'correo') {
+    await enviarCorreoCodigo(env, correo, codigo, motivo);
+    await bitacora(env, null, null, 'codigo_envio', tel);
+    await bitacora(env, null, null, 'codigo_ip', ip);
+    return { cuerpo: { ok: true, reenviar_en: 60, metodo, destino: ocultarCorreo(correo) } };
+  }
   const r = await fetch(`https://graph.facebook.com/v21.0/${env.WA_TELEFONO_ID}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${env.WA_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messaging_product: 'whatsapp', to: '502' + tel, type: 'template', template: { name: env.WA_PLANTILLA || 'codigo_geadrive', language: { code: env.WA_IDIOMA || 'es' },
       components: [{ type: 'body', parameters: [{ type: 'text', text: codigo }] }, { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: codigo }] }] } }) }).catch(() => null);
   if (!r || !r.ok) { console.error('whatsapp', r && r.status, r && await r.text().catch(() => '')); falla('No se pudo enviar el código por WhatsApp. Revise que el número tenga WhatsApp e intente de nuevo.', 502, 'envio'); }
   await bitacora(env, null, null, 'codigo_envio', tel);
   await bitacora(env, null, null, 'codigo_ip', ip);
-  return { cuerpo: { ok: true, reenviar_en: 60 } };
+  return { cuerpo: { ok: true, reenviar_en: 60, metodo, destino: '502 ' + tel.slice(0, 4) + '-' + tel.slice(4) } };
+}
+function correoValido(c) {
+  const s = String(c || '').trim().toLowerCase();
+  if (!/^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,180}\.[a-z]{2,24}$/.test(s)) falla('Escriba un correo electrónico válido.', 400, 'correo');
+  return s;
+}
+const ocultarCorreo = c => { const [a, d] = c.split('@'); return a.slice(0, 2) + '•••@' + d; };
+// El correo sale desde el Gmail de GEAdrive mediante un Apps Script (gratis, hasta 100 correos al día)
+async function enviarCorreoCodigo(env, para, codigo, motivo) {
+  const asunto = `${codigo} es su código de GEAdrive`;
+  const para_que = motivo === 'pin' ? 'restablecer su PIN' : motivo === 'correo' ? 'confirmar su correo' : 'crear su cuenta';
+  const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;background:#141517;color:#F7F8F9;border-radius:16px">
+    <div style="font-size:22px;font-weight:800">GEA<span style="color:#D73A2E">drive</span></div>
+    <p style="color:#B9C0C7;font-size:15px">Su código para ${para_que} es:</p>
+    <div style="font-size:38px;font-weight:800;letter-spacing:8px;background:#2A2D31;border-radius:12px;padding:16px;text-align:center">${codigo}</div>
+    <p style="color:#8C959F;font-size:13px">Vence en 10 minutos. Si usted no lo pidió, ignore este correo. GEAdrive nunca le pedirá este código por teléfono.</p></div>`;
+  const r = await fetch(env.CORREO_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'follow',
+    body: JSON.stringify({ clave: env.CORREO_CLAVE, para, asunto, html, texto: `Su código de GEAdrive para ${para_que} es ${codigo}. Vence en 10 minutos.` }) }).catch(() => null);
+  let ok = false; try { ok = r && r.ok && (await r.json()).ok === true; } catch {}
+  if (!ok) { console.error('correo', r && r.status); falla('No se pudo enviar el código por correo. Revise el correo e intente de nuevo.', 502, 'envio'); }
+}
+// Agregar o cambiar el correo de recuperación de una cuenta (con sesión)
+async function correoEnviar(req, env, u) {
+  if (u.rol === 'admin') falla('No disponible.', 403);
+  if (!env.CORREO_URL || !env.CORREO_CLAVE) falla('El envío de correos todavía no está activado.', 503, 'config');
+  const b = await cuerpoJson(req);
+  const correo = correoValido(b.correo);
+  const n = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'codigo_envio' AND detalle = ? AND ts > ?").bind(u.telefono, ahora() - 15 * MIN).first();
+  if (n.n >= 3) falla('Ya enviamos varios códigos. Espere 15 minutos.', 429, 'intentos');
+  const c = new Uint32Array(1); crypto.getRandomValues(c);
+  const codigo = String(100000 + (c[0] % 900000));
+  await env.DB.prepare('INSERT OR REPLACE INTO retos (reto, tipo, usuario_id, datos, creado) VALUES (?,?,?,?,?)')
+    .bind('correo:' + u.telefono, 'codigo_correo', u.id, JSON.stringify({ hash: await sha256hex(codigo + ':' + correo), intentos: 0, correo }), ahora()).run();
+  await enviarCorreoCodigo(env, correo, codigo, 'correo');
+  await bitacora(env, u.id, null, 'codigo_envio', u.telefono);
+  return { cuerpo: { ok: true, destino: ocultarCorreo(correo) } };
+}
+async function correoConfirmar(req, env, u) {
+  const b = await cuerpoJson(req);
+  const codigo = String(b.codigo || '').replace(/\D/g, '');
+  const r = await env.DB.prepare("SELECT datos, creado FROM retos WHERE reto = ? AND tipo = 'codigo_correo'").bind('correo:' + u.telefono).first();
+  if (!r || r.creado < ahora() - 10 * MIN) falla('El código venció. Pida uno nuevo.', 400, 'vencido');
+  const d = JSON.parse(r.datos);
+  if (d.intentos >= 5) { await env.DB.prepare('DELETE FROM retos WHERE reto = ?').bind('correo:' + u.telefono).run(); falla('Demasiados intentos. Pida un código nuevo.', 429, 'intentos'); }
+  if (!igualSeguro(await sha256hex(codigo + ':' + d.correo), d.hash)) { d.intentos++; await env.DB.prepare('UPDATE retos SET datos = ? WHERE reto = ?').bind(JSON.stringify(d), 'correo:' + u.telefono).run(); falla(`Código incorrecto. Le quedan ${5 - d.intentos} intentos.`, 400, 'codigo'); }
+  await env.DB.prepare('DELETE FROM retos WHERE reto = ?').bind('correo:' + u.telefono).run();
+  await env.DB.prepare("UPDATE usuarios SET correo = ? WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(d.correo, u.telefono).run();
+  await bitacora(env, u.id, null, 'correo_confirmado', null);
+  return { cuerpo: { ok: true, correo: d.correo } };
 }
 async function verificarCodigo(req, env) {
   const b = await cuerpoJson(req);
@@ -380,20 +449,21 @@ async function verificarCodigo(req, env) {
     falla(`Código incorrecto. Le quedan ${5 - d.intentos} intentos.`, 400, 'codigo');
   }
   await env.DB.prepare('DELETE FROM retos WHERE reto = ?').bind('tel:' + tel).run();
-  return { cuerpo: { ok: true, boleto: await nuevoReto(env, 'tel_ok', null, { telefono: tel, motivo: d.motivo }) } };
+  return { cuerpo: { ok: true, boleto: await nuevoReto(env, 'tel_ok', null, { telefono: tel, motivo: d.motivo, correo: d.correo || null }) } };
 }
 async function usarTelVerificado(env, boleto, tel, motivo) {
-  if (!boleto) falla('Verifique su número con el código que le enviamos por WhatsApp.', 400, 'sin_verificar');
+  if (!boleto) falla('Primero confirme el código de verificación que le enviamos.', 400, 'sin_verificar');
   const r = await usarReto(env, boleto, 'tel_ok');
   const d = JSON.parse(r.datos);
   if (d.telefono !== tel || d.motivo !== motivo) falla('La verificación no corresponde a este número.', 400, 'sin_verificar');
+  return d;
 }
 async function nuevoPinConCodigo(req, env) {
   const b = await cuerpoJson(req);
   const tel = telefonoLimpio(b.telefono), pin = pinValido(b.pin);
-  await usarTelVerificado(env, b.boleto, tel, 'pin');
+  const dv = await usarTelVerificado(env, b.boleto, tel, 'pin');
   const sal = hex(crypto.getRandomValues(new Uint8Array(16)));
-  await env.DB.prepare("UPDATE usuarios SET pin_hash = ?, pin_sal = ?, verificado = 1 WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(await hashPin(pin, sal), sal, tel).run();
+  await env.DB.prepare(`UPDATE usuarios SET pin_hash = ?, pin_sal = ?${dv.correo ? '' : ', verificado = 1'} WHERE telefono = ? AND rol IN ('pasajero','piloto')`).bind(await hashPin(pin, sal), sal, tel).run();
   await env.DB.prepare("DELETE FROM sesiones WHERE usuario_id IN (SELECT id FROM usuarios WHERE telefono = ?)").bind(tel).run();
   await env.DB.prepare("DELETE FROM eventos WHERE tipo = 'entrar_fallo' AND detalle LIKE ?").bind('%:' + tel).run();
   const u = await env.DB.prepare("SELECT * FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto') ORDER BY rol = 'pasajero' DESC LIMIT 1").bind(tel).first();
@@ -448,8 +518,8 @@ async function registroPiloto(req, env, u) {
   const datos = { perfil: fotoValida(f.perfil, 'perfil'), vehiculo: fotoValida(f.vehiculo, 'su vehículo'), dpi: fotoValida(f.dpi, 'su DPI'), licencia: fotoValida(f.licencia, 'su licencia') };
   const id = nuevoId(), t = ahora(), nom = `${nombre} ${apellido}`, veh = `${marca} ${modelo}`;
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, color, nacimiento, foto, google_sub, verificado, creado) VALUES (?, 'piloto', ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, 1, ?, ?, ?)")
-      .bind(id, nom, u.telefono, u.pin_hash, u.pin_sal, tipo, veh, placa, color, nac, u.google_sub || null, u.verificado || 0, t),
+    env.DB.prepare("INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, color, nacimiento, foto, google_sub, verificado, correo, creado) VALUES (?, 'piloto', ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)")
+      .bind(id, nom, u.telefono, u.pin_hash, u.pin_sal, tipo, veh, placa, color, nac, u.google_sub || null, u.verificado || 0, u.correo || null, t),
     ...FOTOS.map(k => env.DB.prepare('INSERT INTO archivos (usuario_id, tipo, mime, datos, creado) VALUES (?,?,?,?,?)').bind(id, k, 'image/jpeg', datos[k], t))
   ]);
   await bitacora(env, id, null, 'registro', 'piloto');

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#141517">
+<title>Configurar correo · GEAdrive</title><link rel="icon" href="../icon-192.png"><link rel="stylesheet" href="../app.css?v=12">
+<style>.doc{max-width:680px;margin:0 auto;padding:calc(20px + var(--sat)) 20px 48px;display:flex;flex-direction:column;gap:14px}.doc h1{font-size:24px}.doc p,.doc li{color:var(--acero3);font-size:14.5px;line-height:1.5}.doc ol{padding-left:20px;display:flex;flex-direction:column;gap:8px}.doc strong{color:var(--blanco)}
+.paso{background:var(--carbon2);border-radius:16px;padding:16px}.paso h2{font-size:16px;margin-bottom:8px}.paso h2 span{color:var(--rojo2)}
+pre{background:#0d0e10;border-radius:12px;padding:12px;font-size:11.5px;overflow-x:auto;max-height:180px;color:#B9C0C7;white-space:pre}.clave{font-family:monospace;font-size:15px;background:#0d0e10;border-radius:10px;padding:12px;word-break:break-all}</style></head>
+<body><main class="doc">
+<a href="../" style="color:var(--acero2);font-weight:700;text-decoration:none">← GEAdrive</a>
+<h1>Activar códigos por correo</h1>
+<p>Los códigos saldrán gratis desde su Gmail de GEAdrive (hasta 100 correos al día). Hágalo en Chrome con <strong>"Sitio de escritorio"</strong> activado (menú ⋮).</p>
+
+<div class="paso"><h2><span>1.</span> Su clave privada</h2>
+<p>Se creó al azar en este teléfono y no se envía a nadie. La usará en el paso 3 y en el paso 5. <strong>No la comparta.</strong></p>
+<div class="clave" id="clave"></div><button class="btn borde peq" id="cc" style="margin-top:10px">Copiar clave</button></div>
+
+<div class="paso"><h2><span>2.</span> Crear el programa en Google</h2><ol>
+<li>Abra <strong>script.google.com</strong> con la cuenta <strong>geadrive.soporte@gmail.com</strong>.</li>
+<li>Toque <strong>Nuevo proyecto</strong>. Cambie el nombre "Proyecto sin título" por <strong>GEAdrive correos</strong>.</li>
+<li>Borre todo el texto que trae el editor.</li></ol></div>
+
+<div class="paso"><h2><span>3.</span> Pegar el código (ya trae su clave)</h2>
+<button class="btn rojo" id="cp">Copiar código</button>
+<pre id="codigo"></pre>
+<ol><li>Péguelo en el editor y toque el ícono de <strong>Guardar</strong> (disquete).</li>
+<li>Arriba, en la lista de funciones, elija <strong>probar</strong> y toque <strong>Ejecutar</strong>.</li>
+<li>Google pedirá permiso: <strong>Revisar permisos</strong> → elija su cuenta → <strong>Configuración avanzada</strong> → <strong>Ir a GEAdrive correos (no seguro)</strong> → <strong>Permitir</strong>. Es seguro: el programa es suyo.</li>
+<li>Le debe llegar a su Gmail un correo "Prueba GEAdrive".</li></ol></div>
+
+<div class="paso"><h2><span>4.</span> Publicarlo</h2><ol>
+<li>Toque <strong>Implementar → Nueva implementación</strong>.</li>
+<li>En el engranaje de "Tipo", elija <strong>Aplicación web</strong>.</li>
+<li><strong>Ejecutar como:</strong> Yo. <strong>Quién tiene acceso:</strong> Cualquier usuario.</li>
+<li>Toque <strong>Implementar</strong> y copie la <strong>URL de la aplicación web</strong> (termina en /exec).</li></ol></div>
+
+<div class="paso"><h2><span>5.</span> Conectarlo en Cloudflare</h2>
+<p>En Cloudflare → <strong>gea-drive-github-io</strong> → Configuración → <strong>Variables y secretos</strong>, agregue dos de tipo <strong>Secreto</strong>:</p>
+<ol><li><strong>CORREO_URL</strong> = la URL del paso 4.</li><li><strong>CORREO_CLAVE</strong> = su clave del paso 1.</li></ol>
+<p>Toque <strong>Implementar</strong>. Listo: las cuentas nuevas recibirán su código por correo y cualquiera podrá recuperar su PIN.</p></div>
+</main>
+<script>
+(() => {
+  const b = crypto.getRandomValues(new Uint8Array(18));
+  const clave = 'gea-' + [...b].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
+  const codigo = `// GEAdrive · envío de códigos por correo (Apps Script). Clave privada: no la comparta.
+const CLAVE = '${clave}';
+
+function doPost(e) {
+  let d = {};
+  try { d = JSON.parse(e.postData.contents); } catch (x) {}
+  if (d.clave !== CLAVE || !d.para || !d.asunto) return respuesta(false);
+  MailApp.sendEmail({ to: d.para, subject: d.asunto, htmlBody: d.html, body: d.texto, name: 'GEAdrive' });
+  return respuesta(true);
+}
+
+function respuesta(ok) {
+  return ContentService.createTextOutput(JSON.stringify({ ok: ok, restantes: MailApp.getRemainingDailyQuota() }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Ejecútela una vez desde el editor para dar permiso y recibir un correo de prueba
+function probar() {
+  MailApp.sendEmail(Session.getActiveUser().getEmail(), 'Prueba GEAdrive', 'El envío de códigos por correo funciona.');
+}
+`;
+  document.getElementById('clave').textContent = clave;
+  document.getElementById('codigo').textContent = codigo;
+  const copiar = (t, btn, ok) => (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { btn.textContent = ok; }).catch(() => { btn.textContent = 'Mantenga presionado el texto para copiarlo'; });
+  document.getElementById('cc').onclick = e => copiar(clave, e.target, 'Clave copiada ✓');
+  document.getElementById('cp').onclick = e => copiar(codigo, e.target, 'Código copiado ✓');
+})();
+</script></body></html>

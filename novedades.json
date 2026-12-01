@@ -1,10 +1,11 @@
 {
-  "version": "2.6",
+  "version": "2.7",
   "fecha": "2026-11-30",
   "apk_minima": "2.4",
   "cambios": [
-    "Soporte con mensajes listos según su caso, con sus datos y su último viaje, para enviar por WhatsApp",
-    "Opción Actualizar app en el menú, con aviso automático cuando hay una versión nueva",
-    "Confirmación al activar notificaciones: campanita con cheque, tono y letrero"
+    "Verificación con código por correo electrónico al crear la cuenta",
+    "Recuperar el PIN usted mismo con un código a su correo",
+    "Correo de recuperación en Configuración",
+    "Soporte con mensajes listos por WhatsApp"
   ]
 }

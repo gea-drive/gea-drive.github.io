@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '2.6';   // sube 0.1 en cada actualización
+const VERSION_APP = '2.7';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -397,7 +397,7 @@ function vTelefono() {
     try {
       const j = await api('POST', '/api/telefono', { telefono: tel.value });
       S.tmp = { ...(S.tmp || {}), telefono: tel.value.replace(/\D/g, '') };
-      if (!j.existe && C.verificacion) return pedirCodigo('registro', $('#err'));
+      if (!j.existe && C.verificacion) { if (C.metodo === 'correo') { location.hash = '#/correo'; return; } return pedirCodigo('registro', $('#err')); }
       location.hash = j.existe ? '#/pin' : '#/nuevo';
     } catch (e) { errorEn($('#err'), e); }
   }); };
@@ -427,7 +427,7 @@ function vNuevo() {
     <p class="mut">Es nuevo en GEAdrive. Su número: <b style="color:var(--blanco)">${esc(telTxt(t.telefono))}</b></p>
     <div class="flot"><input class="inp" id="nom" autocomplete="given-name" maxlength="30" placeholder=" " value="${esc(t.nombre || '')}"><label for="nom">Nombre</label></div>
     <div class="flot"><input class="inp" id="ape" autocomplete="family-name" maxlength="30" placeholder=" " value="${esc(t.apellido || '')}"><label for="ape">Apellido</label></div>
-    ${t.email ? `<div class="flot"><input class="inp" value="${esc(t.email)}" disabled placeholder=" "><label>Correo electrónico</label></div>` : ''}
+    ${t.email || t.correo ? `<div class="flot"><input class="inp" value="${esc(t.correo || t.email)}" disabled placeholder=" "><label>Correo electrónico${t.correo ? ' · verificado' : ''}</label></div>` : ''}
     <div><label class="l" for="pin">Cree un PIN de 4 a 6 números</label><input class="inp pin" id="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
     <div><label class="l" for="pin2" style="margin-top:0">Repita el PIN</label><input class="inp pin" id="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
     <p class="mut peq">Con el PIN entra si cambia de teléfono. En este teléfono podrá entrar con su huella.</p>
@@ -438,19 +438,33 @@ function vNuevo() {
     if ($('#pin').value !== $('#pin2').value) return errorEn($('#err'), 'Los dos PIN no coinciden.');
     const nombre = `${$('#nom').value.trim()} ${$('#ape').value.trim()}`.trim();
     try { const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, google: t.google || undefined, verificado: t.verificado || undefined }); guardarSesion(j.token, j.usuario); despuesDeEntrar(); }
-    catch (e) { if (e.codigo === 'sin_verificar') { C.verificacion = true; t.nombre = $('#nom').value; t.apellido = $('#ape').value; return pedirCodigo('registro', $('#err')); } errorEn($('#err'), e); }
+    catch (e) { if (e.codigo === 'sin_verificar') { C.verificacion = true; t.nombre = $('#nom').value; t.apellido = $('#ape').value; if (C.metodo === 'correo') { location.hash = '#/correo'; return; } return pedirCodigo('registro', $('#err')); } errorEn($('#err'), e); }
   }); };
 }
 
 // Código de 6 números por WhatsApp: verifica que el número es del usuario (cuenta nueva u olvidó su PIN)
-async function pedirCodigo(motivo, errEl) {
-  try { await api('POST', '/api/codigo/enviar', { telefono: S.tmp.telefono, motivo }); S.tmp.motivo = motivo; S.tmp.enviado = Date.now(); location.hash = '#/codigo'; }
-  catch (e) { errEl ? errorEn(errEl, e) : toast(e.message, 5000); }
+async function pedirCodigo(motivo, errEl, correo) {
+  try {
+    const j = await api('POST', '/api/codigo/enviar', { telefono: S.tmp.telefono, motivo, correo });
+    Object.assign(S.tmp, { motivo, enviado: Date.now(), metodo: j.metodo || 'whatsapp', destino: j.destino || '', correo: correo || S.tmp.correo });
+    location.hash = '#/codigo';
+  } catch (e) { errEl ? errorEn(errEl, e) : toast(e.message, 5000); }
+}
+// Cuenta nueva con verificación por correo: primero el correo, luego el código, luego nombre y PIN
+function vCorreoNuevo() {
+  const t = S.tmp; if (!t || !t.telefono) { location.hash = '#/telefono'; return; }
+  app.innerHTML = `<section class="pant">${cab('Su correo electrónico', 'telefono')}<div class="scroll"><form class="pad col" id="f" novalidate>
+    <p class="mut">Le enviaremos un código para confirmar su cuenta. También le servirá para recuperar su PIN si lo olvida.</p>
+    <div class="flot"><input class="inp" id="cor" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder=" " value="${esc(t.correo || t.email || '')}"><label for="cor">Correo electrónico</label></div>
+    <div id="err"></div><button class="btn rojo" id="ok">Enviar código</button>
+  </form></div></section>`;
+  setTimeout(() => $('#cor') && $('#cor').focus(), 200);
+  $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), () => pedirCodigo('registro', $('#err'), $('#cor').value.trim())); };
 }
 function vCodigo() {
   const t = S.tmp; if (!t || !t.telefono || !t.motivo) { location.hash = '#/telefono'; return; }
   app.innerHTML = `<section class="pant">${cab('Código de verificación', t.motivo === 'pin' ? 'pin' : 'telefono')}<div class="scroll"><form class="pad col" id="f" novalidate>
-    <p class="mut">Le enviamos un código de 6 números por WhatsApp al <b style="color:var(--blanco)">${esc(telTxt(t.telefono))}</b>.</p>
+    <p class="mut">${t.metodo === 'correo' ? `Le enviamos un código de 6 números a su correo <b style="color:var(--blanco)">${esc(t.destino)}</b>. Si no lo ve, revise Spam o Promociones.` : `Le enviamos un código de 6 números por WhatsApp al <b style="color:var(--blanco)">${esc(telTxt(t.telefono))}</b>.`}</p>
     <input class="inp pin codigo6" id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Código de 6 números">
     <div id="err"></div>
     <button class="btn rojo" id="ok">Verificar</button>
@@ -460,7 +474,7 @@ function vCodigo() {
   const re = $('#re');
   const reloj = () => { const s = Math.max(0, 60 - Math.round((Date.now() - t.enviado) / 1000)); if (!re.isConnected) return; re.disabled = s > 0; re.textContent = s > 0 ? `Reenviar código en ${s} s` : 'Reenviar código'; };
   reloj(); cada(1000, reloj);
-  re.onclick = () => conBoton(re, async () => { try { await api('POST', '/api/codigo/enviar', { telefono: t.telefono, motivo: t.motivo }); t.enviado = Date.now(); toast('Le enviamos un código nuevo.'); } catch (e) { errorEn($('#err'), e); } });
+  re.onclick = () => conBoton(re, async () => { try { await api('POST', '/api/codigo/enviar', { telefono: t.telefono, motivo: t.motivo, correo: t.motivo === 'registro' ? t.correo : undefined }); t.enviado = Date.now(); toast('Le enviamos un código nuevo.'); } catch (e) { errorEn($('#err'), e); } });
   const enviar = () => conBoton($('#ok'), async () => {
     try {
       const j = await api('POST', '/api/codigo/verificar', { telefono: t.telefono, codigo: cod.value });
@@ -916,6 +930,7 @@ function vCuenta() {
     ${piloto ? `<div class="op"><span class="ic">${ic(TIPOS[u.tipo]?.ic || 'moto')}</span><span><b>${esc(u.vehiculo || '')}${u.color ? ' · ' + esc(u.color) : ''}</b><small>Placa ${esc(u.placa || '')}</small></span></div>` : ''}
     <p class="etq" style="margin-top:18px">Ingreso</p>
     <button class="op" id="hu" hidden><span class="ic">${ic('huella')}</span><span><b>Ingreso con huella</b><small id="huT">${leer('geadrive.huella') ? 'Activado en este teléfono' : 'Entre sin escribir número ni PIN'}</small></span></button>
+    ${C.metodo === 'correo' ? `<button class="op" id="corr"><span class="ic">${ic('chat')}</span><span><b>Correo de recuperación</b><small>${u.correo ? esc(u.correo) + ' · toque para cambiarlo' : 'Agréguelo para recuperar su PIN usted mismo'}</small></span></button>` : ''}
     <p class="etq" style="margin-top:18px">Preferencias</p>
     <button class="op" id="son"><span class="ic">${ic('sonido')}</span><span><b>Sonido al abrir la app</b><small id="sonT">${sonidoOn() ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'}</small></span></button>
     <a class="op" href="terminos/"><span class="ic">${ic('lista')}</span><span><b>Términos de uso</b><small>Reglas del servicio</small></span></a>
@@ -924,8 +939,27 @@ function vCuenta() {
     <p class="version">GEAdrive versión ${VERSION_APP}</p>
   </div></div></section>`;
   $('#salir').onclick = () => { if (confirmar('¿Cerrar sesión?')) cerrarSesion(); };
+  $('#corr') && ($('#corr').onclick = () => correoRecuperacion());
   $('#son').onclick = () => { const on = !sonidoOn(); try { localStorage.setItem('gd.sonido', on ? '1' : '0'); } catch {} $('#sonT').textContent = on ? 'Activado · toque para silenciar' : 'Silenciado · toque para activar'; if (on) { try { const a = new Audio('sonido-inicio.mp3'); a.volume = .8; a.play().catch(() => {}); } catch {} } };
   llavesPosibles().then(si => { if (!si || !$('#hu')) return; $('#hu').hidden = false; $('#hu').onclick = () => conBoton($('#hu'), async () => { try { await crearLlave(); $('#huT').textContent = 'Activado en este teléfono'; toast('Listo: ya puede entrar con su huella.'); } catch (e) { toast(e.message, 4500); } }); });
+}
+function correoRecuperacion() {
+  const c = document.createElement('div'); c.className = 'cajon abajo';
+  const pinta = paso => {
+    c.innerHTML = `<form class="hoja-modal"><b>Correo de recuperación</b>${paso === 1
+      ? `<p class="mut peq">Le enviaremos un código para confirmarlo.</p><input class="inp" id="cc" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="nombre@gmail.com" value="${esc(S.sesion.usuario.correo || '')}"><div id="ce"></div><button class="btn rojo">Enviar código</button>`
+      : `<p class="mut peq">Escriba el código que le llegó a ${esc(c.dataset.dest)}. Revise también Spam o Promociones.</p><input class="inp pin codigo6" id="cc" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••"><div id="ce"></div><button class="btn rojo">Confirmar</button>`}</form>`;
+    const i = $('#cc', c); setTimeout(() => i.focus(), 250);
+    $('form', c).onsubmit = e => { e.preventDefault(); conBoton($('.btn', c), async () => {
+      try {
+        if (paso === 1) { const j = await api('POST', '/api/correo/enviar', { correo: i.value.trim() }); c.dataset.dest = j.destino; pinta(2); }
+        else { const j = await api('POST', '/api/correo/confirmar', { codigo: i.value }); S.sesion.usuario.correo = j.correo; guardar('geadrive.sesion', S.sesion); cerrar(); toast('Listo: su correo quedó confirmado.'); vCuenta(); }
+      } catch (er) { errorEn($('#ce', c), er); }
+    }); };
+  };
+  const cerrar = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  c.onclick = e => { if (e.target === c) cerrar(); };
+  document.body.append(c); pinta(1); requestAnimationFrame(() => c.classList.add('on'));
 }
 function vSeguridad() {
   const piloto = S.sesion.usuario.rol === 'piloto';
@@ -1232,6 +1266,7 @@ function render() {
     if (r === 'pin') return vPin();
     if (r === 'nuevo') return vNuevo();
     if (r === 'codigo') return vCodigo();
+    if (r === 'correo') return vCorreoNuevo();
     if (r === 'nuevo-pin') return vNuevoPin();
     return vBienvenida();
   }
@@ -1260,9 +1295,9 @@ window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
-function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; }
+function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; }
 aplicarAjustes(leer('geadrive.ajustes'));
-if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion }); } }).catch(() => {});
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion }); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 render();
 setTimeout(revisarActualizacion, 4000);
