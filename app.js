@@ -453,12 +453,43 @@ async function conGoogle(credential) {
     const j = await api('POST', '/api/google', { credential });
     if (j.token) { guardarSesion(j.token, j.usuario); return despuesDeEntrar(); }
     S.tmp = { google: j.boleto, nombre: j.nombre, apellido: j.apellido, email: j.email };
+    // cuenta nueva: primero el código que llega al correo y después el teléfono
+    if (C.verificacion && C.metodo === 'correo') { await pedirCodigoGoogle(); return; }
     location.hash = '#/telefono';
   } catch (e) { toast(e.message, 5000); }
+}
+async function pedirCodigoGoogle() {
+  const j = await api('POST', '/api/google/codigo', { boleto: S.tmp.google });
+  S.tmp.destino = j.destino; S.tmp.enviado = Date.now(); S.tmp.correoOk = false;
+  location.hash = '#/codigo-google';
+}
+function vCodigoGoogle() {
+  const t = S.tmp; if (!t || !t.google || !t.destino) { location.hash = '#/'; return; }
+  app.innerHTML = `<section class="pant">${cab('Confirme su correo', '')}<div class="scroll"><form class="pad col" id="f" novalidate>
+    <p class="mut">Le enviamos un código de 6 números a su correo <b style="color:var(--blanco)">${esc(t.destino)}</b>. Si no lo ve, revise Spam o Promociones.</p>
+    <input class="inp pin codigo6" id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Código de 6 números">
+    <div id="err"></div>
+    <button class="btn rojo" id="ok">Verificar</button>
+    <button type="button" class="btn borde peq" id="re" disabled>Reenviar código</button>
+  </form></div></section>`;
+  $('.atras', app).setAttribute('href', '#/');
+  const cod = $('#cod'); setTimeout(() => cod.focus(), 200);
+  const re = $('#re');
+  const reloj = () => { const s = Math.max(0, 60 - Math.round((Date.now() - t.enviado) / 1000)); if (!re.isConnected) return; re.disabled = s > 0; re.textContent = s > 0 ? `Reenviar código en ${s} s` : 'Reenviar código'; };
+  reloj(); cada(1000, reloj);
+  re.onclick = () => conBoton(re, async () => { try { const j = await api('POST', '/api/google/codigo', { boleto: t.google }); t.destino = j.destino; t.enviado = Date.now(); toast('Le enviamos un código nuevo.'); } catch (e) { errorEn($('#err'), e); } });
+  const enviar = () => conBoton($('#ok'), async () => {
+    try { await api('POST', '/api/google/verificar', { boleto: t.google, codigo: cod.value }); t.correoOk = true; location.hash = '#/telefono'; }
+    catch (e) { errorEn($('#err'), e); cod.select(); }
+  });
+  cod.oninput = () => { cod.value = cod.value.replace(/\D/g, ''); if (cod.value.length === 6) enviar(); };
+  $('#f').onsubmit = e => { e.preventDefault(); enviar(); };
 }
 
 function vTelefono() {
   const g = S.tmp && S.tmp.google;
+  // con Google el correo se confirma con un código antes de pedir el teléfono
+  if (g && C.verificacion && C.metodo === 'correo' && !S.tmp.correoOk) { location.hash = S.tmp.destino ? '#/codigo-google' : '#/'; return; }
   app.innerHTML = `<section class="pant">${cab(g ? 'Confirme su número' : 'Su número de teléfono', '')}<div class="scroll"><form class="pad col" id="f" novalidate>
     <p class="mut">${g ? `Hola ${esc(S.tmp.nombre || '')}. Falta su número para que el piloto pueda comunicarse con usted.` : 'Entre o cree su cuenta con su número de WhatsApp.'}</p>
     <div class="tel-caja"><span class="tel-pais">🇬🇹 +502</span><input class="inp" id="tel" inputmode="tel" autocomplete="tel-national" placeholder="4000 0000" maxlength="9" value="${esc(telBonito(S.tmp && S.tmp.telefono))}" aria-label="Número de teléfono"></div>
@@ -1699,6 +1730,7 @@ function render() {
     if (r === 'pin') return vPin();
     if (r === 'nuevo') return vNuevo();
     if (r === 'codigo') return vCodigo();
+    if (r === 'codigo-google') return vCodigoGoogle();
     if (r === 'correo') return vCorreoNuevo();
     if (r === 'nuevo-pin') return vNuevoPin();
     return vBienvenida();

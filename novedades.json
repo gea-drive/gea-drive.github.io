@@ -4,7 +4,7 @@
   "apk_minima": "3.0",
   "cambios": [
     "Código de verificación por correo al crear la cuenta y para recuperar el PIN",
-    "Quien entra con Google no necesita código: Google ya verificó su correo",
+    "Con Google: primero se confirma el correo con un código y después se pide el número de teléfono",
     "Continuar con Google: entre con su cuenta de Gmail y solo confirme su número",
     "Ubicación más precisa con poca señal: la app espera la mejor lectura del GPS y le avisa si la señal es débil",
     "Aviso de «Sin internet» y reintentos automáticos cuando la señal es mala"

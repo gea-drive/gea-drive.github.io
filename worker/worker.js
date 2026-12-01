@@ -469,6 +469,8 @@ async function ruta(req, env, url) {
   if (m === 'GET' && p === '/api/llave/opciones-entrar') return opcionesEntrarLlave(env);
   if (m === 'POST' && p === '/api/llave/entrar') return entrarConLlave(req, env);
   if (m === 'POST' && p === '/api/google') return entrarGoogle(req, env);
+  if (m === 'POST' && p === '/api/google/codigo') return enviarCodigoGoogle(req, env);
+  if (m === 'POST' && p === '/api/google/verificar') return verificarCodigoGoogle(req, env);
   const mf = p.match(/^\/api\/foto\/([0-9a-f-]{36})$/);
   if (m === 'GET' && mf) return foto(env, mf[1], 'perfil');
   if (m === 'POST' && p === '/api/admin/entrar') return adminEntrar(req, env);
@@ -567,8 +569,8 @@ async function registro(req, env) {
   if (existe) falla('Ese teléfono ya tiene una cuenta. Use "Entrar".', 409, 'existe');
   let verificado = 0, correo = null;
   const g = b.google ? await usarTicketGoogle(env, b.google) : null;
-  // con verificación por correo, quien entra con Google ya tiene su correo verificado por Google: no necesita otro código
-  const googleOk = g && g.email && g.email_verificado && metodoVerificacion(env) === 'correo';
+  // con verificación por correo, quien entra con Google primero confirma el código que le llega a su correo (antes de pedirle el teléfono)
+  const googleOk = g && g.email && g.email_verificado && g.correo_ok && metodoVerificacion(env) === 'correo';
   if (verificacionActiva(env) && !googleOk) { const d = await usarTelVerificado(env, b.verificado, tel, 'registro'); correo = d.correo || null; verificado = d.correo ? 0 : 1; }
   const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
   await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, verificado, correo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
@@ -914,6 +916,51 @@ async function entrarGoogle(req, env) {
 async function usarTicketGoogle(env, boleto) {
   const r = await usarReto(env, boleto, 'google');
   return JSON.parse(r.datos);
+}
+// Cuenta nueva con Google: antes de pedir el teléfono se envía un código de 6 números al correo de Google
+async function verTicketGoogle(env, boleto) {
+  const r = await env.DB.prepare("SELECT datos FROM retos WHERE reto = ? AND tipo = 'google' AND creado > ?").bind(String(boleto || ''), ahora() - 10 * MIN).first();
+  if (!r) falla('La operación venció. Intente de nuevo.', 400, 'reto');
+  return JSON.parse(r.datos);
+}
+async function enviarCodigoGoogle(req, env) {
+  if (metodoVerificacion(env) !== 'correo') falla('La verificación por correo todavía no está activada.', 503, 'config');
+  const b = await cuerpoJson(req);
+  const boleto = String(b.boleto || '');
+  const g = await verTicketGoogle(env, boleto);
+  const correo = correoValido(g.email);
+  const ip = req.headers.get('CF-Connecting-IP') || 'local';
+  const porCorreo = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'codigo_envio' AND detalle = ? AND ts > ?").bind(correo, ahora() - 15 * MIN).first();
+  if (porCorreo.n >= 3) falla('Ya enviamos varios códigos a ese correo. Espere 15 minutos.', 429, 'intentos');
+  const porIp = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'codigo_ip' AND detalle = ? AND ts > ?").bind(ip, ahora() - HORA).first();
+  if (porIp.n >= 10) falla('Demasiados códigos desde esta conexión. Intente más tarde.', 429, 'intentos');
+  const n = new Uint32Array(1); crypto.getRandomValues(n);
+  const codigo = String(100000 + (n[0] % 900000));
+  await env.DB.prepare('INSERT OR REPLACE INTO retos (reto, tipo, usuario_id, datos, creado) VALUES (?,?,?,?,?)')
+    .bind('gcod:' + boleto, 'codigo_google', null, JSON.stringify({ hash: await sha256hex(codigo + ':' + boleto), intentos: 0 }), ahora()).run();
+  await enviarCorreoCodigo(env, correo, codigo, 'registro');
+  await bitacora(env, null, null, 'codigo_envio', correo);
+  await bitacora(env, null, null, 'codigo_ip', ip);
+  return { cuerpo: { ok: true, reenviar_en: 60, destino: ocultarCorreo(correo) } };
+}
+async function verificarCodigoGoogle(req, env) {
+  const b = await cuerpoJson(req);
+  const boleto = String(b.boleto || ''), codigo = String(b.codigo || '').replace(/\D/g, '');
+  const clave = 'gcod:' + boleto;
+  const r = await env.DB.prepare("SELECT datos, creado FROM retos WHERE reto = ? AND tipo = 'codigo_google'").bind(clave).first();
+  if (!r || r.creado < ahora() - 10 * MIN) falla('El código venció. Pida uno nuevo.', 400, 'vencido');
+  const d = JSON.parse(r.datos);
+  if (d.intentos >= 5) { await env.DB.prepare('DELETE FROM retos WHERE reto = ?').bind(clave).run(); falla('Demasiados intentos. Pida un código nuevo.', 429, 'intentos'); }
+  if (!igualSeguro(await sha256hex(codigo + ':' + boleto), d.hash)) {
+    d.intentos++; await env.DB.prepare('UPDATE retos SET datos = ? WHERE reto = ?').bind(JSON.stringify(d), clave).run();
+    falla(`Código incorrecto. Le quedan ${5 - d.intentos} intentos.`, 400, 'codigo');
+  }
+  const g = await verTicketGoogle(env, boleto);
+  g.correo_ok = true;
+  // el correo quedó confirmado: el boleto de Google se renueva 10 minutos para el teléfono, el nombre y el PIN
+  await env.DB.prepare("UPDATE retos SET datos = ?, creado = ? WHERE reto = ? AND tipo = 'google'").bind(JSON.stringify(g), ahora(), boleto).run();
+  await env.DB.prepare('DELETE FROM retos WHERE reto = ?').bind(clave).run();
+  return { cuerpo: { ok: true } };
 }
 
 async function adminEntrar(req, env) {
