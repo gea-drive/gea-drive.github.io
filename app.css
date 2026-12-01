@@ -410,3 +410,12 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 
 .temas .op .ico:last-child{color:var(--acero);margin-left:auto}
 .temas .op>span:nth-child(2){flex:1}
+
+/* promociones */
+.promo-chip{display:flex;align-items:center;gap:10px;background:var(--rojo-bg);border-radius:14px;padding:10px 14px;text-decoration:none;font-size:13.5px;box-shadow:inset 0 0 0 1.5px rgba(215,58,46,.45);color:var(--blanco)}
+.promo-chip .ico{color:#ff8a80}
+.promo-chip b{color:#fff}
+.bien .promo-chip{margin-top:14px;align-self:stretch}
+.promo-g{background:linear-gradient(150deg,#D73A2E,#9E1A19);border-radius:24px;padding:24px 22px;color:#fff;line-height:1}
+.promo-g p{font-size:20px;font-weight:700}
+.promo-g b{display:block;font-size:96px;font-weight:900;letter-spacing:-.04em;margin:4px 0}

@@ -1,11 +1,11 @@
 {
-  "version": "2.7",
+  "version": "2.8",
   "fecha": "2026-11-30",
   "apk_minima": "2.4",
   "cambios": [
-    "Verificación con código por correo electrónico al crear la cuenta",
-    "Recuperar el PIN usted mismo con un código a su correo",
-    "Correo de recuperación en Configuración",
-    "Soporte con mensajes listos por WhatsApp"
+    "Promoción de bienvenida: Q20 para pasajeros nuevos y Q30 de saldo para pilotos nuevos con el código GEADRIVE20",
+    "Nueva sección Promociones en el menú",
+    "El bono se descuenta solo al aceptar un piloto y GEAdrive se lo abona al piloto",
+    "Verificación por correo y recuperación de PIN"
   ]
 }

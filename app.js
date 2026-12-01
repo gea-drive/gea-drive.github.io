@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '2.7';   // sube 0.1 en cada actualización
+const VERSION_APP = '2.8';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -57,6 +57,7 @@ const I = {
   descargar: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   reloj2: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   porcentaje: '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  regalo: '<rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8C10 4 6 4 6.5 6.5S10 8 12 8zM12 8c2-4 6-4 5.5-1.5S14 8 12 8z"/>',
   billetera: '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4z"/><path d="M4 7l11-3v3M16 13h2"/>'
 };
 const ic = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
@@ -230,6 +231,7 @@ function abrirMenu() {
       : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
       ${it('#/soporte', 'chat', 'Soporte', r === 'soporte')}
+      <a href="#/promociones" class="${r === 'promociones' ? 'on' : ''}">${ic('regalo')}<span>Promociones</span>${C.promo && !u.promo ? '<i class="punto-nuevo" aria-label="Promoción disponible"></i>' : ''}</a>
       <a href="#/actualizar" class="${r === 'actualizar' ? 'on' : ''}">${ic('descargar')}<span>Actualizar app</span>${S.nueva ? '<i class="punto-nuevo" aria-label="Hay una versión nueva"></i>' : ''}</a>
       <a href="#" data-compartir>${ic('compartir')}<span>Compartir GEAdrive</span></a>
       ${enApp() ? '' : `<a href="instalar/">${ic('descargar')}<span>Instalar la app</span></a>`}</nav>
@@ -248,7 +250,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-menu]')) a
 document.addEventListener('click', async e => {
   if (!e.target.closest('[data-compartir]')) return;
   e.preventDefault();
-  const url = 'https://gea-drive.github.io/instalar/', texto = 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
+  const url = 'https://gea-drive.github.io/instalar/', texto = C.promo ? `Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
   try { if (navigator.share) { await navigator.share({ title: 'GEAdrive', text: texto, url }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url);
 });
@@ -353,6 +355,7 @@ function vBienvenida() {
     ${ILUS_BIENVENIDA}
     <h1>Usted pone el precio.<br>Viaje seguro.</h1>
     <p class="lema">Elija entre las ofertas de pilotos de Retalhuleu, verificados en persona.</p>
+    ${C.promo ? `<a class="promo-chip" href="#/telefono">${ic('regalo')}<span>Gane <b>Q${C.promo.pasajero}</b> de bienvenida con el código <b>${esc(C.promo.codigo)}</b></span></a>` : ''}
     ${API ? '' : '<div class="aviso-conf">Estamos terminando de configurar GEAdrive. Muy pronto podrá pedir y ofrecer viajes aquí.</div>'}
     <div class="acciones">
       <div id="gBtn" class="g-btn" ${C.google ? '' : 'hidden'}></div>
@@ -430,6 +433,7 @@ function vNuevo() {
     ${t.email || t.correo ? `<div class="flot"><input class="inp" value="${esc(t.correo || t.email)}" disabled placeholder=" "><label>Correo electrónico${t.correo ? ' · verificado' : ''}</label></div>` : ''}
     <div><label class="l" for="pin">Cree un PIN de 4 a 6 números</label><input class="inp pin" id="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
     <div><label class="l" for="pin2" style="margin-top:0">Repita el PIN</label><input class="inp pin" id="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
+    ${C.promo ? `<div class="flot"><input class="inp" id="promo" maxlength="20" placeholder=" " style="text-transform:uppercase" value="${esc(t.promo || '')}"><label for="promo">Código de promoción (opcional)</label></div>` : ''}
     <p class="mut peq">Con el PIN entra si cambia de teléfono. En este teléfono podrá entrar con su huella.</p>
     <div id="err"></div>
     <button class="btn rojo" id="ok">Crear cuenta</button>
@@ -437,7 +441,13 @@ function vNuevo() {
   $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), async () => {
     if ($('#pin').value !== $('#pin2').value) return errorEn($('#err'), 'Los dos PIN no coinciden.');
     const nombre = `${$('#nom').value.trim()} ${$('#ape').value.trim()}`.trim();
-    try { const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, google: t.google || undefined, verificado: t.verificado || undefined }); guardarSesion(j.token, j.usuario); despuesDeEntrar(); }
+    const codigo = $('#promo') ? $('#promo').value.trim() : '';
+    try {
+      const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, google: t.google || undefined, verificado: t.verificado || undefined });
+      guardarSesion(j.token, j.usuario);
+      if (codigo) { try { const p = await api('POST', '/api/promo', { codigo }); guardarSesion(j.token, p.usuario); toast(`¡Listo! Tiene ${q(p.monto)} de bono para sus viajes.`, 5000); } catch (e2) { toast(e2.message, 5000); } }
+      despuesDeEntrar();
+    }
     catch (e) { if (e.codigo === 'sin_verificar') { C.verificacion = true; t.nombre = $('#nom').value; t.apellido = $('#ape').value; if (C.metodo === 'correo') { location.hash = '#/correo'; return; } return pedirCodigo('registro', $('#err')); } errorEn($('#err'), e); }
   }); };
 }
@@ -595,7 +605,7 @@ function vPedir() {
       <button class="mapa-btn" id="gps" aria-label="Ir a mi ubicación">${ic('navegar')}</button>
     </div>
     <div class="hoja hoja-pie">${esO
-      ? `${tabsVehiculo(P.tipo)}<button class="buscar" id="dest">${ic('lupa')}<span>¿A dónde y por cuánto?</span></button>`
+      ? `${bannerPromo()}${tabsVehiculo(P.tipo)}<button class="buscar" id="dest">${ic('lupa')}<span>¿A dónde y por cuánto?</span></button>`
       : `<div id="err"></div><button class="btn rojo" id="ok">Confirmar destino</button>`}</div>
   </section>`;
   const centro = previo ? [previo.lat, previo.lng] : esO ? CENTRO : [P.origen.lat + .004, P.origen.lng + .004];
@@ -743,7 +753,7 @@ function vViajePas(v) {
     <div class="hoja"><div class="asa"></div><div class="scroll"><div class="sec col">
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
       <div class="fila">${avatar(p)}<div style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><div class="mut peq">${calif(p)} · ${esc(p.vehiculo || '')}${p.color ? ' ' + esc(p.color.toLowerCase()) : ''}</div></div><span class="placa">${esc(p.placa || '')}</span></div>
-      <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">Precio acordado</div><b style="font-size:22px">${q(v.precio_final)}</b><div class="mut peq">en efectivo</div></div></div>
+      <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">${v.descuento ? 'Usted paga' : 'Precio acordado'}</div><b style="font-size:22px">${q(v.precio_final - (v.descuento || 0))}</b><div class="mut peq">${v.descuento ? `en efectivo · bono −${q(v.descuento)}` : 'en efectivo'}</div></div></div>
       <div class="acciones3"><a href="tel:${esc(p.telefono || '')}">${ic('tel')}Llamar</a><a href="${compartir}" target="_blank" rel="noopener">${ic('compartir')}Compartir viaje</a><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>
       <p class="mut peq" id="comp">${v.estado === 'en_viaje' ? 'Su recorrido queda registrado como respaldo de seguridad.' : 'Su piloto ve su ubicación mientras lo espera, para encontrarlo más fácil.'}</p>
       <div id="err"></div>
@@ -794,7 +804,8 @@ function vCalificar(v) {
     <div class="tarjeta"><p class="etq">Resumen</p>
       <div class="linea"><span>${esc(v.origen.txt)} → ${esc(v.destino.txt)}</span><span>${TIPOS[v.tipo].n}</span></div>
       <div class="linea"><span>Forma de pago</span><span>Efectivo</span></div>
-      <div class="linea total"><span>Total</span><span>${q(v.precio_final)}</span></div></div>
+      ${v.descuento ? `<div class="linea"><span>Bono de bienvenida</span><span style="color:#5fd39a">−${q(v.descuento)}</span></div>` : ''}
+      <div class="linea total"><span>${v.descuento ? 'Pagó en efectivo' : 'Total'}</span><span>${q(v.precio_final - (v.descuento || 0))}</span></div></div>
     <div id="err"></div>
     <button class="btn rojo" id="ok">Enviar calificación</button>
   </div></div>${navP('viajar')}</section>`;
@@ -812,6 +823,33 @@ async function vHistorial() {
     $('#lista').innerHTML = j.viajes.length ? j.viajes.map(v => { const [t, c] = ESTADO_TXT[v.estado] || [v.estado, 'g']; return `<div class="viaje-h"><span class="ic">${ic(TIPOS[v.tipo].ic)}</span><div style="min-width:0"><b>${esc(v.origen_txt)} → ${esc(v.destino_txt)}</b><span class="mut peq">${fecha(v.creado)}${v.otro ? ' · ' + esc(v.otro) : ''}</span></div><div class="der"><b>${q(v.precio_final ?? v.oferta)}</b><div><span class="est ${c}">${t}</span></div></div></div>`; }).join('')
       : `<div class="vacio"><b>Todavía no hay viajes</b>${piloto ? 'Conéctese para recibir solicitudes.' : 'Cuando pida su primer viaje aparecerá aquí.'}</div>`;
   } catch (e) { errorEn($('#lista'), e); }
+}
+
+/* ---------- promociones ---------- */
+function bannerPromo() {
+  const u = S.sesion && S.sesion.usuario; if (!u) return '';
+  if (u.bono > 0) return `<a class="promo-chip" href="#/promociones">${ic('regalo')}<span>Tiene <b>${q(u.bono)}</b> de bono: se descuenta al aceptar un piloto</span></a>`;
+  if (C.promo && !u.promo) return `<a class="promo-chip" href="#/promociones">${ic('regalo')}<span>Gane <b>Q${C.promo.pasajero}</b> de bienvenida · código <b>${esc(C.promo.codigo)}</b></span></a>`;
+  return '';
+}
+async function vPromo() {
+  try { const y = await api('GET', '/api/yo'); S.sesion.usuario = y.usuario; guardar('geadrive.sesion', S.sesion); } catch {}
+  const u = S.sesion.usuario, piloto = u.rol === 'piloto', pr = C.promo;
+  const monto = pr ? (piloto ? pr.piloto : pr.pasajero) : 0;
+  const vence = pr ? new Date(pr.vence + 'T12:00:00').toLocaleDateString('es-GT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  app.innerHTML = `<section class="pant">${cab('Promociones')}<div class="scroll"><div class="sec col" style="padding-bottom:24px">
+    ${u.promo ? `<div class="avi-estado on">${CAMPANA_OK.replace('campana-ok', 'campana-ok')}<b>${piloto ? 'Bono de bienvenida recibido' : u.bono > 0 ? `Tiene ${q(u.bono)} de bono` : 'Ya usó su bono de bienvenida'}</b><span>${piloto ? 'El bono se sumó a su saldo: sus primeros viajes no pagan comisión.' : u.bono > 0 ? `Se descuenta solo al aceptar un piloto${pr ? `, hasta ${q(pr.por_viaje)} por viaje` : ''}. Usted paga la diferencia en efectivo.` : 'Gracias por viajar con GEAdrive.'}</span></div>`
+      : pr ? `<div class="promo-g"><p>Únase a GEAdrive y gane</p><b>Q${monto}</b><p>de bienvenida</p></div>
+      <div class="tarjeta"><p class="etq">Ingrese el código</p><div class="fila"><input class="inp" id="cod" maxlength="20" value="${esc(pr.codigo)}" style="text-transform:uppercase;font-size:20px;font-weight:800;letter-spacing:.06em"><button class="btn rojo" id="can" style="width:auto;flex:none">Canjear</button></div><div id="err"></div>
+        <p class="mut peq" style="margin-top:10px">${piloto ? `Recibe ${q(monto)} de saldo: sus primeros viajes sin pagar comisión.` : `Recibe ${q(monto)} de bono. Se descuenta hasta ${q(pr.por_viaje)} en cada viaje.`}</p></div>`
+      : '<div class="vacio"><b>No hay promociones activas</b>Le avisaremos cuando haya una nueva.</div>'}
+    ${pr ? `<button class="btn borde" data-compartir>${ic('compartir')}Invitar a un amigo</button>
+    <p class="mut peq">*Aplican términos y condiciones. Solo para usuarios nuevos, un uso por número. Válido hasta el ${vence} o hasta agotar existencias.</p>` : ''}
+  </div></div></section>`;
+  $('#can') && ($('#can').onclick = () => conBoton($('#can'), async () => {
+    try { const j = await api('POST', '/api/promo', { codigo: $('#cod').value }); guardarSesion(S.sesion.token, j.usuario); sonidoListo(); toast(`¡Listo! Recibió ${q(j.monto)} de ${j.rol === 'piloto' ? 'saldo' : 'bono'}.`, 5000); vPromo(); }
+    catch (e) { errorEn($('#err'), e); }
+  }));
 }
 
 /* ---------- soporte: mensajes listos por WhatsApp ---------- */
@@ -1022,7 +1060,8 @@ function vSerPiloto() {
     <div class="gana"><h1>Gane dinero con GEAdrive</h1>
       <div>${ic('reloj2')}<span>Maneje cuando quiera</span></div>
       <div>${ic('billetera')}<span>Usted decide qué viajes acepta y a qué precio</span></div>
-      <div>${ic('porcentaje')}<span>Comisión baja${com != null ? `: solo ${com} %` : ''}, y el pasajero le paga en efectivo</span></div></div>
+      <div>${ic('porcentaje')}<span>Comisión baja${com != null ? `: solo ${com} %` : ''}, y el pasajero le paga en efectivo</span></div>
+      ${C.promo ? `<div>${ic('regalo')}<span>Q${C.promo.piloto} de saldo de regalo con el código <b>${esc(C.promo.codigo)}</b></span></div>` : ''}</div>
     <a class="opcion-grande" href="#/ser-piloto/vehiculo"><span class="vehs">${icV('mototaxi')}${icV('moto')}${icV('auto')}</span><b>Piloto</b>${ic('derecha')}</a>
   </div></div>
   <div class="pie-botones"><a class="btn gris" href="#/viajar">Volver a modo pasajero</a></div></section>`;
@@ -1178,7 +1217,8 @@ function vViajePil(v) {
     <div class="mapa-caja mapa-medio" id="mapa"><div class="mapa-sup">${botonMenu()}<div class="estado-viaje">${ic('volante')}<div><b>${titulo}</b><span class="peq" style="color:#5C5F63">${esc(v.estado === 'en_viaje' ? v.destino.txt : v.origen.txt)}<span id="eta"></span></span></div></div></div></div>
     <div class="hoja"><div class="asa"></div><div class="scroll"><div class="sec col">
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
-      <div class="fila"><span class="av">${esc(iniciales(pa.nombre))}</span><div style="flex:1;min-width:0"><b>${esc(pa.nombre)}</b><div class="mut peq">${TIPOS[v.tipo].n} · ${v.distancia_km} km</div></div><div class="monto-of">${q(v.precio_final)}<small>cobrar en efectivo</small></div></div>
+      <div class="fila"><span class="av">${esc(iniciales(pa.nombre))}</span><div style="flex:1;min-width:0"><b>${esc(pa.nombre)}</b><div class="mut peq">${TIPOS[v.tipo].n} · ${v.distancia_km} km</div></div><div class="monto-of">${q(v.precio_final - (v.descuento || 0))}<small>cobrar en efectivo</small></div></div>
+      ${v.descuento ? `<div class="aviso-saldo ambar" style="padding:10px 14px"><b style="font-size:14px">El pasajero usa su bono de ${q(v.descuento)}</b><span>Cobre ${q(v.precio_final - v.descuento)} en efectivo. GEAdrive le abona ${q(v.descuento)} a su saldo al terminar.</span></div>` : ''}
       <div class="ruta-res"><span><i class="punto" style="background:#F7F8F9"></i>${esc(v.origen.txt)}</span><span><i class="punto" style="background:var(--rojo2);border-radius:3px"></i>${esc(v.destino.txt)}</span></div>
       <a class="btn claro" href="${navegarA(destinoNav.lat, destinoNav.lng)}" target="_blank" rel="noopener">${ic('navegar')}${v.estado === 'en_viaje' ? 'Navegar al destino' : 'Navegar al punto de partida'}</a>
       ${v.estado === 'aceptado' ? '<button class="btn rojo" id="llegue">Ya llegué</button>' : ''}
@@ -1231,7 +1271,7 @@ async function vSaldo() {
         ${sop ? `<a class="btn ${r.recarga.enlace ? 'borde' : 'rojo'}" href="https://wa.me/502${sop}?text=${msj}" target="_blank" rel="noopener">${ic('chat')}Enviar comprobante por WhatsApp</a>` : ''}
       </div><p class="mut peq" style="margin-top:10px">Cuando GEAdrive registre su recarga le llega una notificación con su nuevo saldo.</p></div>
     <p class="etq" style="margin:6px 0 0">Movimientos</p>
-    ${r.movimientos.length ? r.movimientos.map(m => `<div class="mov"><span class="ic ${m.tipo}">${ic(m.tipo === 'recarga' ? 'mas' : 'porcentaje')}</span><div><b>${m.tipo === 'recarga' ? 'Recarga' : 'Comisión'}</b><small>${esc(m.detalle)} · ${fecha(m.ts)}</small></div><b class="${m.monto >= 0 ? 'pos' : 'neg'}">${m.monto >= 0 ? '+' : '−'}${q(Math.abs(m.monto))}</b></div>`).join('') : '<p class="mut peq">Todavía no hay movimientos.</p>'}`;
+    ${r.movimientos.length ? r.movimientos.map(m => `<div class="mov"><span class="ic ${m.tipo}">${ic(m.tipo === 'comision' ? 'porcentaje' : m.tipo === 'recarga' ? 'mas' : 'regalo')}</span><div><b>${{ recarga: 'Recarga', comision: 'Comisión', bono: 'Bono de bienvenida', abono: 'Abono por bono del pasajero' }[m.tipo] || 'Movimiento'}</b><small>${esc(m.detalle)} · ${fecha(m.ts)}</small></div><b class="${m.monto >= 0 ? 'pos' : 'neg'}">${m.monto >= 0 ? '+' : '−'}${q(Math.abs(m.monto))}</b></div>`).join('') : '<p class="mut peq">Todavía no hay movimientos.</p>'}`;
 }
 
 async function vGanancias() {
@@ -1275,6 +1315,7 @@ function render() {
   if (r === 'cuenta') return vCuenta();
   if (r === 'actualizar') return vActualizar();
   if (r === 'soporte') return vSoporte();
+  if (r === 'promociones') return vPromo();
   if (r === 'seguridad') return vSeguridad();
   if (r === 'notificaciones') return vNotificaciones();
   if (u.rol === 'piloto') {
@@ -1295,9 +1336,9 @@ window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
-function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; }
+function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; }
 aplicarAjustes(leer('geadrive.ajustes'));
-if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion }); } }).catch(() => {});
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo }); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 render();
 setTimeout(revisarActualizacion, 4000);

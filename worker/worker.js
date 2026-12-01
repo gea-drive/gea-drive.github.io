@@ -12,7 +12,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '2.7';
+const VERSION = '2.8';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -115,7 +115,12 @@ const tarifasActuales = () => { const t = AJ.tarifas || {}; return Object.fromEn
 const limiteCredito = () => { const n = Number(AJ.limite_credito); return Number.isFinite(n) && n >= 0 ? n : 25; };
 const metodoVerificacion = env => env.WA_TOKEN && env.WA_TELEFONO_ID ? 'whatsapp' : env.CORREO_URL && env.CORREO_CLAVE ? 'correo' : null;
 const verificacionActiva = env => !!metodoVerificacion(env);
+// Promoción de bienvenida (código para usuarios nuevos), configurable desde el panel
+const PROMO_BASE = { activa: true, codigo: 'GEADRIVE20', pasajero: 20, por_viaje: 10, piloto: 30, vence: '2026-12-31', usos_max: 200 };
+const promoConfig = () => ({ ...PROMO_BASE, ...(AJ.promo || {}) });
+const promoVigente = p => p.activa && p.codigo && Date.parse(p.vence + 'T23:59:59-06:00') > ahora();
 const ajustesPublicos = env => ({ tarifas: tarifasActuales(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
+  promo: (p => promoVigente(p) ? { codigo: p.codigo, pasajero: p.pasajero, por_viaje: p.por_viaje, piloto: p.piloto, vence: p.vence } : null)(promoConfig()),
   recarga: { instrucciones: (AJ.recarga && AJ.recarga.instrucciones) || '', enlace: (AJ.recarga && AJ.recarga.enlace) || '' } });
 
 async function bitacora(env, usuario, viaje, tipo, detalle) {
@@ -143,7 +148,7 @@ const pide = (u, rol) => { if (u.rol !== rol) falla('Esta acción no corresponde
 
 function publico(u) {
   if (!u) return null;
-  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, verificado: !!u.verificado, correo: u.correo || null, online: !!u.online,
+  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, verificado: !!u.verificado, correo: u.correo || null, bono: Math.round((u.bono || 0) * 100) / 100, promo: u.promo || null, online: !!u.online,
     calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
 }
 
@@ -194,7 +199,7 @@ async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await cargarAjustes(env, true);
@@ -250,6 +255,7 @@ async function ruta(req, env, url) {
     return { cuerpo: { ok: true, enviados: r.filter(x => x >= 200 && x < 300).length, total: r.length } };
   }
   if (m === 'POST' && p === '/api/modo') return cambiarModo(req, env, u);
+  if (m === 'POST' && p === '/api/promo') return canjearPromo(req, env, u);
   if (m === 'POST' && p === '/api/correo/enviar') return correoEnviar(req, env, u);
   if (m === 'POST' && p === '/api/correo/confirmar') return correoConfirmar(req, env, u);
   if (m === 'POST' && p === '/api/piloto/registro') return registroPiloto(req, env, u);
@@ -473,6 +479,43 @@ async function nuevoPinConCodigo(req, env) {
   return { cuerpo: { ok: true, token, usuario: publico(u) } };
 }
 
+// ---------- promoción de bienvenida ----------
+async function canjearPromo(req, env, u) {
+  if (u.rol === 'admin') falla('No disponible.', 403);
+  const b = await cuerpoJson(req);
+  const codigo = String(b.codigo || '').trim().toUpperCase().replace(/\s/g, '');
+  const pr = promoConfig();
+  if (!promoVigente(pr) || codigo !== String(pr.codigo).toUpperCase()) falla('Ese código no es válido o ya venció.', 400, 'promo');
+  const ya = await env.DB.prepare("SELECT COUNT(*) n FROM usuarios WHERE telefono = ? AND promo IS NOT NULL").bind(u.telefono).first();
+  if (ya.n) falla('Este número ya usó un código de bienvenida.', 409, 'promo_usada');
+  const usos = await env.DB.prepare('SELECT COUNT(*) n FROM usuarios WHERE promo = ?').bind(pr.codigo).first();
+  if (pr.usos_max && usos.n >= pr.usos_max) falla('La promoción ya alcanzó su límite. ¡Gracias por su interés!', 409, 'promo_agotada');
+  // solo cuentas nuevas: sin viajes completados y creadas hace menos de 30 días
+  const viajes = await env.DB.prepare("SELECT COUNT(*) n FROM viajes WHERE (pasajero_id IN (SELECT id FROM usuarios WHERE telefono = ?) OR piloto_id IN (SELECT id FROM usuarios WHERE telefono = ?)) AND estado = 'completado'").bind(u.telefono, u.telefono).first();
+  const prim = await env.DB.prepare("SELECT MIN(creado) c FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(u.telefono).first();
+  if (viajes.n > 0 || prim.c < ahora() - 30 * DIA) falla('El código de bienvenida es solo para cuentas nuevas.', 409, 'promo_no_nuevo');
+  const t = ahora();
+  if (u.rol === 'piloto') {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO pagos (id, piloto_id, monto, nota, tipo, creado) VALUES (?,?,?,?, 'bono', ?)").bind(nuevoId(), u.id, pr.piloto, `Bono de bienvenida ${pr.codigo}`, t),
+      env.DB.prepare('UPDATE usuarios SET promo = ? WHERE id = ?').bind(pr.codigo, u.id)
+    ]);
+  } else {
+    await env.DB.prepare('UPDATE usuarios SET promo = ?, bono = COALESCE(bono, 0) + ? WHERE id = ?').bind(pr.codigo, pr.pasajero, u.id).run();
+  }
+  await bitacora(env, u.id, null, 'promo', `${pr.codigo} ${u.rol}`);
+  const x = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(u.id).first();
+  return { cuerpo: { ok: true, monto: u.rol === 'piloto' ? pr.piloto : pr.pasajero, rol: u.rol, usuario: publico(x) } };
+}
+// Devuelve al pasajero el bono reservado si el viaje no se completa
+async function devolverBono(env, v) {
+  if (!v.descuento || v.estado === 'completado') return;
+  await env.DB.batch([
+    env.DB.prepare('UPDATE usuarios SET bono = COALESCE(bono, 0) + ? WHERE id = ?').bind(v.descuento, v.pasajero_id),
+    env.DB.prepare('UPDATE viajes SET descuento = NULL WHERE id = ?').bind(v.id)
+  ]);
+}
+
 async function cambiarModo(req, env, u) {
   const b = await cuerpoJson(req);
   const modo = b.modo === 'piloto' ? 'piloto' : b.modo === 'pasajero' ? 'pasajero' : falla('Modo inválido.');
@@ -670,7 +713,7 @@ async function detalleViaje(env, u, id, estado = 200) {
     if (!(u.rol === 'piloto' && v.estado === 'buscando')) falla('Viaje no encontrado.', 404, 'viaje');
   }
   const out = {
-    id: v.id, estado: v.estado, tipo: v.tipo, oferta: v.oferta, precio_final: v.precio_final, distancia_km: v.distancia_km,
+    id: v.id, estado: v.estado, tipo: v.tipo, oferta: v.oferta, precio_final: v.precio_final, descuento: v.descuento || 0, distancia_km: v.distancia_km,
     origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
     creado: v.creado, aceptado_ts: v.aceptado_ts, llego_ts: v.llego_ts, inicio_ts: v.inicio_ts, fin_ts: v.fin_ts, calificacion: v.calificacion,
     cancelado_por: v.cancelado_por, vence: v.estado === 'buscando' ? v.creado + BUSQUEDA_MIN * MIN : null
@@ -719,6 +762,13 @@ async function aceptarOferta(req, env, u, id) {
     env.DB.prepare("UPDATE ofertas SET estado = 'rechazada' WHERE viaje_id = ? AND id <> ? AND estado = 'pendiente'").bind(id, o.id),
     env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE piloto_id = ? AND estado = 'pendiente'").bind(o.piloto_id)
   ]);
+  if (u.bono > 0) {   // aplica el bono de bienvenida: el pasajero paga menos y GEAdrive se lo abona al piloto
+    const d = Math.min(u.bono, promoConfig().por_viaje || u.bono, Math.max(0, o.monto - 1));
+    if (d > 0) await env.DB.batch([
+      env.DB.prepare('UPDATE viajes SET descuento = ? WHERE id = ?').bind(d, id),
+      env.DB.prepare('UPDATE usuarios SET bono = bono - ? WHERE id = ?').bind(d, u.id)
+    ]);
+  }
   await bitacora(env, u.id, id, 'oferta_aceptada', `Q${o.monto}`);
   await notificar(env, [o.piloto_id], { titulo: `¡Viaje asignado! Q${o.monto}`, cuerpo: `${String(u.nombre).split(' ')[0]} lo espera en ${v.origen_txt}.`, url: '/#/piloto', tag: 'viaje-' + id });
   return detalleViaje(env, u, id);
@@ -738,6 +788,7 @@ async function cancelar(env, u, id) {
     env.DB.prepare("UPDATE viajes SET estado = 'cancelado', cancelado_por = ?, fin_ts = ? WHERE id = ?").bind(u.rol, ahora(), id),
     env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE viaje_id = ? AND estado = 'pendiente'").bind(id)
   ]);
+  await devolverBono(env, v);
   await bitacora(env, u.id, id, 'viaje_cancelado', u.rol);
   if (v.estado !== 'buscando') await notificar(env, [u.rol === 'pasajero' ? v.piloto_id : v.pasajero_id], u.rol === 'pasajero'
     ? { titulo: 'El pasajero canceló el viaje', cuerpo: `${v.origen_txt} → ${v.destino_txt}. Ya puede recibir otras solicitudes.`, url: '/#/piloto', tag: 'viaje-' + id }
@@ -846,6 +897,7 @@ async function cambiarEstado(req, env, u, id) {
   } else if (b.estado === 'completado') {
     if (v.estado !== 'en_viaje') falla('Primero inicie el viaje con el código del pasajero.', 409, 'estado');
     await env.DB.prepare("UPDATE viajes SET estado = 'completado', fin_ts = ?, comision = ? WHERE id = ?").bind(t, Math.round(v.precio_final * comisionPct(env)) / 100, id).run();
+    if (v.descuento > 0) await env.DB.prepare("INSERT INTO pagos (id, piloto_id, monto, nota, tipo, creado) VALUES (?,?,?,?, 'descuento', ?)").bind(nuevoId(), u.id, v.descuento, `Bono del pasajero en el viaje a ${v.destino_txt}`.slice(0, 200), t).run();
   } else falla('Estado inválido.');
   await bitacora(env, u.id, id, 'estado', b.estado);
   if (b.estado === 'llego') await notificar(env, [v.pasajero_id], { titulo: 'Su piloto llegó', cuerpo: `${String(u.nombre).split(' ')[0]} lo espera en ${u.vehiculo}, placa ${u.placa}. Dé su código de seguridad al subir.`, url: '/#/viajar', tag: 'viaje-' + id });
@@ -898,9 +950,9 @@ async function saldoPiloto(env, id) {
 }
 async function movimientosPiloto(env, u) {
   pide(u, 'piloto');
-  const rec = await env.DB.prepare('SELECT creado ts, monto, nota FROM pagos WHERE piloto_id = ? AND anulado = 0 ORDER BY creado DESC LIMIT 40').bind(u.id).all();
+  const rec = await env.DB.prepare('SELECT creado ts, monto, nota, tipo FROM pagos WHERE piloto_id = ? AND anulado = 0 ORDER BY creado DESC LIMIT 40').bind(u.id).all();
   const com = await env.DB.prepare("SELECT fin_ts ts, comision, precio_final, origen_txt, destino_txt FROM viajes WHERE piloto_id = ? AND estado = 'completado' ORDER BY fin_ts DESC LIMIT 40").bind(u.id).all();
-  const lista = [...(rec.results || []).map(x => ({ tipo: 'recarga', ts: x.ts, monto: x.monto, detalle: x.nota || 'Recarga de saldo' })),
+  const lista = [...(rec.results || []).map(x => ({ tipo: x.tipo === 'bono' ? 'bono' : x.tipo === 'descuento' ? 'abono' : 'recarga', ts: x.ts, monto: x.monto, detalle: x.nota || 'Recarga de saldo' })),
     ...(com.results || []).map(x => ({ tipo: 'comision', ts: x.ts, monto: -(x.comision || 0), detalle: `Viaje de Q${x.precio_final} · ${x.origen_txt} → ${x.destino_txt}` }))].sort((a, b) => b.ts - a.ts).slice(0, 50);
   return { cuerpo: { ok: true, cuenta: await saldoPiloto(env, u.id), movimientos: lista, recarga: ajustesPublicos(env).recarga, soporte: AJ.soporte || '', comision_pct: comisionPct(env) } };
 }
@@ -1023,9 +1075,10 @@ async function admin(req, env, u, p, url) {
   // ---- cancelar viaje trabado ----
   const mc = p.match(/^\/api\/admin\/viajes\/([0-9a-f-]{36})\/cancelar$/);
   if (m === 'POST' && mc) {
-    const v = await env.DB.prepare('SELECT estado FROM viajes WHERE id = ?').bind(mc[1]).first();
+    const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ?').bind(mc[1]).first();
     if (!v) falla('Viaje no encontrado.', 404, 'viaje');
     if (!['buscando', 'aceptado', 'llego', 'en_viaje'].includes(v.estado)) falla('Este viaje ya terminó.', 409, 'estado');
+    await devolverBono(env, v);
     await env.DB.batch([
       env.DB.prepare("UPDATE viajes SET estado = 'cancelado', cancelado_por = 'admin', fin_ts = ? WHERE id = ?").bind(t, mc[1]),
       env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE viaje_id = ? AND estado = 'pendiente'").bind(mc[1])
@@ -1041,7 +1094,7 @@ async function admin(req, env, u, p, url) {
     const r2 = x => Math.round(x * 100) / 100;
     const lim = limiteCredito();
     const lista = (r.results || []).map(x => ({ ...x, generada: r2(x.generada), pagada: r2(x.pagada), pendiente: r2(x.generada - x.pagada), saldo: r2(x.pagada - x.generada), bloqueado: x.pagada - x.generada + lim <= 0 })).sort((a, b) => a.saldo - b.saldo);
-    const pg = await env.DB.prepare('SELECT g.id, g.piloto_id, g.monto, g.nota, g.anulado, g.creado, u.nombre FROM pagos g JOIN usuarios u ON u.id = g.piloto_id ORDER BY g.creado DESC LIMIT 100').all();
+    const pg = await env.DB.prepare('SELECT g.id, g.piloto_id, g.monto, g.nota, g.tipo, g.anulado, g.creado, u.nombre FROM pagos g JOIN usuarios u ON u.id = g.piloto_id ORDER BY g.creado DESC LIMIT 100').all();
     return { cuerpo: { ok: true, comision_pct: pct, limite_credito: lim, pilotos: lista, pagos: pg.results || [] } };
   }
   if (m === 'POST' && p === '/api/admin/pagos') {
@@ -1082,11 +1135,24 @@ async function admin(req, env, u, p, url) {
     const enlace = String(rc.enlace || '').trim();
     if (enlace && !/^https:\/\/[^\s]{4,300}$/.test(enlace)) falla('El enlace de pago debe empezar con https://');
     const recarga = { instrucciones: String(rc.instrucciones || '').trim().slice(0, 600), enlace };
+    const pb = b.promo || promoConfig(), num = (x, max, nom) => { const y = Math.round(Number(x) * 100) / 100; if (!Number.isFinite(y) || y < 0 || y > max) falla(`Revise ${nom} de la promoción.`); return y; };
+    const codigoP = String(pb.codigo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (pb.activa && codigoP.length < 4) falla('El código de la promoción debe tener al menos 4 letras o números.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pb.vence || ''))) falla('Revise la fecha de vencimiento de la promoción.');
+    const promo = { activa: !!pb.activa, codigo: codigoP, pasajero: num(pb.pasajero, 500, 'el bono del pasajero'), por_viaje: num(pb.por_viaje, 500, 'el máximo por viaje'), piloto: num(pb.piloto, 500, 'el bono del piloto'), vence: pb.vence, usos_max: Math.round(num(pb.usos_max, 100000, 'el límite de usos')) };
     const put = (k, v) => env.DB.prepare('INSERT INTO ajustes (clave, valor, ts) VALUES (?,?,?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, ts = excluded.ts').bind(k, JSON.stringify(v), t);
-    await env.DB.batch([put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga)]);
+    await env.DB.batch([put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga), put('promo', promo)]);
     await cargarAjustes(env, true);
     await bitacora(env, 'admin', null, 'ajustes', JSON.stringify(ajustesPublicos(env)));
     return { cuerpo: { ok: true, ...ajustesPublicos(env) } };
+  }
+  if (m === 'GET' && p === '/api/admin/promo') {
+    const pr = promoConfig();
+    const u2 = await env.DB.prepare("SELECT rol, COUNT(*) n FROM usuarios WHERE promo IS NOT NULL GROUP BY rol").all();
+    const g = await env.DB.prepare("SELECT tipo, COALESCE(SUM(monto),0) m FROM pagos WHERE anulado = 0 AND tipo IN ('bono','descuento') GROUP BY tipo").all();
+    const pend = await env.DB.prepare("SELECT COALESCE(SUM(bono),0) m FROM usuarios WHERE rol = 'pasajero'").first();
+    const R = Object.fromEntries((u2.results || []).map(x => [x.rol, x.n])), G = Object.fromEntries((g.results || []).map(x => [x.tipo, x.m]));
+    return { cuerpo: { ok: true, promo: pr, usos: { pasajero: R.pasajero || 0, piloto: R.piloto || 0 }, gastado: { bonos_pilotos: G.bono || 0, descuentos_viajes: G.descuento || 0 }, bono_pendiente: pend.m } };
   }
   // ---- exportar ----
   if (m === 'GET' && p === '/api/admin/exportar') {
