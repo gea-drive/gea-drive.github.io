@@ -394,3 +394,16 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 
 .version{text-align:center;font-size:12px;color:var(--acero);margin:14px 0 18px}
 .cajon-pie .version{margin:10px 0 0}
+
+/* actualizaciones */
+.punto-nuevo{width:9px;height:9px;border-radius:50%;background:var(--rojo2);margin-left:auto}
+.pasos-act{background:var(--carbon2);border-radius:16px;padding:14px 16px}
+.pasos-act b{display:block;margin-bottom:6px}
+.pasos-act ol{padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--acero2)}
+.pasos-act strong{color:var(--blanco)}
+.aviso-act{position:fixed;left:50%;bottom:calc(16px + var(--sab));transform:translate(-50%,140%);transition:transform .3s ease;z-index:2500;width:min(480px,calc(100% - 24px));background:var(--carbon);border-radius:18px;padding:12px 12px 12px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 14px 40px rgba(0,0,0,.55),inset 0 0 0 1.5px rgba(215,58,46,.45)}
+.aviso-act.on{transform:translate(-50%,0)}
+.aviso-act span{flex:1;display:flex;align-items:center;gap:10px;font-size:14px;min-width:0}
+.aviso-act .ico{color:#ff8a80}
+.aviso-act .btn{width:auto;flex:none;padding:0 16px}
+.aviso-act .x{width:32px;height:32px;font-size:20px;color:var(--acero)}

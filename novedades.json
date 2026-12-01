@@ -1,0 +1,10 @@
+{
+  "version": "2.5",
+  "fecha": "2026-11-30",
+  "apk_minima": "2.4",
+  "cambios": [
+    "Nueva opción Actualizar app en el menú, con aviso automático cuando hay una versión nueva",
+    "Confirmación al activar notificaciones: campanita con cheque, tono y letrero",
+    "Número de versión visible en el menú y en Configuración"
+  ]
+}

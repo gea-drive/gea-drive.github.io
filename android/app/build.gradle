@@ -18,6 +18,8 @@ android {
         targetSdk 34
         versionCode codigoVersion
         versionName nombreVersion
+        // la app abre la web indicando su versión, para avisar cuando haya que descargar una nueva
+        resValue 'string', 'url_inicio', "https://gea-drive.github.io/?app=android&v=${nombreVersion}"
     }
 
     signingConfigs {

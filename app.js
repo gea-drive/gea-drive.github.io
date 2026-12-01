@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '2.4';   // sube 0.1 en cada actualización
+const VERSION_APP = '2.5';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -230,6 +230,7 @@ function abrirMenu() {
       : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
       ${sop ? `<a href="https://wa.me/502${sop}" target="_blank" rel="noopener">${ic('chat')}<span>Soporte</span></a>` : ''}
+      <a href="#/actualizar" class="${r === 'actualizar' ? 'on' : ''}">${ic('descargar')}<span>Actualizar app</span>${S.nueva ? '<i class="punto-nuevo" aria-label="Hay una versión nueva"></i>' : ''}</a>
       <a href="#" data-compartir>${ic('compartir')}<span>Compartir GEAdrive</span></a>
       ${enApp() ? '' : `<a href="instalar/">${ic('descargar')}<span>Instalar la app</span></a>`}</nav>
     <div class="cajon-pie"><button class="btn rojo" id="modo">${piloto ? 'Modo pasajero' : 'Modo piloto'}</button><p class="version">Versión ${VERSION_APP}</p></div>
@@ -276,7 +277,7 @@ let pideInstalar = null;
 const DIA_MS = 864e5;
 const enApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || enApk();
 // ¿Abierta desde la app Android (APK)? La app abre ?app=android o llega con referrer android-app://
-try { if (/[?&]app=android/.test(location.search) || document.referrer.startsWith('android-app://com.geadrive.app')) localStorage.setItem('geadrive.apk', '1'); } catch {}
+try { if (/[?&]app=android/.test(location.search) || document.referrer.startsWith('android-app://com.geadrive.app')) localStorage.setItem('geadrive.apk', '1'); const v = new URLSearchParams(location.search).get('v'); if (v && /^\d+(\.\d+){0,2}$/.test(v)) localStorage.setItem('geadrive.apkv', v); } catch {}
 function enApk() { try { return localStorage.getItem('geadrive.apk') === '1'; } catch { return false; } }
 // Servicio nativo del piloto (pantalla apagada + alarma de solicitudes), solo dentro del APK
 const intentoPiloto = (accion, token) => `intent://piloto?accion=${accion}${token ? '&token=' + encodeURIComponent(token) : ''}#Intent;scheme=geadrive;package=com.geadrive.app;end`;
@@ -799,6 +800,61 @@ async function vHistorial() {
   } catch (e) { errorEn($('#lista'), e); }
 }
 
+/* ---------- actualizaciones ---------- */
+const APK_URL = 'https://github.com/gea-drive/gea-drive.github.io/releases/latest/download/gea-drive.apk';
+const verNum = v => String(v || '0').split('.').map(Number).reduce((a, n, i) => a + (n || 0) * [1e6, 1e3, 1][i], 0);
+const versionApk = () => { try { return localStorage.getItem('geadrive.apkv'); } catch { return null; } };
+async function buscarVersion() {
+  const r = await fetch(`novedades.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!r.ok) throw new Error('No se pudo revisar. Revise su conexión.');
+  const n = await r.json();
+  const web = verNum(n.version) > verNum(VERSION_APP);
+  const apk = enApk() && verNum(versionApk() || '0') < verNum(n.apk_minima || n.version) && verNum(versionApk() || '0') < verNum(n.version);
+  S.nueva = web || apk ? n : null;
+  return { n, web, apk };
+}
+async function actualizarContenido() {
+  try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); } catch {}
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
+  location.reload();
+}
+function descargarApk() { location.href = APK_URL; }
+async function vActualizar() {
+  app.innerHTML = `<section class="pant">${cab('Actualizar app')}<div class="scroll"><div class="sec col" id="g"><div class="cargando" style="padding:40px"><i></i></div></div></div></section>`;
+  let x; try { x = await buscarVersion(); } catch (e) { return errorEn($('#g'), e); }
+  const { n, web, apk } = x, al = !web && !apk;
+  $('#g').innerHTML = `
+    <div class="avi-estado ${al ? 'on' : ''}" style="margin-top:4px">${al ? CAMPANA_OK.replace('campana-ok', 'campana-ok ok-ver') : `<svg class="campana-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I.descargar}</svg>`}
+      <b>${al ? 'Tiene la última versión' : `Versión ${esc(n.version)} disponible`}</b>
+      <span>Instalada: ${esc(VERSION_APP)}${enApk() ? ` · app Android ${esc(versionApk() || 'anterior a 2.4')}` : ''}</span></div>
+    ${apk ? `<button class="btn rojo" id="apk">${ic('descargar')}Descargar actualización</button>
+      <div class="pasos-act"><b>Al terminar la descarga</b><ol><li>Toque <strong>Abrir</strong> en el aviso, o abra <strong>gea-drive.apk</strong> desde Descargas.</li><li>Toque <strong>Actualizar</strong>. No pierde su sesión ni sus datos.</li><li>Si Play Protect avisa, toque <strong>Más detalles → Instalar de todas formas</strong>.</li></ol></div>`
+      : web ? '<button class="btn rojo" id="web">Actualizar ahora</button>' : '<button class="btn borde" id="bus">Buscar actualizaciones</button>'}
+    <p class="etq" style="margin-top:8px">Novedades de la versión ${esc(n.version)}</p>
+    <div>${(n.cambios || []).map(c => `<div class="linea"><span>${esc(c)}</span>${ic('check')}</div>`).join('')}</div>
+    <p class="version">GEAdrive versión ${VERSION_APP}</p>`;
+  $('#apk') && ($('#apk').onclick = descargarApk);
+  $('#web') && ($('#web').onclick = () => conBoton($('#web'), actualizarContenido));
+  $('#bus') && ($('#bus').onclick = () => conBoton($('#bus'), async () => { await vActualizar(); toast('Ya tiene la última versión.'); }));
+}
+// Al abrir: si hay versión nueva, aviso con botón (una vez por sesión)
+async function revisarActualizacion() {
+  try { if (sessionStorage.getItem('gd.revisado')) return; sessionStorage.setItem('gd.revisado', '1'); } catch {}
+  let x; try { x = await buscarVersion(); } catch { return; }
+  if (!x.web && !x.apk) return;
+  if (x.web && !x.apk) {   // solo cambió el contenido: se aplica sin descargar nada
+    const c = document.createElement('div'); c.className = 'aviso-act'; c.setAttribute('role', 'status');
+    c.innerHTML = `<span>${ic('descargar')}<b>Versión ${esc(x.n.version)} disponible</b></span><button class="btn rojo peq">Actualizar</button>`;
+    document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+    $('button', c).onclick = () => conBoton($('button', c), actualizarContenido);
+    return;
+  }
+  const c = document.createElement('div'); c.className = 'aviso-act'; c.setAttribute('role', 'status');
+  c.innerHTML = `<span>${ic('descargar')}<b>Nueva versión ${esc(x.n.version)} de la app</b></span><a class="btn rojo peq" href="#/actualizar">Ver</a><button class="x" aria-label="Cerrar">×</button>`;
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  c.onclick = e => { if (e.target.closest('a,.x')) { c.classList.remove('on'); setTimeout(() => c.remove(), 300); } };
+}
+
 const sonidoOn = () => { try { return localStorage.getItem('gd.sonido') !== '0'; } catch { return true; } };
 function vCuenta() {
   const u = S.sesion.usuario, piloto = u.rol === 'piloto';
@@ -1129,6 +1185,7 @@ function render() {
   if (r === 'huella') return vHuella();
   if (r === 'ubicacion') return vPermisoUbicacion();
   if (r === 'cuenta') return vCuenta();
+  if (r === 'actualizar') return vActualizar();
   if (r === 'seguridad') return vSeguridad();
   if (r === 'notificaciones') return vNotificaciones();
   if (u.rol === 'piloto') {
@@ -1154,4 +1211,5 @@ aplicarAjustes(leer('geadrive.ajustes'));
 if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion }); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 render();
+setTimeout(revisarActualizacion, 4000);
 })();
