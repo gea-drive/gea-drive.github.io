@@ -1,11 +1,10 @@
 {
-  "version": "2.8",
+  "version": "2.9",
   "fecha": "2026-11-30",
-  "apk_minima": "2.4",
+  "apk_minima": "2.9",
   "cambios": [
-    "Promoción de bienvenida: Q20 para pasajeros nuevos y Q30 de saldo para pilotos nuevos con el código GEADRIVE20",
-    "Nueva sección Promociones en el menú",
-    "El bono se descuenta solo al aceptar un piloto y GEAdrive se lo abona al piloto",
-    "Verificación por correo y recuperación de PIN"
+    "La app Android ahora abre siempre con Google Chrome: las notificaciones y la ubicación funcionan aunque su navegador principal sea Brave u otro",
+    "Si el navegador bloquea los avisos, la app le explica cómo activarlos en vez de quedarse cargando",
+    "Promoción de bienvenida: Q20 para pasajeros nuevos y Q30 de saldo para pilotos nuevos con el código GEADRIVE20"
   ]
 }

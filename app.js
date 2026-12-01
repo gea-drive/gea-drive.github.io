@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '2.8';   // sube 0.1 en cada actualización
+const VERSION_APP = '2.9';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -144,14 +144,29 @@ async function activarAvisos(pedir) {
   let p = Notification.permission;
   if (p === 'default' && pedir) { try { p = await Notification.requestPermission(); } catch { p = 'default'; } }
   if (p !== 'granted') return p;
+  // algunos navegadores (Brave) nunca responden al suscribirse: se corta a los 15 s
+  const conTiempo = (pr, ms) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('tiempo')), ms))]);
+  let paso = 'sw';
   try {
-    const reg = await registroSW();
+    const reg = await conTiempo(registroSW(), 15000);
+    paso = 'sub';
     let sub = await reg.pushManager.getSubscription();
-    if (!sub) { const { clave } = await api('GET', '/api/push/clave'); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) }); }
+    if (!sub) { const { clave } = await api('GET', '/api/push/clave'); paso = 'servicio'; sub = await conTiempo(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) }), 15000); }
+    paso = 'red';
     await api('POST', '/api/push/suscribir', sub.toJSON());
+    try { localStorage.removeItem('gea_push_falla'); } catch {}
     return 'granted';
-  } catch (e) { return 'error'; }
+  } catch (e) {
+    // el permiso está dado pero el navegador no entrega avisos (Brave con mensajería push apagada, etc.)
+    if (paso === 'servicio' || paso === 'sw') { try { localStorage.setItem('gea_push_falla', '1'); } catch {} return 'servicio'; }
+    return 'error';
+  }
 }
+const esBrave = () => !!navigator.brave;
+const pushFalla = () => { try { return localStorage.getItem('gea_push_falla') === '1'; } catch { return false; } };
+const AYUDA_PUSH = () => esBrave()
+  ? 'Está usando el navegador Brave, que bloquea las notificaciones. Opción 1: abra GEAdrive en Google Chrome. Opción 2: en Brave vaya a Menú (⋮) → Configuración → Privacidad y seguridad y active «Usar servicios de Google para mensajería push»; luego cierre y abra GEAdrive.'
+  : 'Su navegador no permitió recibir avisos. Abra GEAdrive en Google Chrome y actívelas de nuevo.';
 async function quitarAvisos() {
   try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) { await api('POST', '/api/push/quitar', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch {}
 }
@@ -1031,18 +1046,19 @@ function avisosActivados() {
 function vNotificaciones() {
   const piloto = S.sesion.usuario.rol === 'piloto';
   const pinta = () => {
-    const e = avisosEstado(), on = e === 'granted';
+    const falla = pushFalla(), e = avisosEstado(), on = e === 'granted' && !falla;
     app.innerHTML = `<section class="pant">${cab('Notificaciones')}<div class="scroll"><div class="sec col">
       <div class="avi-estado ${on ? 'on' : ''}">${on ? CAMPANA_OK : `<svg class="campana-ok" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 44V30a14 14 0 0 1 28 0v14l5 5H13z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 53a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>${e === 'denied' ? '<path d="M12 12l40 40" stroke="#ff8a80" stroke-width="4" stroke-linecap="round"/>' : ''}</svg>`}
-        <b>${on ? 'Notificaciones activadas' : e === 'denied' ? 'Notificaciones bloqueadas' : 'Notificaciones desactivadas'}</b>
-        <span>${on ? 'Le avisaremos aunque la app esté cerrada o el teléfono bloqueado.' : e === 'denied' ? 'Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.' : e === 'no' ? 'Instale GEAdrive como app para recibirlas.' : 'Actívelas para enterarse al momento de sus viajes.'}</span></div>
-      ${on ? '<button class="btn borde" id="pru">Enviar notificación de prueba</button>' : e === 'no' ? '<a class="btn rojo" href="instalar/">Instalar GEAdrive</a>' : e === 'denied' ? '' : '<button class="btn rojo" id="act">Activar notificaciones</button>'}
+        <b>${on ? 'Notificaciones activadas' : falla ? 'Su navegador bloquea los avisos' : e === 'denied' ? 'Notificaciones bloqueadas' : 'Notificaciones desactivadas'}</b>
+        <span>${on ? 'Le avisaremos aunque la app esté cerrada o el teléfono bloqueado.' : falla ? AYUDA_PUSH() : e === 'denied' ? 'Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.' : e === 'no' ? 'Instale GEAdrive como app para recibirlas.' : 'Actívelas para enterarse al momento de sus viajes.'}</span></div>
+      ${on ? '<button class="btn borde" id="pru">Enviar notificación de prueba</button>' : e === 'no' ? '<a class="btn rojo" href="instalar/">Instalar GEAdrive</a>' : e === 'denied' ? '' : `<button class="btn rojo" id="act">${falla ? 'Intentar de nuevo' : 'Activar notificaciones'}</button>`}
       <p class="etq" style="margin-top:8px">Le avisamos cuando</p>
       <div>${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada', 'Su saldo está bajo o recibe una recarga'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
     </div></div></section>`;
     $('#act') && ($('#act').onclick = () => conBoton($('#act'), async () => {
       const r = await activarAvisos(true);
       if (r === 'granted') { pinta(); avisosActivados(); }
+      else if (r === 'servicio') pinta();
       else if (r === 'error') toast('No se pudieron activar. Revise su conexión e intente de nuevo.');
       else pinta();
     }));
