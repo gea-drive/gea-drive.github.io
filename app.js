@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '2.9';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -142,10 +142,13 @@ async function registroSW() { return navigator.serviceWorker.getRegistration() .
 async function activarAvisos(pedir) {
   if (!S.sesion || !avisosPosibles()) return 'no';
   let p = Notification.permission;
-  if (p === 'default' && pedir) { try { p = await Notification.requestPermission(); } catch { p = 'default'; } }
-  if (p !== 'granted') return p;
-  // algunos navegadores (Brave) nunca responden al suscribirse: se corta a los 15 s
+  // algunos navegadores (Brave, apps sin el diálogo de Android 13) nunca responden: se corta el tiempo de espera
   const conTiempo = (pr, ms) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('tiempo')), ms))]);
+  if (p === 'default' && pedir) {
+    try { p = await conTiempo(Notification.requestPermission(), 25000); }
+    catch (e) { if (e && e.message === 'tiempo') { try { localStorage.setItem('gea_push_falla', '1'); } catch {} return 'servicio'; } p = 'default'; }
+  }
+  if (p !== 'granted') return p;
   let paso = 'sw';
   try {
     const reg = await conTiempo(registroSW(), 15000);
@@ -166,6 +169,7 @@ const esBrave = () => !!navigator.brave;
 const pushFalla = () => { try { return localStorage.getItem('gea_push_falla') === '1'; } catch { return false; } };
 const AYUDA_PUSH = () => esBrave()
   ? 'Está usando el navegador Brave, que bloquea las notificaciones. Opción 1: abra GEAdrive en Google Chrome. Opción 2: en Brave vaya a Menú (⋮) → Configuración → Privacidad y seguridad y active «Usar servicios de Google para mensajería push»; luego cierre y abra GEAdrive.'
+  : enApk() ? 'El teléfono no mostró el permiso. Actualice GEAdrive (Menú → Actualizar app) e intente de nuevo. Si sigue igual: Ajustes del teléfono → Aplicaciones → GEAdrive → Notificaciones → Permitir.'
   : 'Su navegador no permitió recibir avisos. Abra GEAdrive en Google Chrome y actívelas de nuevo.';
 async function quitarAvisos() {
   try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) { await api('POST', '/api/push/quitar', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch {}

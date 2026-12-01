@@ -1,10 +1,11 @@
 {
-  "version": "2.9",
+  "version": "3.0",
   "fecha": "2026-11-30",
-  "apk_minima": "2.9",
+  "apk_minima": "3.0",
   "cambios": [
-    "La app Android ahora abre siempre con Google Chrome: las notificaciones y la ubicación funcionan aunque su navegador principal sea Brave u otro",
-    "Si el navegador bloquea los avisos, la app le explica cómo activarlos en vez de quedarse cargando",
+    "Notificaciones: la app Android ahora muestra el permiso «Permitir notificaciones» de Android 13 o más reciente",
+    "La app Android abre siempre con Google Chrome",
+    "Si el teléfono no responde al pedir permiso, la app le explica cómo activarlas",
     "Promoción de bienvenida: Q20 para pasajeros nuevos y Q30 de saldo para pilotos nuevos con el código GEADRIVE20"
   ]
 }
