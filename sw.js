@@ -1,7 +1,7 @@
 // GEAdrive · service worker: la app abre rápido y funciona aunque la señal sea débil.
 // Nunca guarda respuestas del servidor (viajes, sesiones) ni del mapa.
-const V = 'geadrive-26';
-const BASE = ['./', 'index.html', 'app.css?v=14', 'app.js?v=24', 'config.js?v=4', 'emblema.webp', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'fonts/Montserrat-var.woff', 'manifest.webmanifest', 'sonido-inicio.mp3', 'badge-96.png'];
+const V = 'geadrive-27';
+const BASE = ['./', 'index.html', 'app.css?v=15', 'app.js?v=25', 'config.js?v=4', 'emblema.webp', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'fonts/Montserrat-var.woff', 'manifest.webmanifest', 'sonido-inicio.mp3', 'badge-96.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
@@ -15,7 +15,9 @@ self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { cuerpo: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.titulo || 'GEAdrive', {
     body: d.cuerpo || '', icon: 'icon-192.png', badge: 'badge-96.png', lang: 'es',
-    tag: d.tag || undefined, renotify: !!d.tag, vibrate: [200, 90, 200], data: { url: d.url || '/' }
+    tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || '/' },
+    // una llamada vibra como teléfono y se queda en pantalla hasta que la toquen
+    vibrate: d.llamada ? [900, 400, 900, 400, 900, 400, 900] : [200, 90, 200], requireInteraction: !!d.llamada
   }));
 });
 self.addEventListener('notificationclick', e => {

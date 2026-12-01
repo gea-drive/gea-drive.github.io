@@ -5,6 +5,7 @@
 //   ORIGENES    → (opcional) direcciones permitidas, separadas por coma. Por defecto https://gea-drive.github.io
 //   COMISION    → (opcional) porcentaje de comisión de GEAdrive. Por defecto 10
 //   GOOGLE_CLIENT_ID → (opcional) ID de cliente OAuth de Google para "Continuar con Google"
+//   TURN_ID, TURN_TOKEN → (opcionales) llave TURN de Cloudflare Realtime para que las llamadas dentro de la app conecten en redes móviles
 //   WA_TOKEN, WA_TELEFONO_ID → (opcionales) WhatsApp Cloud API para enviar el código de verificación del teléfono
 //   WA_PLANTILLA → (opcional) nombre de la plantilla de autenticación aprobada en Meta. Por defecto codigo_geadrive
 //   CORREO_URL, CORREO_CLAVE → (opcionales) Apps Script de Gmail para enviar el código por correo (si no hay WhatsApp)
@@ -12,7 +13,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '3.3';
+const VERSION = '3.4';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -174,6 +175,115 @@ async function misComentarios(env, u) {
   return { cuerpo: { ok: true, comentarios: r.results || [] } };
 }
 
+// ---------- mensajes y llamadas dentro de la app entre pasajero y piloto ----------
+const LLAMADA_TIMBRE_S = 45;   // una llamada sin contestar se da por perdida a los 45 s
+async function participante(env, u, id) {
+  const v = await env.DB.prepare('SELECT id, pasajero_id, piloto_id, estado, fin_ts FROM viajes WHERE id = ?').bind(id).first();
+  if (!v || !v.piloto_id || (u.id !== v.pasajero_id && u.id !== v.piloto_id)) falla('Viaje no encontrado.', 404, 'viaje');
+  const otroId = u.id === v.pasajero_id ? v.piloto_id : v.pasajero_id;
+  return { v, otroId, rol: u.id === v.pasajero_id ? 'pasajero' : 'piloto' };
+}
+const nombreCorto = n => String(n || '').trim().split(/\s+/)[0] || 'GEAdrive';
+async function vencerLlamadas(env, viajeId) {
+  const r = await env.DB.prepare("SELECT l.*, u.nombre FROM llamadas l JOIN usuarios u ON u.id = l.de_id WHERE l.viaje_id = ? AND l.estado = 'sonando' AND l.creado < ?").bind(viajeId, ahora() - LLAMADA_TIMBRE_S * 1000).all();
+  for (const l of r.results || []) {
+    await env.DB.prepare("UPDATE llamadas SET estado = 'perdida', fin_ts = ? WHERE id = ? AND estado = 'sonando'").bind(ahora(), l.id).run();
+    await env.DB.prepare("INSERT INTO mensajes (viaje_id, de_id, rol, texto, ts) VALUES (?,?, 'sistema', ?, ?)").bind(viajeId, l.de_id, `Llamada perdida de ${nombreCorto(l.nombre)}`, ahora()).run();
+  }
+  // una llamada en curso sin colgar (se cerró la app) se cierra a los 30 minutos
+  await env.DB.prepare("UPDATE llamadas SET estado = 'terminada', fin_ts = ? WHERE viaje_id = ? AND estado = 'en_curso' AND inicio_ts < ?").bind(ahora(), viajeId, ahora() - 30 * MIN).run();
+}
+async function estadoComunicacion(env, u, id) {
+  const { v } = await participante(env, u, id);
+  await vencerLlamadas(env, id);
+  const n = await env.DB.prepare('SELECT COUNT(*) n, MAX(id) ult FROM mensajes WHERE viaje_id = ? AND (de_id IS NULL OR de_id != ?) AND leido_ts IS NULL').bind(id, u.id).first();
+  const l = await env.DB.prepare("SELECT l.id, l.estado, l.de_id, l.creado, u.nombre FROM llamadas l JOIN usuarios u ON u.id = l.de_id WHERE l.viaje_id = ? AND l.estado IN ('sonando','en_curso') ORDER BY l.creado DESC LIMIT 1").bind(id).first();
+  return { cuerpo: { ok: true, estado: v.estado, no_leidos: n.n || 0, ultimo: n.ult || 0,
+    llamada: l ? { id: l.id, estado: l.estado, entrante: l.de_id !== u.id, de: nombreCorto(l.nombre) } : null } };
+}
+async function leerMensajes(env, u, id, url) {
+  await participante(env, u, id);
+  const desde = Math.max(0, Number(url.searchParams.get('desde')) || 0);
+  const r = await env.DB.prepare('SELECT id, de_id, rol, texto, ts, leido_ts FROM mensajes WHERE viaje_id = ? AND id > ? ORDER BY id LIMIT 200').bind(id, desde).all();
+  await env.DB.prepare('UPDATE mensajes SET leido_ts = ? WHERE viaje_id = ? AND (de_id IS NULL OR de_id != ?) AND leido_ts IS NULL').bind(ahora(), id, u.id).run();
+  return { cuerpo: { ok: true, mensajes: (r.results || []).map(x => ({ id: x.id, mio: x.de_id === u.id && x.rol !== 'sistema', sistema: x.rol === 'sistema', texto: x.texto, ts: x.ts, leido: !!x.leido_ts })) } };
+}
+async function enviarMensaje(req, env, u, id) {
+  const { v, otroId, rol } = await participante(env, u, id);
+  if (!ACTIVOS.includes(v.estado)) falla('El chat se cierra cuando termina el viaje.', 409, 'estado');
+  const b = await cuerpoJson(req);
+  const txt = texto(b.texto, 1, 500, 'el mensaje');
+  const n = await env.DB.prepare('SELECT COUNT(*) n FROM mensajes WHERE viaje_id = ? AND de_id = ?').bind(id, u.id).first();
+  if (n.n >= 80) falla('Llegó al máximo de mensajes de este viaje. Llame a la otra persona.', 429, 'intentos');
+  const r = await env.DB.prepare('INSERT INTO mensajes (viaje_id, de_id, rol, texto, ts) VALUES (?,?,?,?,?)').bind(id, u.id, rol, txt, ahora()).run();
+  await notificar(env, [otroId], { titulo: `Mensaje de ${nombreCorto(u.nombre)}`, cuerpo: txt.slice(0, 140), url: rol === 'pasajero' ? '/#/piloto' : '/#/viajar', tag: 'chat-' + id });
+  return { cuerpo: { ok: true, id: r.meta && r.meta.last_row_id } };
+}
+function sdp(x) { const t = String(x || ''); if (t.length < 50 || t.length > 20000 || !t.startsWith('v=0')) falla('Datos de la llamada inválidos.'); return t; }
+async function iniciarLlamada(req, env, u, id) {
+  const { v, otroId, rol } = await participante(env, u, id);
+  if (!ACTIVOS.includes(v.estado)) falla('Solo puede llamar durante el viaje.', 409, 'estado');
+  const b = await cuerpoJson(req);
+  const oferta = sdp(b.oferta);
+  await vencerLlamadas(env, id);
+  const abierta = await env.DB.prepare("SELECT id, de_id FROM llamadas WHERE viaje_id = ? AND estado IN ('sonando','en_curso')").bind(id).first();
+  if (abierta) falla(abierta.de_id === u.id ? 'Ya está llamando.' : 'La otra persona le está llamando. Conteste su llamada.', 409, 'ocupada');
+  const n = await env.DB.prepare('SELECT COUNT(*) n FROM llamadas WHERE viaje_id = ? AND de_id = ?').bind(id, u.id).first();
+  if (n.n >= 20) falla('Llegó al máximo de llamadas de este viaje.', 429, 'intentos');
+  const cid = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO llamadas (id, viaje_id, de_id, para_id, estado, oferta, creado) VALUES (?,?,?,?, 'sonando', ?, ?)").bind(cid, id, u.id, otroId, oferta, ahora()).run();
+  await notificar(env, [otroId], { titulo: `Llamada de ${nombreCorto(u.nombre)}`, cuerpo: 'Toque para contestar en GEAdrive.', url: rol === 'pasajero' ? '/#/piloto' : '/#/viajar', tag: 'llamada-' + id, ttl: LLAMADA_TIMBRE_S, llamada: true });
+  return { cuerpo: { ok: true, id: cid } };
+}
+async function llamadaDe(env, u, cid) {
+  const l = await env.DB.prepare('SELECT * FROM llamadas WHERE id = ?').bind(cid).first();
+  if (!l || (l.de_id !== u.id && l.para_id !== u.id)) falla('Llamada no encontrada.', 404, 'llamada');
+  await vencerLlamadas(env, l.viaje_id);
+  return await env.DB.prepare('SELECT * FROM llamadas WHERE id = ?').bind(cid).first();
+}
+async function verLlamada(env, u, cid) {
+  const l = await llamadaDe(env, u, cid);
+  const otro = await env.DB.prepare('SELECT nombre FROM usuarios WHERE id = ?').bind(l.de_id === u.id ? l.para_id : l.de_id).first();
+  return { cuerpo: { ok: true, llamada: { id: l.id, viaje_id: l.viaje_id, estado: l.estado, entrante: l.para_id === u.id, otro: nombreCorto(otro?.nombre), inicio_ts: l.inicio_ts,
+    oferta: l.para_id === u.id && l.estado === 'sonando' ? l.oferta : null, respuesta: l.de_id === u.id ? l.respuesta : null } } };
+}
+async function contestarLlamada(req, env, u, cid) {
+  const l = await llamadaDe(env, u, cid);
+  if (l.para_id !== u.id) falla('Llamada no encontrada.', 404, 'llamada');
+  if (l.estado !== 'sonando') falla(l.estado === 'perdida' ? 'La llamada ya se cortó.' : 'La llamada ya terminó.', 409, 'estado');
+  const b = await cuerpoJson(req);
+  await env.DB.prepare("UPDATE llamadas SET estado = 'en_curso', respuesta = ?, inicio_ts = ? WHERE id = ? AND estado = 'sonando'").bind(sdp(b.respuesta), ahora(), cid).run();
+  return { cuerpo: { ok: true } };
+}
+async function colgarLlamada(env, u, cid) {
+  const l = await llamadaDe(env, u, cid);
+  if (!['sonando', 'en_curso'].includes(l.estado)) return { cuerpo: { ok: true, estado: l.estado } };
+  const est = l.estado === 'en_curso' ? 'terminada' : l.para_id === u.id ? 'rechazada' : 'cancelada';
+  await env.DB.prepare('UPDATE llamadas SET estado = ?, fin_ts = ? WHERE id = ?').bind(est, ahora(), cid).run();
+  const de = await env.DB.prepare('SELECT nombre FROM usuarios WHERE id = ?').bind(l.de_id).first();
+  const dur = l.inicio_ts ? Math.max(1, Math.round((ahora() - l.inicio_ts) / 1000)) : 0;
+  const txt = est === 'terminada' ? `Llamada de ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')} min` : est === 'cancelada' ? `Llamada perdida de ${nombreCorto(de?.nombre)}` : `${nombreCorto(de?.nombre)} llamó; no se contestó`;
+  await env.DB.prepare("INSERT INTO mensajes (viaje_id, de_id, rol, texto, ts) VALUES (?,?, 'sistema', ?, ?)").bind(l.viaje_id, l.de_id, txt, ahora()).run();
+  return { cuerpo: { ok: true, estado: est } };
+}
+// Servidores para conectar la llamada: STUN gratuito y, si está configurado, TURN de Cloudflare (atraviesa las redes móviles)
+async function servidoresRtc(env) {
+  const base = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  if (env.TURN_ID && env.TURN_TOKEN) {
+    try {
+      const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_ID}/credentials/generate-ice-servers`, {
+        method: 'POST', headers: { Authorization: `Bearer ${env.TURN_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 7200 }) });
+      if (r.ok) {
+        const j = await r.json();
+        const ice = (j.iceServers || []).map(x => ({ ...x, urls: [].concat(x.urls).filter(u => !/:53\b/.test(u)) }));
+        return { cuerpo: { ok: true, iceServers: ice, turn: true } };
+      }
+      console.error('turn', r.status);
+    } catch (e) { console.error('turn', e && e.message); }
+  }
+  return { cuerpo: { ok: true, iceServers: base, turn: false } };
+}
+
 // ---------- seguimiento en vivo para un familiar (enlace público, sin cuenta) ----------
 const SEGUIR_FIN_MIN = 30;   // el enlace muestra el viaje terminado 30 minutos más y luego deja de funcionar
 async function compartirViaje(env, u, id) {
@@ -248,6 +358,10 @@ const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS archivos (usuario_id TEXT NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('perfil','vehiculo','dpi','licencia')), mime TEXT NOT NULL, datos TEXT NOT NULL, creado INTEGER NOT NULL, PRIMARY KEY (usuario_id, tipo))`,
   `CREATE TABLE IF NOT EXISTS llaves (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), alg INTEGER NOT NULL, jwk TEXT NOT NULL, contador INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, usado INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ix_llaves_usr ON llaves(usuario_id)`,
+  `CREATE TABLE IF NOT EXISTS mensajes (id INTEGER PRIMARY KEY AUTOINCREMENT, viaje_id TEXT NOT NULL REFERENCES viajes(id), de_id TEXT, rol TEXT NOT NULL, texto TEXT NOT NULL, ts INTEGER NOT NULL, leido_ts INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS ix_mensajes_viaje ON mensajes(viaje_id, id)`,
+  `CREATE TABLE IF NOT EXISTS llamadas (id TEXT PRIMARY KEY, viaje_id TEXT NOT NULL REFERENCES viajes(id), de_id TEXT NOT NULL, para_id TEXT NOT NULL, estado TEXT NOT NULL, oferta TEXT, respuesta TEXT, creado INTEGER NOT NULL, inicio_ts INTEGER, fin_ts INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS ix_llamadas_viaje ON llamadas(viaje_id, creado)`,
   `CREATE TABLE IF NOT EXISTS comentarios (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), rol TEXT, tipo TEXT NOT NULL, texto TEXT NOT NULL, calificacion INTEGER, estado TEXT NOT NULL DEFAULT 'nuevo', respuesta TEXT, respondido_ts INTEGER, creado INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_comentarios_usuario ON comentarios(usuario_id, creado)`,
   `CREATE TABLE IF NOT EXISTS retos (reto TEXT PRIMARY KEY, tipo TEXT NOT NULL, usuario_id TEXT, datos TEXT, creado INTEGER NOT NULL)`,
@@ -353,7 +467,18 @@ async function ruta(req, env, url) {
     if (m === 'POST' && accion === 'estado') return cambiarEstado(req, env, u, id);
     if (m === 'POST' && accion === 'ubicacion') return ubicacionPasajero(req, env, u, id);
     if (m === 'POST' && accion === 'compartir') return compartirViaje(env, u, id);
+    if (m === 'GET' && accion === 'com') return estadoComunicacion(env, u, id);
+    if (m === 'GET' && accion === 'mensajes') return leerMensajes(env, u, id, url);
+    if (m === 'POST' && accion === 'mensajes') return enviarMensaje(req, env, u, id);
+    if (m === 'POST' && accion === 'llamar') return iniciarLlamada(req, env, u, id);
   }
+  const mll = p.match(/^\/api\/llamadas\/([0-9a-f-]{36})(?:\/(\w+))?$/);
+  if (mll) {
+    if (m === 'GET' && !mll[2]) return verLlamada(env, u, mll[1]);
+    if (m === 'POST' && mll[2] === 'contestar') return contestarLlamada(req, env, u, mll[1]);
+    if (m === 'POST' && mll[2] === 'colgar') return colgarLlamada(env, u, mll[1]);
+  }
+  if (m === 'GET' && p === '/api/rtc') return servidoresRtc(env);
   if (m === 'POST' && p === '/api/piloto/estado') return pilotoEstado(req, env, u);
   // el servicio nativo del APK se identifica: ya avisa con su propia alarma, así que no se duplica la notificación
   if (req.headers.get('X-GEA-Fondo') === '1' && u.rol === 'piloto') await env.DB.prepare('UPDATE usuarios SET fondo_ts = ? WHERE id = ?').bind(ahora(), u.id).run();

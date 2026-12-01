@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.3';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.4';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -34,6 +34,10 @@ const I = {
   compartir: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
   escudo: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   alerta: '<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/>',
+  cerrar: '<path d="M6 6l12 12M18 6L6 18"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  micno: '<path d="M3 3l18 18M9 9v2a3 3 0 0 0 5 2.2M15 10V6a3 3 0 0 0-5.7-1.3M5 11a7 7 0 0 0 11.5 5.3M19 11a7 7 0 0 1-.6 2.8M12 18v3"/>',
+  enviar: '<path d="M4 12l16-8-6 16-3-7z"/>',
   idea: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
   lista: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
@@ -775,6 +779,206 @@ async function compartirSeguimiento(v) {
   window.open(`https://wa.me/?text=${encodeURIComponent(texto + ' ' + url)}`, '_blank', 'noopener');
 }
 
+/* ---------- mensajes y llamadas dentro de la app (pasajero ↔ piloto) ---------- */
+const RESP_RAPIDAS = {
+  pasajero: ['Ya voy saliendo', 'Estoy en la entrada', '¿Por dónde viene?', 'Espéreme 2 minutos, por favor'],
+  piloto: ['Voy en camino', 'Ya llegué, lo espero afuera', 'Hay tráfico, llego en unos minutos', '¿Dónde lo encuentro?']
+};
+const COM = { viaje: null, otro: null, rol: null, chat: null, ultimoVisto: 0, llamada: null, ice: null, iceTs: 0 };
+const botonesCom = () => `<div class="acciones3"><button type="button" id="b-chat">${ic('chat')}Mensaje<i class="badge-com" id="nb" hidden></i></button><button type="button" id="b-llamar">${ic('tel')}Llamar</button><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>`;
+function iniciarCom(v, otro, rol) {
+  COM.viaje = v.id; COM.otro = otro; COM.rol = rol;
+  $('#b-chat').onclick = () => abrirChat();
+  $('#b-llamar').onclick = () => llamar();
+  const revisar = async () => {
+    try {
+      const j = await api('GET', `/api/viajes/${v.id}/com`);
+      const nb = $('#nb'); if (nb) { nb.hidden = !j.no_leidos || !!COM.chat; nb.textContent = j.no_leidos > 9 ? '9+' : j.no_leidos; }
+      if (j.ultimo > COM.ultimoVisto && !COM.chat) { COM.ultimoVisto = j.ultimo; alertar(); }
+      const l = j.llamada;
+      if (l && l.entrante && l.estado === 'sonando' && !COM.llamada) llamadaEntrante(l);
+    } catch {}
+  };
+  revisar(); cada(3000, revisar);
+}
+
+// ----- chat -----
+function abrirChat() {
+  if (COM.chat) return;
+  const c = document.createElement('div'); c.className = 'cajon abajo'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Mensajes');
+  c.innerHTML = `<form class="hoja-modal chat" autocomplete="off">
+    <div class="chat-cab"><span class="av">${esc(iniciales(COM.otro.nombre))}</span><div style="flex:1;min-width:0"><b>${esc(primerNombre(COM.otro.nombre))}</b><small class="mut">${COM.rol === 'piloto' ? 'Pasajero' : 'Su piloto'}</small></div>
+      <button type="button" class="chat-ico" id="ch-tel" aria-label="Llamar">${ic('tel')}</button><button type="button" class="chat-ico" id="ch-x" aria-label="Cerrar">${ic('cerrar')}</button></div>
+    <div class="chat-lista" id="ch-l" aria-live="polite"><div class="mut peq" style="text-align:center;padding:20px">Cargando…</div></div>
+    <div class="chat-rap">${RESP_RAPIDAS[COM.rol].map(t => `<button type="button" class="chip">${esc(t)}</button>`).join('')}</div>
+    <div class="chat-pie"><input class="inp" id="ch-t" maxlength="500" placeholder="Escriba un mensaje" enterkeyhint="send"><button class="chat-env" id="ch-e" aria-label="Enviar">${ic('enviar')}</button></div>
+  </form>`;
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  const nb = $('#nb'); if (nb) nb.hidden = true;
+  let ultimo = 0, tic = null;
+  const lista = $('#ch-l', c);
+  const hora = ts => new Date(ts).toLocaleTimeString('es-GT', { hour: 'numeric', minute: '2-digit' });
+  const burbuja = x => x.sistema ? `<div class="msj sis">${ic('tel')}${esc(x.texto)} · ${hora(x.ts)}</div>` : `<div class="msj ${x.mio ? 'mio' : ''}"><span>${esc(x.texto)}</span><small>${hora(x.ts)}</small></div>`;
+  const cargar = async () => {
+    try {
+      const j = await api('GET', `/api/viajes/${COM.viaje}/mensajes?desde=${ultimo}`);
+      if (!ultimo) lista.innerHTML = j.mensajes.length ? '' : `<div class="chat-vacio">Escríbale a ${esc(primerNombre(COM.otro.nombre))}. Sus mensajes se guardan solo con este viaje.</div>`;
+      if (j.mensajes.length) {
+        const v = lista.querySelector('.chat-vacio'); if (v) v.remove();
+        const abajo = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 60;
+        lista.insertAdjacentHTML('beforeend', j.mensajes.map(burbuja).join(''));
+        if (ultimo && j.mensajes.some(x => !x.mio)) alertar();
+        ultimo = j.mensajes[j.mensajes.length - 1].id; COM.ultimoVisto = Math.max(COM.ultimoVisto, ultimo);
+        if (abajo || j.mensajes.some(x => x.mio)) lista.scrollTop = lista.scrollHeight;
+      }
+    } catch (e) { if (!ultimo) lista.innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+  };
+  const enviar = async txt => {
+    txt = String(txt || '').trim(); if (!txt) return;
+    const t = $('#ch-t', c); t.value = '';
+    try { await api('POST', `/api/viajes/${COM.viaje}/mensajes`, { texto: txt }); await cargar(); }
+    catch (e) { t.value = txt; toast(e.message); }
+  };
+  const cerrar = () => { clearInterval(tic); COM.chat = null; c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  COM.chat = { cerrar };
+  c.onclick = e => { if (e.target === c) cerrar(); };
+  $('#ch-x', c).onclick = cerrar;
+  $('#ch-tel', c).onclick = () => { cerrar(); llamar(); };
+  $$('.chat-rap .chip', c).forEach(b => b.onclick = () => enviar(b.textContent));
+  $('form', c).onsubmit = e => { e.preventDefault(); enviar($('#ch-t', c).value); };
+  cargar(); tic = setInterval(() => { if (!document.hidden) cargar(); }, 2500);
+}
+
+// ----- llamadas (WebRTC, solo audio). El servidor solo intercambia los datos de conexión; la voz va directa o por TURN -----
+async function servidoresIce() {
+  if (COM.ice && Date.now() - COM.iceTs < 50 * 60000) return COM.ice;
+  try { const j = await api('GET', '/api/rtc'); COM.ice = j.iceServers; COM.iceTs = Date.now(); } catch { COM.ice = [{ urls: 'stun:stun.l.google.com:19302' }]; }
+  return COM.ice;
+}
+const esperarIce = pc => new Promise(ok => {
+  if (pc.iceGatheringState === 'complete') return ok();
+  const t = setTimeout(ok, 3500);
+  pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } });
+});
+let timbre = null;
+function sonarTimbre(entrante) {
+  pararTimbre();
+  const uno = () => {
+    try { navigator.vibrate && navigator.vibrate(entrante ? [700, 300, 700] : 0); } catch {}
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+      const t = audio.currentTime, notas = entrante ? [[0, 784], [.22, 988], [.44, 784], [.66, 988]] : [[0, 440]];
+      notas.forEach(([d, f]) => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.0001, t + d); g.gain.exponentialRampToValueAtTime(entrante ? .28 : .12, t + d + .02); g.gain.exponentialRampToValueAtTime(.0001, t + d + (entrante ? .2 : 1)); o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + (entrante ? .22 : 1.05)); });
+    } catch {}
+  };
+  uno(); timbre = setInterval(uno, entrante ? 2200 : 3000);
+}
+function pararTimbre() { clearInterval(timbre); timbre = null; try { navigator.vibrate && navigator.vibrate(0); } catch {} }
+
+function pantallaLlamada(nombre, entrante) {
+  const p = document.createElement('div'); p.className = 'llamada'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Llamada');
+  p.innerHTML = `<div class="ll-arriba"><span class="ll-marca">GEAdrive · llamada por internet</span><span class="av av-ll">${esc(iniciales(nombre))}</span><b>${esc(primerNombre(nombre))}</b><span id="ll-est" aria-live="polite">${entrante ? 'Le está llamando…' : 'Llamando…'}</span></div>
+    <div class="ll-botones" id="ll-b"></div>
+    <audio id="ll-audio" autoplay playsinline></audio>`;
+  document.body.append(p);
+  return p;
+}
+function botonesLlamada(modo) {
+  const b = $('#ll-b'); if (!b) return;
+  const tel = COM.otro && COM.otro.telefono ? `<a class="ll-normal" href="tel:${esc(COM.otro.telefono)}">¿No se escucha? Llamada normal</a>` : '';
+  b.innerHTML = modo === 'entrante'
+    ? `<div class="ll-fila"><button class="ll-btn rojo" id="ll-rech" aria-label="Rechazar">${ic('tel')}<span>Rechazar</span></button><button class="ll-btn verde" id="ll-cont" aria-label="Contestar">${ic('tel')}<span>Contestar</span></button></div>`
+    : `<div class="ll-fila"><button class="ll-btn gris" id="ll-mic" aria-label="Silenciar micrófono" aria-pressed="false">${ic('mic')}<span>Silenciar</span></button><button class="ll-btn rojo" id="ll-colg" aria-label="Colgar">${ic('tel')}<span>Colgar</span></button></div>${tel}`;
+}
+function estadoLlamada(t) { const e = $('#ll-est'); if (e) e.textContent = t; }
+
+async function prepararConexion(L) {
+  if (!navigator.mediaDevices || !window.RTCPeerConnection) throw Object.assign(new Error('Este teléfono no permite llamadas por internet.'), { sinSoporte: true });
+  try { L.micro = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); }
+  catch (e) { throw Object.assign(new Error('Permita el micrófono para poder llamar por GEAdrive.'), { sinMicro: true }); }
+  const pc = new RTCPeerConnection({ iceServers: await servidoresIce() });
+  L.pc = pc;
+  L.micro.getTracks().forEach(t => pc.addTrack(t, L.micro));
+  pc.ontrack = e => { const a = $('#ll-audio'); if (a) { a.srcObject = e.streams[0]; a.play().catch(() => {}); } };
+  pc.onconnectionstatechange = () => {
+    if (COM.llamada !== L) return;
+    if (pc.connectionState === 'connected' && !L.inicio) { L.inicio = Date.now(); pararTimbre(); reloj(); L.reloj = setInterval(reloj, 1000); }
+    if (pc.connectionState === 'failed') { estadoLlamada('No se pudo conectar la llamada.'); setTimeout(() => colgar(), 2500); }
+  };
+  const reloj = () => { const s = Math.round((Date.now() - L.inicio) / 1000); estadoLlamada(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); };
+  return pc;
+}
+function cablearBotones(L) {
+  const mic = $('#ll-mic');
+  if (mic) mic.onclick = () => { const on = mic.getAttribute('aria-pressed') !== 'true'; mic.setAttribute('aria-pressed', on); mic.classList.toggle('on', on); mic.querySelector('span').textContent = on ? 'Activar mic.' : 'Silenciar'; L.micro && L.micro.getAudioTracks().forEach(t => { t.enabled = !on; }); };
+  const cg = $('#ll-colg'); if (cg) cg.onclick = () => colgar();
+}
+// sigue el estado en el servidor: respuesta, rechazo, llamada perdida o que la otra persona colgó
+function vigilar(L) {
+  L.vig = setInterval(async () => {
+    if (!L.id || COM.llamada !== L) return;
+    try {
+      const j = (await api('GET', '/api/llamadas/' + L.id)).llamada;
+      if (!L.entrante && j.respuesta && L.pc && !L.pc.currentRemoteDescription) { await L.pc.setRemoteDescription({ type: 'answer', sdp: j.respuesta }); pararTimbre(); estadoLlamada('Conectando…'); }
+      if (!['sonando', 'en_curso'].includes(j.estado)) {
+        const t = { rechazada: L.entrante ? 'Llamada rechazada' : `${primerNombre(COM.otro.nombre)} no puede contestar`, perdida: L.entrante ? 'Llamada perdida' : 'No contestó', cancelada: 'Llamada cancelada', terminada: 'Llamada terminada' }[j.estado] || 'Llamada terminada';
+        terminarLlamada(L, t);
+      }
+    } catch {}
+  }, 1200);
+}
+function terminarLlamada(L, texto) {
+  if (L.fin) return; L.fin = true;
+  pararTimbre(); clearInterval(L.vig); clearInterval(L.reloj);
+  try { L.pc && L.pc.close(); } catch {}
+  try { L.micro && L.micro.getTracks().forEach(t => t.stop()); } catch {}
+  estadoLlamada(texto || 'Llamada terminada');
+  const b = $('#ll-b'); if (b) b.innerHTML = '';
+  setTimeout(() => { L.pantalla && L.pantalla.remove(); if (COM.llamada === L) COM.llamada = null; }, 1600);
+}
+async function colgar() {
+  const L = COM.llamada; if (!L) return;
+  if (L.id) api('POST', `/api/llamadas/${L.id}/colgar`).catch(() => {});
+  terminarLlamada(L, 'Llamada terminada');
+}
+async function llamar() {
+  if (COM.llamada || !COM.viaje) return;
+  const L = { entrante: false }; COM.llamada = L;
+  if (COM.chat) COM.chat.cerrar();
+  L.pantalla = pantallaLlamada(COM.otro.nombre, false); botonesLlamada('saliente'); cablearBotones(L);
+  try {
+    const pc = await prepararConexion(L);
+    await pc.setLocalDescription(await pc.createOffer({ offerToReceiveAudio: true }));
+    await esperarIce(pc);
+    if (L.fin) return;
+    const j = await api('POST', `/api/viajes/${COM.viaje}/llamar`, { oferta: pc.localDescription.sdp });
+    L.id = j.id; estadoLlamada('Sonando…'); sonarTimbre(false); vigilar(L);
+  } catch (e) {
+    toast(e.message, 5000);
+    terminarLlamada(L, e.sinMicro || e.sinSoporte ? 'Use la llamada normal' : 'No se pudo llamar');
+    if ((e.sinMicro || e.sinSoporte) && COM.otro.telefono) setTimeout(() => { if (confirmar(`¿Llamar a ${primerNombre(COM.otro.nombre)} por teléfono normal?`)) location.href = 'tel:' + COM.otro.telefono; }, 300);
+  }
+}
+function llamadaEntrante(l) {
+  const L = { entrante: true, id: l.id }; COM.llamada = L;
+  if (COM.chat) COM.chat.cerrar();
+  L.pantalla = pantallaLlamada(COM.otro.nombre, true); botonesLlamada('entrante'); sonarTimbre(true); vigilar(L);
+  $('#ll-rech').onclick = () => { api('POST', `/api/llamadas/${L.id}/colgar`).catch(() => {}); terminarLlamada(L, 'Llamada rechazada'); };
+  $('#ll-cont').onclick = async () => {
+    pararTimbre(); botonesLlamada('en_curso'); cablearBotones(L); estadoLlamada('Conectando…');
+    try {
+      const j = (await api('GET', '/api/llamadas/' + L.id)).llamada;
+      if (!j.oferta) return terminarLlamada(L, 'La llamada ya se cortó');
+      const pc = await prepararConexion(L);
+      await pc.setRemoteDescription({ type: 'offer', sdp: j.oferta });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await esperarIce(pc);
+      await api('POST', `/api/llamadas/${L.id}/contestar`, { respuesta: pc.localDescription.sdp });
+    } catch (e) { toast(e.message, 5000); api('POST', `/api/llamadas/${L.id}/colgar`).catch(() => {}); terminarLlamada(L, 'No se pudo contestar'); }
+  };
+}
+
 const PASOS = ['aceptado', 'llego', 'en_viaje', 'completado'];
 function vViajePas(v) {
   const p = v.piloto || {};
@@ -786,12 +990,14 @@ function vViajePas(v) {
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
       <div class="fila">${avatar(p)}<div style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><div class="mut peq">${calif(p)} · ${esc(p.vehiculo || '')}${p.color ? ' ' + esc(p.color.toLowerCase()) : ''}</div></div><span class="placa">${esc(p.placa || '')}</span></div>
       <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">${v.descuento ? 'Usted paga' : 'Precio acordado'}</div><b style="font-size:22px">${q(v.precio_final - (v.descuento || 0))}</b><div class="mut peq">${v.descuento ? `en efectivo · bono −${q(v.descuento)}` : 'en efectivo'}</div></div></div>
-      <div class="acciones3"><a href="tel:${esc(p.telefono || '')}">${ic('tel')}Llamar</a><a href="#" id="seg">${ic('compartir')}Compartir viaje</a><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>
+      ${botonesCom()}
+      <a href="#" id="seg" class="btn claro peq">${ic('compartir')}Compartir viaje en vivo</a>
       <p class="mut peq" id="comp">${v.estado === 'en_viaje' ? 'Su recorrido queda registrado como respaldo de seguridad.' : 'Su piloto ve su ubicación mientras lo espera, para encontrarlo más fácil.'}</p>
       <div id="err"></div>
       ${v.estado !== 'en_viaje' ? '<button class="btn borde peq" id="can">Cancelar viaje</button>' : ''}
     </div></div></div>${navP('viajar')}</section>`;
   $('#seg').onclick = e => { e.preventDefault(); compartirSeguimiento(v); };
+  iniciarCom(v, { nombre: p.nombre, telefono: p.telefono }, 'pasajero');
   const m = crearMapa($('#mapa'));
   let mp = null, my = null, yo = null;
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
@@ -1307,9 +1513,10 @@ function vViajePil(v) {
       ${v.estado === 'llego' || v.estado === 'aceptado' ? `<div ${v.estado === 'aceptado' ? 'hidden' : ''} id="cod" class="col"><label class="l" for="c" style="margin:0">Código de 4 números del pasajero</label><input class="inp pin" id="c" inputmode="numeric" maxlength="4" autocomplete="off"><button class="btn rojo" id="ini">Iniciar viaje</button></div>` : ''}
       ${v.estado === 'en_viaje' ? '<button class="btn verde" id="fin">Terminar viaje</button>' : ''}
       <div id="err"></div>
-      <div class="acciones3"><a href="tel:${esc(pa.telefono || '')}">${ic('tel')}Llamar</a><a href="https://wa.me/502${esc(pa.telefono || '')}" target="_blank" rel="noopener">${ic('chat')}WhatsApp</a><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>
+      ${botonesCom()}
       ${v.estado !== 'en_viaje' ? '<button class="btn borde peq" id="can">Cancelar viaje</button>' : ''}
     </div></div></div>${navC('piloto')}</section>`;
+  iniciarCom(v, { nombre: pa.nombre, telefono: pa.telefono }, 'piloto');
   const m = crearMapa($('#mapa'));
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
   if (m) { marcar(m, o, 'pin-o', 18); marcar(m, d, 'pin-d', 18); window._marcaYo = S.ultimaUbic ? marcar(m, S.ultimaUbic, 'pin-p', 22) : null; encuadrar(m, [v.estado === 'en_viaje' ? null : o, d, S.ultimaUbic]); }

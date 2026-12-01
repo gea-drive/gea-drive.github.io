@@ -432,3 +432,42 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .com-item{margin-top:10px}
 .com-resp{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--rojo-bg);border-left:3px solid var(--rojo2)}
 .com-resp p{margin-top:4px;white-space:pre-wrap}
+/* mensajes y llamadas dentro de la app */
+.acciones3 button{position:relative;border:0;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.badge-com{position:absolute;top:6px;right:calc(50% - 26px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--rojo2);color:#fff;font-style:normal;font-size:11px;font-weight:800;display:grid;place-items:center}
+.hoja-modal.chat{height:min(82vh,640px);padding:14px 14px calc(12px + var(--sab));gap:10px}
+.chat-cab{display:flex;align-items:center;gap:10px}
+.chat-cab small{display:block;font-size:12px}
+.chat-ico{width:42px;height:42px;border-radius:50%;border:0;background:var(--carbon2);color:var(--acero3);display:grid;place-items:center;cursor:pointer}
+.chat-ico svg{width:20px;height:20px}
+.chat-lista{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:6px 2px;overscroll-behavior:contain}
+.chat-vacio{margin:auto;text-align:center;color:var(--acero);font-size:13.5px;max-width:260px;line-height:1.4}
+.msj{max-width:80%;align-self:flex-start;background:var(--carbon3);border-radius:16px 16px 16px 4px;padding:8px 12px;font-size:15px;line-height:1.35;word-wrap:break-word}
+.msj small{display:block;font-size:10.5px;color:var(--acero);margin-top:2px;text-align:right}
+.msj.mio{align-self:flex-end;background:var(--rojo);border-radius:16px 16px 4px 16px}
+.msj.mio small{color:rgba(255,255,255,.75)}
+.msj.sis{align-self:center;background:none;color:var(--acero);font-size:12px;display:flex;align-items:center;gap:6px;padding:4px}
+.msj.sis svg{width:14px;height:14px}
+.chat-rap{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.chat-rap .chip{border:0;cursor:pointer;font-family:inherit}
+.chat-pie{display:flex;gap:8px}
+.chat-pie .inp{flex:1;height:48px}
+.chat-env{width:48px;height:48px;border-radius:50%;border:0;background:var(--rojo);color:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
+.chat-env svg{width:20px;height:20px}
+.llamada{position:fixed;inset:0;z-index:3000;background:radial-gradient(120% 70% at 50% 0%,#3a1414 0%,#17181b 60%);color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:calc(48px + var(--sat,0px)) 24px calc(40px + var(--sab));text-align:center}
+.ll-arriba{display:flex;flex-direction:column;align-items:center;gap:10px}
+.ll-marca{font-size:12.5px;color:var(--acero2);margin-bottom:24px}
+.av.av-ll{width:104px;height:104px;font-size:38px;box-shadow:0 0 0 10px rgba(215,58,46,.18),0 0 0 22px rgba(215,58,46,.08)}
+.ll-arriba b{font-size:28px;margin-top:14px}
+#ll-est{font-size:16px;color:var(--acero2);font-variant-numeric:tabular-nums}
+.ll-fila{display:flex;justify-content:center;gap:56px}
+.ll-btn{display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:0;color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.ll-btn svg{width:66px;height:66px;padding:19px;border-radius:50%;box-sizing:border-box}
+.ll-btn.rojo svg{background:#D73A2E;transform:rotate(135deg)}
+.ll-btn.verde svg{background:#2FBF71}
+.ll-btn.gris svg{background:rgba(255,255,255,.14)}
+.ll-btn.gris.on svg{background:#fff;color:#141517}
+#ll-cont svg{animation:sacudir 1.2s infinite}
+@keyframes sacudir{0%,100%{transform:rotate(0)}10%,30%{transform:rotate(-14deg)}20%,40%{transform:rotate(14deg)}50%{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce){#ll-cont svg{animation:none}}
+.ll-normal{display:block;margin-top:22px;color:var(--acero2);font-size:13.5px}
