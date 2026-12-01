@@ -407,3 +407,6 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .aviso-act .ico{color:#ff8a80}
 .aviso-act .btn{width:auto;flex:none;padding:0 16px}
 .aviso-act .x{width:32px;height:32px;font-size:20px;color:var(--acero)}
+
+.temas .op .ico:last-child{color:var(--acero);margin-left:auto}
+.temas .op>span:nth-child(2){flex:1}

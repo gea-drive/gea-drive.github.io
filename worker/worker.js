@@ -11,7 +11,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '2.5';
+const VERSION = '2.6';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer

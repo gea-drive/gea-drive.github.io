@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '2.5';   // sube 0.1 en cada actualización
+const VERSION_APP = '2.6';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -229,7 +229,7 @@ function abrirMenu() {
       ? it('#/piloto', 'bandera', 'Solicitudes', r === 'piloto') + it('#/saldo', 'billetera', 'Saldo', r === 'saldo') + it('#/ganancias', 'dinero', 'Ganancias', r === 'ganancias') + it('#/historial', 'reloj2', 'Viajes realizados', r === 'historial')
       : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
-      ${sop ? `<a href="https://wa.me/502${sop}" target="_blank" rel="noopener">${ic('chat')}<span>Soporte</span></a>` : ''}
+      ${it('#/soporte', 'chat', 'Soporte', r === 'soporte')}
       <a href="#/actualizar" class="${r === 'actualizar' ? 'on' : ''}">${ic('descargar')}<span>Actualizar app</span>${S.nueva ? '<i class="punto-nuevo" aria-label="Hay una versión nueva"></i>' : ''}</a>
       <a href="#" data-compartir>${ic('compartir')}<span>Compartir GEAdrive</span></a>
       ${enApp() ? '' : `<a href="instalar/">${ic('descargar')}<span>Instalar la app</span></a>`}</nav>
@@ -800,6 +800,59 @@ async function vHistorial() {
   } catch (e) { errorEn($('#lista'), e); }
 }
 
+/* ---------- soporte: mensajes listos por WhatsApp ---------- */
+const TEMAS_SOPORTE = {
+  pasajero: [
+    ['alerta', 'Problema con mi viaje', 'Tuve un problema con mi viaje.', true],
+    ['bandera', 'Olvidé un objeto en el vehículo', 'Olvidé un objeto en el vehículo. Es: ', true],
+    ['usuario', 'Queja sobre un piloto', 'Quiero reportar al piloto de mi viaje por: ', true],
+    ['dinero', 'Me cobraron un precio distinto', 'El piloto me cobró un precio distinto al acordado en la app.', true],
+    ['huella', 'No puedo entrar a mi cuenta', 'No puedo entrar a mi cuenta. Necesito ayuda con mi PIN o mi acceso.', false],
+    ['estrella', 'Sugerencia para GEAdrive', 'Tengo una sugerencia: ', false]
+  ],
+  piloto: [
+    ['billetera', 'Ya hice mi recarga de saldo', 'Ya hice una recarga de saldo de Q___. Le envío la foto del comprobante.', false],
+    ['lista', 'Revisión de mis documentos', 'Quiero coordinar la revisión de mis documentos y mi vehículo para activar mi cuenta.', false],
+    ['alerta', 'Problema con un viaje', 'Tuve un problema con un viaje.', true],
+    ['usuario', 'El pasajero no apareció o no pagó', 'El pasajero no apareció o no pagó el viaje.', true],
+    ['campana', 'La alarma o la ubicación no funcionan', 'La alarma de solicitudes o la ubicación no funcionan bien en mi teléfono.', false],
+    ['auto', 'Cambiar datos de mi vehículo', 'Necesito cambiar los datos de mi vehículo: ', false]
+  ]
+};
+async function vSoporte() {
+  const u = S.sesion.usuario, piloto = u.rol === 'piloto';
+  const sop = String(C.soporte || '').replace(/\D/g, '');
+  app.innerHTML = `<section class="pant">${cab('Soporte')}<div class="scroll"><div class="sec col" style="padding-bottom:24px">
+    <a class="aviso-saldo" href="tel:110"><b>¿Está en peligro?</b><span>Llame ya a la PNC al 110. Después avísenos aquí.</span></a>
+    ${sop ? `<p class="mut">Elija su caso. Le preparamos el mensaje con sus datos para enviarlo por WhatsApp a soporte de GEAdrive${sop ? ` (${sop.slice(0, 4)}-${sop.slice(4)})` : ''}.</p>
+    <div class="temas">${TEMAS_SOPORTE[piloto ? 'piloto' : 'pasajero'].map(([i, t], k) => `<button class="op" data-k="${k}"><span class="ic">${ic(i)}</span><span><b>${t}</b></span>${ic('derecha')}</button>`).join('')}
+      <button class="op" data-k="otro"><span class="ic">${ic('chat')}</span><span><b>Otro asunto</b></span>${ic('derecha')}</button></div>`
+    : '<div class="tarjeta"><b>Soporte en configuración</b><p class="mut peq" style="margin-top:6px">GEAdrive todavía no ha publicado su número de soporte. Intente más tarde.</p></div>'}
+  </div></div></section>`;
+  if (!sop) return;
+  let ultimo = null;
+  const traerViaje = async () => { if (ultimo !== null) return ultimo; try { const j = await api('GET', '/api/viajes'); ultimo = j.viajes[0] || false; } catch { ultimo = false; } return ultimo; };
+  traerViaje();
+  $$('.temas [data-k]', app).forEach(b => b.onclick = () => conBoton(b, async () => {
+    const tema = b.dataset.k === 'otro' ? ['chat', 'Otro asunto', '', false] : TEMAS_SOPORTE[piloto ? 'piloto' : 'pasajero'][+b.dataset.k];
+    const v = tema[3] ? await traerViaje() : null;
+    const datos = `Hola GEAdrive, soy ${u.nombre} (${piloto ? `piloto${u.placa ? ', placa ' + u.placa : ''}` : 'pasajero'}, tel. ${telTxt(u.telefono)}).`;
+    const viaje = v ? `\nViaje del ${fecha(v.creado)}: ${v.origen_txt} → ${v.destino_txt}, ${q(v.precio_final ?? v.oferta)}${v.otro ? ', con ' + v.otro : ''}.` : '';
+    editarMensaje(tema[1], `${datos}${viaje}\n${tema[2]}`, sop);
+  }));
+}
+function editarMensaje(titulo, texto, sop) {
+  const c = document.createElement('div'); c.className = 'cajon abajo';
+  c.innerHTML = `<form class="hoja-modal"><b>${esc(titulo)}</b><p class="mut peq">Revise o complete el mensaje antes de enviarlo.</p>
+    <textarea class="inp" id="msj" maxlength="900" style="height:170px;padding:12px 14px;resize:vertical;font-weight:500;line-height:1.45">${esc(texto)}</textarea>
+    <button class="btn verde">${ic('chat')}Enviar por WhatsApp</button></form>`;
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  const t = $('#msj', c); setTimeout(() => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }, 250);
+  const cerrar = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  c.onclick = e => { if (e.target === c) cerrar(); };
+  $('form', c).onsubmit = e => { e.preventDefault(); const m = t.value.trim() + `\n— App GEAdrive ${VERSION_APP}`; cerrar(); location.href = `https://wa.me/502${sop}?text=${encodeURIComponent(m)}`; };
+}
+
 /* ---------- actualizaciones ---------- */
 const APK_URL = 'https://github.com/gea-drive/gea-drive.github.io/releases/latest/download/gea-drive.apk';
 const verNum = v => String(v || '0').split('.').map(Number).reduce((a, n, i) => a + (n || 0) * [1e6, 1e3, 1][i], 0);
@@ -1186,6 +1239,7 @@ function render() {
   if (r === 'ubicacion') return vPermisoUbicacion();
   if (r === 'cuenta') return vCuenta();
   if (r === 'actualizar') return vActualizar();
+  if (r === 'soporte') return vSoporte();
   if (r === 'seguridad') return vSeguridad();
   if (r === 'notificaciones') return vNotificaciones();
   if (u.rol === 'piloto') {
