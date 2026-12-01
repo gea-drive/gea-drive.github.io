@@ -17,8 +17,7 @@ const VERSION = '3.9';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
-const RADIO_KM = 8;               // radio para mostrar solicitudes al piloto en la pantalla
-const RADIO_AVISO_KM = 1;         // radio de la notificación al piloto: solo a 1 km a la redonda del punto de recogida
+const RADIO_AVISO_KM = 1;         // radio para avisar y mostrar solicitudes al piloto: solo a 1 km a la redonda del punto de recogida
 const UBIC_VIGENTE = 10 * MIN;    // ubicación del piloto se considera vigente por 10 min
 const UBIC_PAS_VIGENTE = 3 * MIN; // ubicación compartida del pasajero, vigente por 3 min
 const PUNTO_MIN_S = 8;            // separación mínima (segundos) entre puntos del recorrido de una misma persona
@@ -1174,7 +1173,7 @@ async function solicitudes(env, u) {
     origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
     km_a_origen: conUbic ? Math.round(km(u.lat, u.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null,
     mi_oferta: mapa[v.id] || null
-  })).filter(s => s.km_a_origen == null || s.km_a_origen <= RADIO_KM)
+  })).filter(s => s.km_a_origen == null || s.km_a_origen <= RADIO_AVISO_KM)
     .sort((a, b) => (a.km_a_origen ?? 99) - (b.km_a_origen ?? 99));
   return { cuerpo: { ok: true, solicitudes: lista, ocupado: false, online: true, con_ubicacion: conUbic, cuenta: await saldoPiloto(env, u.id) } };
 }
