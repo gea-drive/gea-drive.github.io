@@ -300,7 +300,7 @@ function abrirMenu() {
     <a class="cajon-perfil" href="#/cuenta">${avatar(u)}<span><b>${esc(u.nombre)}</b><small>${piloto ? (u.calificacion ? `<span class="estrella">★</span> ${u.calificacion.toFixed(2)} (${u.viajes_calificados})` : 'Piloto nuevo') : 'Pasajero'}</small></span>${ic('derecha')}</a>
     <nav>${piloto
       ? it('#/piloto', 'bandera', 'Solicitudes', r === 'piloto') + it('#/saldo', 'billetera', 'Saldo', r === 'saldo') + it('#/ganancias', 'dinero', 'Ganancias', r === 'ganancias') + it('#/historial', 'reloj2', 'Viajes realizados', r === 'historial')
-      : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
+      : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/programados', 'reloj2', 'Viajes programados', r === 'programados') + it('#/favoritos', 'estrella', 'Pilotos favoritos', r === 'favoritos') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
       ${it('#/soporte', 'chat', 'Soporte', r === 'soporte')}
       ${it('#/comentarios', 'idea', 'Comentarios y sugerencias', r === 'comentarios')}
@@ -347,6 +347,12 @@ async function conBoton(btn, fn) {
 }
 // tarifa por tramos: el mínimo cubre la misma zona; luego sube de Q5 en Q5 (Q10, Q15, Q20…)
 const tarifa = tipo => { const t = TARIFAS[tipo] || TARIFAS.mototaxi || {}; return t.paso ? t : { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }; };
+// lugares guardados y destinos recientes: se guardan en este teléfono
+const lugares = () => { const x = leer('geadrive.lugares') || {}; return { guardados: x.guardados || [], recientes: x.recientes || [] }; };
+const mismoLugar = (a, b) => Math.abs(a.lat - b.lat) < .0004 && Math.abs(a.lng - b.lng) < .0004;
+const recordarDestino = d => { const L = lugares(); L.recientes = [{ txt: d.txt, lat: d.lat, lng: d.lng }, ...L.recientes.filter(x => !mismoLugar(x, d))].slice(0, 5); guardar('geadrive.lugares', L); };
+const guardarLugar = (n, d) => { const L = lugares(); L.guardados = [{ n, txt: d.txt, lat: d.lat, lng: d.lng }, ...L.guardados.filter(x => !mismoLugar(x, d))].slice(0, 8); guardar('geadrive.lugares', L); };
+const quitarLugar = i => { const L = lugares(); L.guardados.splice(i, 1); guardar('geadrive.lugares', L); };
 function sugerido(tipo, km) { const t = tarifa(tipo); return t.minimo + t.paso * Math.ceil(Math.max(0, (km || 0) - t.incluye_km) / t.cada_km); }
 
 /* ---------- instalación como app ---------- */
@@ -708,6 +714,33 @@ function editarReferencia(titulo, valor, guardarTxt) {
   $('form', c).onsubmit = e => { e.preventDefault(); const v = i.value.trim(); if (v.length >= 2) guardarTxt(v); cerrar(); };
 }
 
+function nombreLugar(sugerencia, listo) {
+  const c = document.createElement('div'); c.className = 'cajon abajo';
+  c.innerHTML = `<form class="hoja-modal"><b>Guardar este destino</b><p class="mut peq">Póngale un nombre corto: Casa, Trabajo, Mamá…</p><input class="inp" id="nl" maxlength="30" placeholder="Nombre del lugar"><button class="btn rojo" type="submit">Guardar</button></form>`;
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  const i = $('#nl', c); setTimeout(() => i.focus(), 250);
+  const cerrar = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  c.onclick = e => { if (e.target === c) cerrar(); };
+  $('form', c).onsubmit = e => { e.preventDefault(); const n = i.value.trim(); if (n.length >= 2) { listo(n); cerrar(); } };
+}
+const horaLocal = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+function programarViaje(P) {
+  const c = document.createElement('div'); c.className = 'cajon abajo';
+  const min = Date.now() + 25 * 60000;
+  c.innerHTML = `<form class="hoja-modal"><b>Programar este viaje</b><p class="mut peq">Elija el día y la hora a la que quiere que lo recojan. Diez minutos antes empezamos a buscar piloto y le avisamos para que elija su oferta.</p><input class="inp" id="hp" type="datetime-local" min="${horaLocal(min)}" max="${horaLocal(Date.now() + 47 * 3600000)}" value="${horaLocal(Math.ceil((Date.now() + 3600000) / 900000) * 900000)}"><div id="errp"></div><button class="btn rojo" type="submit">Programar por ${q(P.oferta)}</button></form>`;
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  const cerrar = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  c.onclick = e => { if (e.target === c) cerrar(); };
+  $('form', c).onsubmit = e => { e.preventDefault(); const b = $('button', c), hora = new Date($('#hp', c).value).getTime();
+    if (!hora || hora < Date.now() + 20 * 60000) return errorEn($('#errp', c), 'Elija una hora al menos 20 minutos desde ahora.');
+    conBoton(b, async () => {
+      const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
+      try { await api('POST', '/api/programados', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, hora });
+        cerrar(); S.pedido = null; toast('Viaje programado. Le avisaremos cuando empiece a buscar piloto.', 5000); location.hash = '#/programados'; }
+      catch (er) { errorEn($('#errp', c), er); }
+    }); };
+}
+
 function vPedir() {
   const P = S.pedido = S.pedido || { paso: 'origen', tipo: 'mototaxi', origen: null, destino: null, oferta: null };
   if (!TIPOS_ON.includes(P.tipo)) { P.tipo = TIPOS_ON[0]; P.oferta = null; }
@@ -762,8 +795,17 @@ function vPedir() {
   }
   $('#atr').onclick = () => { P.paso = 'origen'; vPedir(); };
   const bus = $('#bus'), res = $('#res');
+  const elegir = x => { res.hidden = true; bus.value = ''; bus.blur(); editado = true; ponerTxt(x.txt.slice(0, 110)); m && m.setView([x.lat, x.lng], 17); };
+  const atajos = () => {
+    const L = lugares(), items = [...L.guardados.map((x, g) => ({ ...x, g })), ...L.recientes];
+    if (!items.length) { res.hidden = true; return; }
+    res.hidden = false;
+    res.innerHTML = items.map((x, i) => `<button data-i="${i}">${ic(x.g != null ? 'estrella' : 'reloj2')}<span><b>${esc(x.n || x.txt)}</b><small>${esc(x.g != null ? x.txt : 'Reciente')}</small></span>${x.g != null ? `<i class="quita" data-qg="${x.g}" aria-label="Quitar lugar">×</i>` : ''}</button>`).join('');
+    $$('button', res).forEach(b => b.onclick = e => { const qq = e.target.closest('[data-qg]'); if (qq) { e.stopPropagation(); quitarLugar(+qq.dataset.qg); return atajos(); } elegir(items[+b.dataset.i]); });
+  };
+  bus.onfocus = () => { if (!bus.value.trim()) atajos(); };
   bus.oninput = () => buscarLugar(bus.value, l => {
-    if (!l) { res.hidden = true; return; }
+    if (!l) { if (bus.value.trim()) res.hidden = true; else atajos(); return; }
     res.hidden = false;
     res.innerHTML = l.length ? l.map((x, i) => `<button data-i="${i}">${ic('pin')}<span><b>${esc(x.txt)}</b><small>${esc(x.sub)}</small></span></button>`).join('') : '<p class="mut peq" style="padding:14px">Sin resultados. Mueva el mapa hasta el lugar.</p>';
     $$('button', res).forEach(b => b.onclick = () => { const x = l[+b.dataset.i]; res.hidden = true; bus.value = ''; bus.blur(); editado = true; ponerTxt(x.txt.slice(0, 110)); m && m.setView([x.lat, x.lng], 17); });
@@ -806,7 +848,11 @@ function vDetalle() {
         <p class="mut peq" style="margin-top:8px">${P.oferta < sug ? 'Por debajo de lo sugerido: puede tardar más en encontrar piloto.' : P.oferta > sug ? 'Buena oferta: los pilotos cercanos responden más rápido.' : `Precio justo para ${dist ? dist.toFixed(1) + ' km' : 'esta distancia'}. Dentro de la misma zona ${q(T.minimo)}; cruzar la ciudad desde ${q(T.minimo + T.paso)}.`}</p></div>
       <div class="compromiso">${ic('alerta')}<p><b>El piloto sale por usted en cuanto acepte.</b> Si cancela cuando ya va en camino o no se presenta, recibe una falta: la 2.ª lo bloquea 24 h y la 3.ª suspende su cuenta.</p></div>
       <div id="err"></div>
-      <button class="btn rojo" id="ok">Buscar piloto por ${q(P.oferta)}</button>`;
+      <button class="btn rojo" id="ok">Buscar piloto por ${q(P.oferta)}</button>
+      <button class="btn borde" id="prog">${ic('reloj2')}Programar para más tarde</button>
+      ${lugares().guardados.some(x => mismoLugar(x, P.destino)) ? '' : `<button class="btn borde" id="gd">${ic('estrella')}Guardar este destino</button>`}`;
+    $('#prog').onclick = () => programarViaje(P);
+    $('#gd') && ($('#gd').onclick = () => nombreLugar(P.destino.txt, n => { guardarLugar(n, P.destino); toast('Destino guardado.'); pinta(); }));
     $$('.tab-v', paso).forEach(b => b.onclick = () => { P.tipo = b.dataset.t; P.oferta = null; pinta(); });
     $('#menos').onclick = () => { P.oferta = Math.max(T.minimo, P.oferta - T.paso); pinta(); };
     $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + T.paso); pinta(); };
@@ -815,7 +861,7 @@ function vDetalle() {
     $('#ok').onclick = async () => { if (!(await aceptarCompromiso())) return; conBoton($('#ok'), async () => {
       if (avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
       const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
-      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined }); S.vistos = new Set(); vOfertas(j.viaje); }
+      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined }); recordarDestino(P.destino); S.vistos = new Set(); vOfertas(j.viaje); }
       catch (e) { if (e.codigo === 'en_curso') return render(); errorEn($('#err'), e); }
     }); };
   };
@@ -842,7 +888,7 @@ function vOfertas(v) {
     let nuevas = 0;
     for (const o of ofs) {
       let el = caja.querySelector(`[data-id="${o.id}"]`);
-      const html = `<div class="fila">${avatar(o.piloto)}<div style="flex:1;min-width:0"><b>${esc(o.piloto.nombre)}</b><div class="mut peq">${calif(o.piloto)} · ${esc(o.piloto.vehiculo || '')}</div><div class="mut peq">${o.piloto.km != null ? `A ${o.piloto.km} km de usted · ` : ''}<span class="placa" style="font-size:11px;padding:0 6px">${esc(o.piloto.placa || '')}</span></div></div><div class="monto-of">${q(o.monto)}<small>${o.monto > v.oferta ? 'contraoferta' : 'acepta su precio'}</small></div></div>
+      const html = `<div class="fila">${avatar(o.piloto)}<div style="flex:1;min-width:0"><b>${esc(o.piloto.nombre)}</b><div class="mut peq">${calif(o.piloto)} · ${esc(o.piloto.vehiculo || '')}${o.piloto.favorito ? ' · <b style="color:#ffd166">★ Favorito</b>' : ''}</div><div class="mut peq">${o.piloto.km != null ? `A ${o.piloto.km} km de usted · ` : ''}<span class="placa" style="font-size:11px;padding:0 6px">${esc(o.piloto.placa || '')}</span></div></div><div class="monto-of">${q(o.monto)}<small>${o.monto > v.oferta ? 'contraoferta' : 'acepta su precio'}</small></div></div>
         <button class="btn rojo peq" data-ok>Aceptar ${q(o.monto)}</button>`;
       if (!el) { el = document.createElement('div'); el.className = 'oferta'; el.dataset.id = o.id; caja.appendChild(el); if (!S.vistos.has(o.id)) { nuevas++; S.vistos.add(o.id); } }
       if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; $('[data-ok]', el).onclick = e => conBoton(e.currentTarget, async () => {
@@ -1181,11 +1227,31 @@ function vCalificar(v) {
       <div class="linea"><span>Forma de pago</span><span>Efectivo</span></div>
       ${v.descuento ? `<div class="linea"><span>Bono de bienvenida</span><span style="color:#5fd39a">−${q(v.descuento)}</span></div>` : ''}
       <div class="linea total"><span>${v.descuento ? 'Pagó en efectivo' : 'Total'}</span><span>${q(v.precio_final - (v.descuento || 0))}</span></div></div>
+    <label class="chk-fav"><input type="checkbox" id="fav"><span>★ Agregar a mis pilotos favoritos</span></label>
     <div id="err"></div>
     <button class="btn rojo" id="ok">Enviar calificación</button>
   </div></div>${navP('viajar')}</section>`;
   $('#est').onclick = e => { const b = e.target.closest('button'); if (!b) return; n = +b.dataset.n; $$('#est button').forEach(x => x.classList.toggle('on', +x.dataset.n <= n)); };
-  $('#ok').onclick = () => conBoton($('#ok'), async () => { try { await api('POST', `/api/viajes/${v.id}/calificar`, { estrellas: n, comentario: $('#com').value.trim() || undefined }); S.pedido = null; toast('¡Gracias! Su calificación ayuda a mantener el servicio seguro.'); render(); } catch (e) { errorEn($('#err'), e); } });
+  $('#ok').onclick = () => conBoton($('#ok'), async () => { try { await api('POST', `/api/viajes/${v.id}/calificar`, { estrellas: n, comentario: $('#com').value.trim() || undefined, favorito: $('#fav').checked }); S.pedido = null; toast('¡Gracias! Su calificación ayuda a mantener el servicio seguro.'); render(); } catch (e) { errorEn($('#err'), e); } });
+}
+
+async function vFavoritos() {
+  app.innerHTML = `<section class="pant">${cab('Pilotos favoritos')}<div class="scroll"><div class="sec col" id="lista"><div class="cargando" style="padding:40px"><i></i></div></div></div>${navP('viajar')}</section>`;
+  const pinta = fs => {
+    $('#lista').innerHTML = fs.length ? `<p class="mut peq">Cuando pida un viaje, estos pilotos reciben el aviso aunque estén un poco más lejos.</p>` + fs.map(f => `<div class="tarjeta"><div class="fila">${avatar(f)}<div style="flex:1;min-width:0"><b>${esc(f.nombre)}</b><div class="mut peq">${calif(f)} · ${esc(f.vehiculo || '')}</div></div><button class="btn borde peq" data-q="${f.id}" style="width:auto">Quitar</button></div></div>`).join('')
+      : '<div class="vacio"><b>Aún no tiene favoritos</b>Al calificar un viaje puede agregar a su piloto a favoritos.</div>';
+    $$('[data-q]', app).forEach(b => b.onclick = () => conBoton(b, async () => { try { pinta((await api('POST', `/api/favoritos/${b.dataset.q}/quitar`)).favoritos); } catch (e) { toast(e.message); } }));
+  };
+  try { pinta((await api('GET', '/api/favoritos')).favoritos); } catch (e) { $('#lista').innerHTML = `<p class="mut">${esc(e.message)}</p>`; }
+}
+async function vProgramados() {
+  app.innerHTML = `<section class="pant">${cab('Viajes programados')}<div class="scroll"><div class="sec col" id="lista"><div class="cargando" style="padding:40px"><i></i></div></div></div>${navP('viajar')}</section>`;
+  const pinta = ps => {
+    $('#lista').innerHTML = ps.length ? ps.map(p => `<div class="tarjeta"><b>${esc(fecha(p.hora))}</b><p class="mut peq" style="margin:4px 0 10px">${esc(p.origen_txt)} → ${esc(p.destino_txt)} · ${TIPOS[p.tipo] ? TIPOS[p.tipo].n : ''} · ${q(p.oferta)}</p><button class="btn borde peq" data-c="${p.id}">Cancelar viaje programado</button></div>`).join('') + '<p class="mut peq">Diez minutos antes de la hora empezamos a buscar piloto y le avisamos.</p>'
+      : '<div class="vacio"><b>No tiene viajes programados</b>Al pedir un viaje elija “Programar para más tarde”.</div>';
+    $$('[data-c]', app).forEach(b => b.onclick = () => conBoton(b, async () => { try { pinta((await api('POST', `/api/programados/${b.dataset.c}/cancelar`)).programados); toast('Viaje programado cancelado.'); } catch (e) { toast(e.message); } }));
+  };
+  try { pinta((await api('GET', '/api/programados')).programados); } catch (e) { $('#lista').innerHTML = `<p class="mut">${esc(e.message)}</p>`; }
 }
 
 const ESTADO_TXT = { completado: ['Completado', 'v'], cancelado: ['Cancelado', 'r'], sin_piloto: ['Sin piloto', 'g'], buscando: ['Buscando', 'a'], aceptado: ['En curso', 'a'], llego: ['En curso', 'a'], en_viaje: ['En curso', 'a'] };
@@ -1755,6 +1821,8 @@ function render() {
   if (r === 'soporte') return vSoporte();
   if (r === 'comentarios') return vComentarios();
   if (r === 'promociones') return vPromo();
+  if (r === 'favoritos') return vFavoritos();
+  if (r === 'programados') return vProgramados();
   if (r === 'seguridad') return vSeguridad();
   if (r === 'notificaciones') return vNotificaciones();
   if (u.rol === 'piloto') {

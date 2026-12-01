@@ -49,7 +49,7 @@ export default {
   // cada minuto: avisa a más pilotos cuando un viaje lleva tiempo sin piloto (ver ampliarAvisos)
   async scheduled(evento, envBase, ctx) {
     const env = Object.create(envBase); env.ctx = ctx;
-    ctx.waitUntil((async () => { try { if (!env.DB) return; await asegurarEsquema(env); await cargarAjustes(env); await ampliarAvisos(env); } catch (e) { console.error('ampliar', e && e.stack || e); } })());
+    ctx.waitUntil((async () => { try { if (!env.DB) return; await asegurarEsquema(env); await cargarAjustes(env); await activarProgramados(env); await ampliarAvisos(env); } catch (e) { console.error('ampliar', e && e.stack || e); } })());
   }
 };
 
@@ -421,6 +421,9 @@ const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS eventos (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, usuario_id TEXT, viaje_id TEXT, tipo TEXT NOT NULL, detalle TEXT)`,
   `CREATE TABLE IF NOT EXISTS recorrido (id INTEGER PRIMARY KEY AUTOINCREMENT, viaje_id TEXT NOT NULL REFERENCES viajes(id), quien TEXT NOT NULL CHECK (quien IN ('piloto','pasajero')), estado TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_recorrido_viaje ON recorrido(viaje_id, ts)`,
+  `CREATE TABLE IF NOT EXISTS favoritos (pasajero_id TEXT NOT NULL, piloto_id TEXT NOT NULL, creado INTEGER NOT NULL, PRIMARY KEY (pasajero_id, piloto_id))`,
+  `CREATE TABLE IF NOT EXISTS programados (id TEXT PRIMARY KEY, pasajero_id TEXT NOT NULL, tipo TEXT NOT NULL, origen_txt TEXT NOT NULL, origen_lat REAL NOT NULL, origen_lng REAL NOT NULL, destino_txt TEXT NOT NULL, destino_lat REAL NOT NULL, destino_lng REAL NOT NULL, distancia_km REAL, oferta INTEGER NOT NULL, hora INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', viaje_id TEXT, creado INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ix_prog_estado ON programados(estado, hora)`,
   `CREATE TABLE IF NOT EXISTS suscripciones (endpoint TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_susc_usr ON suscripciones(usuario_id)`,
   `CREATE TABLE IF NOT EXISTS archivos (usuario_id TEXT NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('perfil','vehiculo','dpi','licencia')), mime TEXT NOT NULL, datos TEXT NOT NULL, creado INTEGER NOT NULL, PRIMARY KEY (usuario_id, tipo))`,
@@ -528,6 +531,14 @@ async function ruta(req, env, url) {
   if (m === 'GET' && p === '/api/viaje/actual') return viajeActual(env, u);
   if (m === 'GET' && p === '/api/viajes') return historial(env, u, url);
   if (m === 'POST' && p === '/api/viajes') return pedirViaje(req, env, u);
+
+  if (m === 'GET' && p === '/api/favoritos') return listarFavoritos(env, u);
+  if (m === 'GET' && p === '/api/programados') return listarProgramados(env, u);
+  if (m === 'POST' && p === '/api/programados') return crearProgramado(req, env, u);
+  const mfav = p.match(/^\/api\/favoritos\/([0-9a-f-]{36})\/quitar$/);
+  if (mfav && m === 'POST') { pide(u, 'pasajero'); await env.DB.prepare('DELETE FROM favoritos WHERE pasajero_id = ? AND piloto_id = ?').bind(u.id, mfav[1]).run(); return listarFavoritos(env, u); }
+  const mprog = p.match(/^\/api\/programados\/([0-9a-f-]{36})\/cancelar$/);
+  if (mprog && m === 'POST') { pide(u, 'pasajero'); await env.DB.prepare("UPDATE programados SET estado = 'cancelado' WHERE id = ? AND pasajero_id = ? AND estado = 'pendiente'").bind(mprog[1], u.id).run(); return listarProgramados(env, u); }
 
   const mv = p.match(/^\/api\/viajes\/([0-9a-f-]{36})(?:\/(\w+))?$/);
   if (mv) {
@@ -986,9 +997,8 @@ async function adminEntrar(req, env) {
 }
 
 // ---------- pasajero ----------
-async function pedirViaje(req, env, u) {
-  pide(u, 'pasajero');
-  const b = await cuerpoJson(req);
+// valida los datos de un pedido (también el de un viaje programado)
+function validarPedido(b) {
   const tipo = tipoActivo(b.tipo, 'Elija el tipo de vehículo.');
   const o = punto(b.origen, 'el origen'), d = punto(b.destino, 'el destino');
   const dist = km(o.lat, o.lng, d.lat, d.lng);
@@ -1001,18 +1011,89 @@ async function pedirViaje(req, env, u) {
   const oferta = Math.round(Number(b.oferta));
   if (!Number.isFinite(oferta) || oferta < tar.minimo || oferta > 1000) falla(`El viaje cuesta desde Q${tar.minimo}.`, 400, 'precio');
   if (oferta % tar.paso) falla(`Los precios van de Q${tar.paso} en Q${tar.paso} (Q${tar.minimo}, Q${tar.minimo + tar.paso}, Q${tar.minimo + 2 * tar.paso}…).`, 400, 'precio');
+  return { tipo, o, d, distCalle, oferta };
+}
+
+async function pedirViaje(req, env, u) {
+  pide(u, 'pasajero');
+  const x = validarPedido(await cuerpoJson(req));
   await revisarBloqueo(env, u);
   const abierto = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN ('buscando','aceptado','llego','en_viaje')").bind(u.id).first();
   if (abierto) falla('Ya tiene un viaje en curso.', 409, 'en_curso');
+  const id = await lanzarViaje(env, u, x);
+  return detalleViaje(env, u, id, 201);
+}
+
+// crea el viaje y avisa a los pilotos libres de ese tipo de vehículo que estén a 1 km o menos del punto de recogida;
+// los pilotos favoritos del pasajero reciben el aviso aunque estén un poco más lejos (hasta RADIO_MAX_KM)
+async function lanzarViaje(env, u, { tipo, o, d, distCalle, oferta }) {
   const id = nuevoId();
   await env.DB.prepare('INSERT INTO viajes (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, codigo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(distCalle * 100) / 100, oferta, codigo4(), ahora()).run();
   await bitacora(env, u.id, id, 'viaje_pedido', `${tipo} Q${oferta}`);
-  // aviso a los pilotos libres de ese tipo de vehículo que estén a 1 km o menos del punto de recogida
   const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND (fondo_ts IS NULL OR fondo_ts < ?) AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje'))").bind(ahora() - 60000, tipo, ahora() - UBIC_VIGENTE).all();
-  const ids = (cerca.results || []).filter(x => km(x.lat, x.lng, o.lat, o.lng) <= RADIO_AVISO_KM).map(x => x.id);
+  const fav = new Set(((await env.DB.prepare('SELECT piloto_id FROM favoritos WHERE pasajero_id = ?').bind(u.id).all()).results || []).map(f => f.piloto_id));
+  const ids = (cerca.results || []).filter(x => { const dd = km(x.lat, x.lng, o.lat, o.lng); return dd <= RADIO_AVISO_KM || (fav.has(x.id) && dd <= RADIO_MAX_KM); }).map(x => x.id);
   await notificar(env, ids, { titulo: `Nueva solicitud · Q${oferta}`, cuerpo: `${o.txt} → ${d.txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: BUSQUEDA_MIN * 60 });
-  return detalleViaje(env, u, id, 201);
+  return id;
+}
+
+// ---------- pilotos favoritos ----------
+async function listarFavoritos(env, u) {
+  pide(u, 'pasajero');
+  const r = await env.DB.prepare('SELECT u.id, u.nombre, u.tipo, u.vehiculo, u.placa, u.foto, u.calif_suma, u.calif_n FROM favoritos f JOIN usuarios u ON u.id = f.piloto_id WHERE f.pasajero_id = ? ORDER BY f.creado DESC').bind(u.id).all();
+  return { cuerpo: { ok: true, favoritos: (r.results || []).map(o => ({ id: o.id, foto: !!o.foto, nombre: o.nombre, tipo: o.tipo, vehiculo: o.vehiculo, placa: o.placa, calificacion: o.calif_n ? Math.round(o.calif_suma / o.calif_n * 10) / 10 : null, viajes_calificados: o.calif_n })) } };
+}
+
+// ---------- viajes programados ----------
+const PROG_MIN_ANTES = 20 * MIN, PROG_MAX_ANTES = 48 * 60 * MIN, PROG_LANZA_ANTES = 10 * MIN, PROG_ESPERA = 30 * MIN;
+async function listarProgramados(env, u) {
+  pide(u, 'pasajero');
+  const r = await env.DB.prepare("SELECT id, tipo, origen_txt, destino_txt, oferta, hora FROM programados WHERE pasajero_id = ? AND estado = 'pendiente' ORDER BY hora ASC").bind(u.id).all();
+  return { cuerpo: { ok: true, programados: r.results || [] } };
+}
+async function crearProgramado(req, env, u) {
+  pide(u, 'pasajero');
+  const b = await cuerpoJson(req);
+  const x = validarPedido(b), hora = Math.round(Number(b.hora)), t = ahora();
+  if (!Number.isFinite(hora) || hora < t + PROG_MIN_ANTES) falla('Elija una hora al menos 20 minutos desde ahora.', 400, 'hora');
+  if (hora > t + PROG_MAX_ANTES) falla('Solo se puede programar hasta con 2 días de anticipación.', 400, 'hora');
+  await revisarBloqueo(env, u);
+  const n = await env.DB.prepare("SELECT COUNT(*) n FROM programados WHERE pasajero_id = ? AND estado = 'pendiente'").bind(u.id).first();
+  if (n.n >= 3) falla('Puede tener hasta 3 viajes programados. Cancele uno para agregar otro.', 409, 'limite');
+  const id = nuevoId();
+  await env.DB.prepare('INSERT INTO programados (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, hora, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, u.id, x.tipo, x.o.txt, x.o.lat, x.o.lng, x.d.txt, x.d.lat, x.d.lng, Math.round(x.distCalle * 100) / 100, x.oferta, hora, t).run();
+  await bitacora(env, u.id, null, 'viaje_programado', `${x.tipo} Q${x.oferta}`);
+  return listarProgramados(env, u);
+}
+// lo ejecuta el cron cada minuto: 10 min antes de la hora, el viaje programado empieza a buscar piloto como un pedido normal
+async function activarProgramados(env) {
+  const t = ahora();
+  const r = await env.DB.prepare("SELECT * FROM programados WHERE estado = 'pendiente' AND hora <= ?").bind(t + PROG_LANZA_ANTES).all();
+  for (const p of r.results || []) {
+    const hh = new Date(p.hora).toLocaleTimeString('es-GT', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' });
+    if (t > p.hora + PROG_ESPERA) {
+      await env.DB.prepare("UPDATE programados SET estado = 'vencido' WHERE id = ? AND estado = 'pendiente'").bind(p.id).run();
+      await notificar(env, [p.pasajero_id], { titulo: 'No se pudo pedir su viaje programado', cuerpo: `El viaje de las ${hh} a ${p.destino_txt} venció. Puede pedirlo de nuevo.`, url: '/#/viajar', tag: 'programado-' + p.id });
+      continue;
+    }
+    const abierto = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN ('buscando','aceptado','llego','en_viaje')").bind(p.pasajero_id).first();
+    if (abierto) continue;   // tiene otro viaje en curso: se reintenta cada minuto hasta que venza
+    const g = await env.DB.prepare("UPDATE programados SET estado = 'lanzado' WHERE id = ? AND estado = 'pendiente'").bind(p.id).run();
+    if (!g.meta || !g.meta.changes) continue;
+    try {
+      const u = await env.DB.prepare("SELECT * FROM usuarios WHERE id = ? AND rol = 'pasajero'").bind(p.pasajero_id).first();
+      if (!u) throw new Error('sin usuario');
+      await revisarBloqueo(env, u);
+      const id = await lanzarViaje(env, u, { tipo: p.tipo, o: { txt: p.origen_txt, lat: p.origen_lat, lng: p.origen_lng }, d: { txt: p.destino_txt, lat: p.destino_lat, lng: p.destino_lng }, distCalle: p.distancia_km || km(p.origen_lat, p.origen_lng, p.destino_lat, p.destino_lng) * 1.3, oferta: p.oferta });
+      await env.DB.prepare('UPDATE programados SET viaje_id = ? WHERE id = ?').bind(id, p.id).run();
+      await notificar(env, [p.pasajero_id], { titulo: 'Buscando piloto para su viaje programado', cuerpo: `Viaje de las ${hh} a ${p.destino_txt}. Abra la app para elegir su piloto.`, url: '/#/viajar', tag: 'programado-' + p.id });
+    } catch (e) {
+      await env.DB.prepare("UPDATE programados SET estado = 'cancelado' WHERE id = ?").bind(p.id).run();
+      await notificar(env, [p.pasajero_id], { titulo: 'No se pudo pedir su viaje programado', cuerpo: `No pudimos pedir el viaje a ${p.destino_txt}. Pídalo de nuevo desde la app.`, url: '/#/viajar', tag: 'programado-' + p.id });
+    }
+  }
 }
 
 // Excepción: si un viaje lleva tiempo sin piloto, el radio de aviso crece una fracción de km cada pocos minutos.
@@ -1070,7 +1151,8 @@ async function detalleViaje(env, u, id, estado = 200) {
   }
   if (esPas && v.estado === 'buscando') {
     const r = await env.DB.prepare("SELECT o.id, o.monto, o.creado, u.id uid, u.foto, u.nombre, u.tipo, u.vehiculo, u.placa, u.calif_suma, u.calif_n, u.lat, u.lng, u.ubic_ts FROM ofertas o JOIN usuarios u ON u.id = o.piloto_id WHERE o.viaje_id = ? AND o.estado = 'pendiente' ORDER BY o.monto ASC, o.creado ASC").bind(id).all();
-    out.ofertas = (r.results || []).map(o => ({ id: o.id, monto: o.monto, creado: o.creado, piloto: { id: o.uid, foto: !!o.foto, nombre: o.nombre, tipo: o.tipo, vehiculo: o.vehiculo, placa: o.placa,
+    const favs = new Set(((await env.DB.prepare('SELECT piloto_id FROM favoritos WHERE pasajero_id = ?').bind(u.id).all()).results || []).map(f => f.piloto_id));
+    out.ofertas = (r.results || []).map(o => ({ id: o.id, monto: o.monto, creado: o.creado, piloto: { id: o.uid, favorito: favs.has(o.uid), foto: !!o.foto, nombre: o.nombre, tipo: o.tipo, vehiculo: o.vehiculo, placa: o.placa,
       calificacion: o.calif_n ? Math.round(o.calif_suma / o.calif_n * 10) / 10 : null, viajes_calificados: o.calif_n,
       km: o.lat != null && o.ubic_ts > ahora() - UBIC_VIGENTE ? Math.round(km(o.lat, o.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null } }));
   }
@@ -1153,6 +1235,7 @@ async function calificar(req, env, u, id) {
     env.DB.prepare('UPDATE viajes SET calificacion = ?, comentario = ? WHERE id = ?').bind(n, comentario, id),
     env.DB.prepare('UPDATE usuarios SET calif_suma = calif_suma + ?, calif_n = calif_n + 1 WHERE id = ?').bind(n, v.piloto_id)
   ]);
+  if (b.favorito === true && v.piloto_id) await env.DB.prepare('INSERT OR IGNORE INTO favoritos (pasajero_id, piloto_id, creado) VALUES (?,?,?)').bind(u.id, v.piloto_id, ahora()).run();
   return detalleViaje(env, u, id);
 }
 
