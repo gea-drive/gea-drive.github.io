@@ -1,8 +1,9 @@
 {
-  "version": "3.0",
-  "fecha": "2026-11-30",
+  "version": "3.1",
+  "fecha": "2026-12-01",
   "apk_minima": "3.0",
   "cambios": [
+    "Nuevo ícono de mototaxi a color",
     "Notificaciones: la app Android ahora muestra el permiso «Permitir notificaciones» de Android 13 o más reciente",
     "La app Android abre siempre con Google Chrome",
     "Si el teléfono no responde al pedir permiso, la app le explica cómo activarlas",

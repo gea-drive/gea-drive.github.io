@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.1';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -23,7 +23,8 @@ const S = { sesion: leer('geadrive.sesion'), pedido: null, online: false, geoWat
 const I = {
   atras: '<path d="M15 18l-6-6 6-6"/>',
   moto: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17h4l3-6h4l1 6M13 11l-2-4H8M15 7h3"/>',
-  mototaxi: '<path d="M3 15V9a3 3 0 0 1 3-3h7l4 5h2a2 2 0 0 1 2 2v2"/><circle cx="6.5" cy="17" r="2.5"/><circle cx="17.5" cy="17" r="2.5"/><path d="M9 17h6M3 11h11"/>',
+  // mototaxi a color (dibujo propio, estilo caricatura)
+  mototaxi: '<g transform="scale(.375)" stroke="#3A1010" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M41 18 L54 20 Q57 21 57 25 L57 46 Q57 49 54 49 L41 49 Z" fill="#B3201F"/><path d="M43 22 L53 23.5 L53 41 L43 41 Z" fill="#4A1B1B"/><path d="M46 31 h6 v7 h-6z" fill="#6B2A2A" stroke-width="1.4"/><rect x="44" y="44" width="11" height="8" rx="3" fill="#D73A2E"/><ellipse cx="50" cy="53.5" rx="3.6" ry="5" fill="#2A1A1A"/><ellipse cx="50.4" cy="53.5" rx="1.5" ry="2.3" fill="#F5B83D" stroke="none"/><path d="M12 22 Q12 11 24 10 L44 11 Q52 12 55 20 L41 18 Q30 15.5 15 18 Z" fill="#5A2626"/><path d="M11 24 Q11 16 20 15.5 L37 15.5 Q42 15.5 42 21 L42 49 L19 49 Q11 49 11 41 Z" fill="#D73A2E"/><path d="M14 21.5 Q14 18.5 18 18.5 L36 18.5 Q39 18.5 39 21.5 L39 33 L14 33 Z" fill="#4A1B1B"/><path d="M20 20.5 L16 30 M27 20.5 L21 31" stroke="#fff" stroke-opacity=".5" stroke-width="1.6"/><path d="M14 18.5 L39 18.5" stroke="#F7F8F9" stroke-width="1.4" fill="none"/><rect x="31" y="37" width="7" height="4.4" rx="1.2" fill="#F7F8F9"/><rect x="32.5" y="38.2" width="4" height="2" rx=".6" fill="#3FD3F0" stroke="none"/><path d="M13 43 Q13 38 19 38 L22 38 Q26 38 26 43 L26 47 L13 47 Z" fill="#D73A2E"/><circle cx="15.5" cy="41.5" r="3.3" fill="#F7F8F9"/><circle cx="15.5" cy="41.5" r="1.8" fill="#3FD3F0" stroke="none"/><path d="M14 47 Q19.5 42.5 25 47 L25 49 L14 49 Z" fill="#B3201F"/><ellipse cx="19.5" cy="54" rx="5.2" ry="6.4" fill="#2A1A1A"/><ellipse cx="20.2" cy="54" rx="2.3" ry="3.2" fill="#F5B83D" stroke="none"/><path d="M11 28 L7 22" fill="none"/><circle cx="6.5" cy="20" r="3.2" fill="#E8EEF3"/><path d="M42 26 L46 21" fill="none"/><circle cx="47" cy="19" r="3" fill="#E8EEF3"/><rect x="8" y="34" width="3" height="5" rx="1" fill="#F5B83D" stroke-width="1.4"/></g>',
   auto: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="16" r="1.4"/><circle cx="16.5" cy="16" r="1.4"/><path d="M5 11h14"/>',
   pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   mira: '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7z" fill="#D73A2E" stroke="#fff" stroke-width="1.6"/><circle cx="12" cy="9" r="2.6" fill="#fff" stroke="none"/>',
