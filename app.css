@@ -471,3 +471,8 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 @keyframes sacudir{0%,100%{transform:rotate(0)}10%,30%{transform:rotate(-14deg)}20%,40%{transform:rotate(14deg)}50%{transform:rotate(0)}}
 @media (prefers-reduced-motion:reduce){#ll-cont svg{animation:none}}
 .ll-normal{display:block;margin-top:22px;color:var(--acero2);font-size:13.5px}
+/* un solo tipo de vehículo activo (arranque solo con mototaxi) */
+.tipo-unico{display:flex;align-items:center;gap:10px;background:var(--carbon2);border-radius:16px;padding:8px 14px}
+.tipo-unico svg{width:40px;height:40px;flex:none}
+.tipo-unico b{font-size:15px}
+.tipo-unico small{color:var(--acero2);font-size:12.5px;margin-left:auto}

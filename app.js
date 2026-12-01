@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.4';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.5';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
@@ -68,6 +68,9 @@ const I = {
 };
 const ic = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const icV = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+// vehículos con servicio activo (los define el panel); para arrancar, solo mototaxi
+let TIPOS_ON = ['mototaxi'];
+const tiposOn = () => Object.entries(TIPOS).filter(([k]) => TIPOS_ON.includes(k));
 const TIPOS = { moto: { n: 'Moto', d: '1 pasajero', ic: 'moto' }, mototaxi: { n: 'Mototaxi', d: 'Hasta 3', ic: 'mototaxi' }, auto: { n: 'Auto', d: 'Hasta 4', ic: 'auto' } };
 
 /* ---------- avisos ---------- */
@@ -276,7 +279,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-menu]')) a
 document.addEventListener('click', async e => {
   if (!e.target.closest('[data-compartir]')) return;
   e.preventDefault();
-  const url = 'https://gea-drive.github.io/instalar/', texto = C.promo ? `Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
+  const url = 'https://gea-drive.github.io/instalar/', texto = C.promo ? `Pida su ${tiposOn().map(([, t]) => t.n.toLowerCase()).join(' o ')} en Retalhuleu con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
   try { if (navigator.share) { await navigator.share({ title: 'GEAdrive', text: texto, url }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url);
 });
@@ -607,7 +610,7 @@ function buscarLugar(q, listo) {
     } catch { listo([]); }
   }, 600);
 }
-const tabsVehiculo = sel => `<div class="tabs-v" role="tablist">${Object.entries(TIPOS).map(([k, t]) => `<button type="button" role="tab" aria-selected="${sel === k}" class="tab-v ${sel === k ? 'on' : ''}" data-t="${k}">${icV(t.ic)}<b>${t.n}</b></button>`).join('')}</div>`;
+const tabsVehiculo = sel => tiposOn().length === 1 ? (([k, t]) => `<div class="tipo-unico">${icV(t.ic)}<b>${t.n}</b><small>${/pasajero/.test(t.d) ? t.d : t.d + ' pasajeros'}</small></div>`)(tiposOn()[0]) : `<div class="tabs-v" role="tablist">${tiposOn().map(([k, t]) => `<button type="button" role="tab" aria-selected="${sel === k}" class="tab-v ${sel === k ? 'on' : ''}" data-t="${k}">${icV(t.ic)}<b>${t.n}</b></button>`).join('')}</div>`;
 function editarReferencia(titulo, valor, guardarTxt) {
   const c = document.createElement('div'); c.className = 'cajon abajo';
   c.innerHTML = `<form class="hoja-modal"><b>${titulo}</b><p class="mut peq">Escriba una referencia para que el piloto lo encuentre: color de la casa, negocio cercano, esquina…</p><input class="inp" id="refm" maxlength="110" value="${esc(valor)}"><button class="btn rojo">Guardar</button></form>`;
@@ -620,6 +623,7 @@ function editarReferencia(titulo, valor, guardarTxt) {
 
 function vPedir() {
   const P = S.pedido = S.pedido || { paso: 'origen', tipo: 'mototaxi', origen: null, destino: null, oferta: null };
+  if (!TIPOS_ON.includes(P.tipo)) { P.tipo = TIPOS_ON[0]; P.oferta = null; }
   if (P.paso === 'detalle') return vDetalle();
   const esO = P.paso === 'origen';
   const previo = esO ? P.origen : P.destino;
@@ -1350,13 +1354,13 @@ function vSerPiloto() {
       <div>${ic('billetera')}<span>Usted decide qué viajes acepta y a qué precio</span></div>
       <div>${ic('porcentaje')}<span>Comisión baja${com != null ? `: solo ${com} %` : ''}, y el pasajero le paga en efectivo</span></div>
       ${C.promo ? `<div>${ic('regalo')}<span>Q${C.promo.piloto} de saldo de regalo con el código <b>${esc(C.promo.codigo)}</b></span></div>` : ''}</div>
-    <a class="opcion-grande" href="#/ser-piloto/vehiculo"><span class="vehs">${icV('mototaxi')}${icV('moto')}${icV('auto')}</span><b>Piloto</b>${ic('derecha')}</a>
+    <a class="opcion-grande" href="#/ser-piloto/vehiculo"><span class="vehs">${tiposOn().map(([, t]) => icV(t.ic)).join('')}</span><b>Piloto${tiposOn().length === 1 ? ' de ' + tiposOn()[0][1].n.toLowerCase() : ''}</b>${ic('derecha')}</a>
   </div></div>
   <div class="pie-botones"><a class="btn gris" href="#/viajar">Volver a modo pasajero</a></div></section>`;
 }
 function vElegirVehiculo() {
   app.innerHTML = `<section class="pant">${cab('Elija su vehículo', 'ser-piloto')}<div class="scroll"><div class="sec col">
-    ${Object.entries(TIPOS).map(([k, t]) => `<a class="opcion-veh" href="#/ser-piloto/datos" data-t="${k}"><span class="ic-veh">${icV(t.ic)}</span><span><b>${t.n}</b><small>${t.d}</small></span>${ic('derecha')}</a>`).join('')}
+    ${tiposOn().map(([k, t]) => `<a class="opcion-veh" href="#/ser-piloto/datos" data-t="${k}"><span class="ic-veh">${icV(t.ic)}</span><span><b>${t.n}</b><small>${t.d}</small></span>${ic('derecha')}</a>`).join('')}
   </div></div></section>`;
   $$('.opcion-veh', app).forEach(a => a.onclick = () => { S.reg = { tipo: a.dataset.t, paso: 1, fotos: {} }; });
 }
@@ -1626,9 +1630,9 @@ window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
-function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; }
+function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; if (Array.isArray(a.tipos) && a.tipos.length) TIPOS_ON = a.tipos.filter(k => TIPOS[k]); }
 aplicarAjustes(leer('geadrive.ajustes'));
-if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo }); } }).catch(() => {});
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 render();
 setTimeout(revisarActualizacion, 4000);

@@ -95,6 +95,7 @@ select.inp{appearance:auto}
 .pin-grande{font-size:40px;font-weight:800;letter-spacing:.18em;text-align:center;background:var(--carbon3);border-radius:14px;padding:14px}
 .login{max-width:420px;margin:12vh auto 0;padding:24px;width:100%}
 @media(max-width:760px){.kp{grid-template-columns:repeat(2,1fr)}main{padding:14px}.adm-cab{padding:calc(10px + var(--sat)) 14px 8px}.pest{padding:4px 14px 10px}.fichas{grid-template-columns:1fr}.tar{grid-template-columns:84px repeat(3,1fr)}.adm-cab h1{font-size:15px}}
+.tipos-on{display:flex;gap:10px;flex-wrap:wrap}.chk{display:flex;align-items:center;gap:8px;background:var(--carbon2,#24272c);padding:10px 14px;border-radius:12px;font-weight:600;cursor:pointer}.chk input{width:18px;height:18px;accent-color:#D73A2E}
 </style>
 </head>
 <body>
@@ -508,7 +509,10 @@ VISTAS.ajustes = async function ajustes() {
   let A, PR; try { [A, PR] = await Promise.all([api('GET', '/api/ajustes'), api('GET', '/api/admin/promo')]); } catch (e) { return falloEn(e); }
   const T = A.tarifas, P = PR.promo;
   $('#m').innerHTML = `<form class="caja form" id="fa" style="max-width:640px">
-    <h2>Tarifas sugeridas</h2>
+    <h2>Vehículos con servicio</h2>
+    <p class="nota" style="margin-top:-6px">Solo los tipos marcados aparecen en la app para pedir viaje y para registrarse como piloto. Puede activar los demás cuando tenga pilotos suficientes.</p>
+    <div class="tipos-on">${Object.entries(TIPO).map(([k, n]) => `<label class="chk"><input type="checkbox" data-tipo="${k}" ${(A.tipos || ['mototaxi']).includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+    <h2 style="margin-top:8px">Tarifas sugeridas</h2>
     <p class="nota" style="margin-top:-6px">La app sugiere: base + (precio por km × km por calles), nunca menos del mínimo. El pasajero siempre puede ofrecer otro precio.</p>
     <div class="tar"><span></span><span class="h">Base (Q)</span><span class="h">Por km (Q)</span><span class="h">Mínimo (Q)</span>
       ${Object.entries(TIPO).map(([k, n]) => `<b>${n}</b>${['base', 'km', 'minimo'].map(c => `<input class="inp" type="number" inputmode="decimal" step="0.5" min="0" data-t="${k}" data-c="${c}" value="${T[k][c]}" aria-label="${n} ${c}">`).join('')}`).join('')}</div>
@@ -536,7 +540,7 @@ VISTAS.ajustes = async function ajustes() {
   $('#fa').onsubmit = e => {
     e.preventDefault();
     accion($('#ag'), async () => {
-      try { await api('POST', '/api/admin/ajustes', { tarifas: leerT(), comision: Number($('#ac').value), soporte: $('#as').value, limite_credito: Number($('#al').value), recarga: { instrucciones: $('#ai').value, enlace: $('#ae2').value }, promo: { activa: $('#pa').checked, codigo: $('#pc').value, pasajero: Number($('#pp').value), por_viaje: Number($('#pv').value), piloto: Number($('#pi').value), vence: $('#pf').value, usos_max: Number($('#pu').value) } }); }
+      try { await api('POST', '/api/admin/ajustes', { tipos: [...document.querySelectorAll('[data-tipo]')].filter(x => x.checked).map(x => x.dataset.tipo), tarifas: leerT(), comision: Number($('#ac').value), soporte: $('#as').value, limite_credito: Number($('#al').value), recarga: { instrucciones: $('#ai').value, enlace: $('#ae2').value }, promo: { activa: $('#pa').checked, codigo: $('#pc').value, pasajero: Number($('#pp').value), por_viaje: Number($('#pv').value), piloto: Number($('#pi').value), vence: $('#pf').value, usos_max: Number($('#pu').value) } }); }
       catch (er) { $('#ae').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
       $('#ae').innerHTML = ''; toast('Ajustes guardados. Ya se aplican en la app.');
     });

@@ -13,7 +13,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '3.4';
+const VERSION = '3.5';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -110,6 +110,9 @@ async function cargarAjustes(env, forzar) {
   AJ = a; AJ_TS = ahora();
 }
 const comisionPct = env => { const n = Number(AJ.comision ?? env.COMISION); return Number.isFinite(n) && n >= 0 && n <= 50 ? n : 10; };
+// Vehículos con servicio activo (se cambia en el panel). Arranque: solo mototaxi.
+const tiposActivos = () => { const t = Array.isArray(AJ.tipos_activos) ? AJ.tipos_activos.filter(k => TIPOS.includes(k)) : []; return t.length ? t : ['mototaxi']; };
+const tipoActivo = (t, msj) => { if (!TIPOS.includes(t)) falla(msj); if (!tiposActivos().includes(t)) falla(`Por ahora GEAdrive solo funciona con ${tiposActivos().map(k => ({ moto: 'moto', mototaxi: 'mototaxi', auto: 'auto' })[k]).join(', ')}.`, 400, 'tipo'); return t; };
 const tarifasActuales = () => { const t = AJ.tarifas || {}; return Object.fromEntries(TIPOS.map(k => [k, { ...TARIFAS_BASE[k], ...(t[k] || {}) }])); };
 // Saldo prepago del piloto: recarga por adelantado y cada viaje completado descuenta la comisión.
 // Puede quedar en negativo solo hasta el límite de crédito; debajo de eso no puede tomar viajes.
@@ -120,7 +123,7 @@ const verificacionActiva = env => !!metodoVerificacion(env);
 const PROMO_BASE = { activa: true, codigo: 'GEADRIVE20', pasajero: 20, por_viaje: 10, piloto: 30, vence: '2026-12-31', usos_max: 200 };
 const promoConfig = () => ({ ...PROMO_BASE, ...(AJ.promo || {}) });
 const promoVigente = p => p.activa && p.codigo && Date.parse(p.vence + 'T23:59:59-06:00') > ahora();
-const ajustesPublicos = env => ({ tarifas: tarifasActuales(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
+const ajustesPublicos = env => ({ tarifas: tarifasActuales(), tipos: tiposActivos(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
   promo: (p => promoVigente(p) ? { codigo: p.codigo, pasajero: p.pasajero, por_viaje: p.por_viaje, piloto: p.piloto, vence: p.vence } : null)(promoConfig()),
   recarga: { instrucciones: (AJ.recarga && AJ.recarga.instrucciones) || '', enlace: (AJ.recarga && AJ.recarga.enlace) || '' } });
 
@@ -496,7 +499,7 @@ async function registro(req, env) {
   const pin = pinValido(b.pin);
   let tipo = null, vehiculo = null, placa = null, estado = 'activo';
   if (rol === 'piloto') {
-    tipo = TIPOS.includes(b.tipo) ? b.tipo : falla('Elija el tipo de vehículo.');
+    tipo = tipoActivo(b.tipo, 'Elija el tipo de vehículo.');
     vehiculo = texto(b.vehiculo, 3, 60, 'la marca y modelo del vehículo');
     placa = texto(b.placa, 4, 12, 'la placa').toUpperCase().replace(/\s/g, '');
     estado = 'pendiente';
@@ -745,7 +748,7 @@ async function registroPiloto(req, env, u) {
   const b = await cuerpoJson(req, 4000000);
   const ya = await env.DB.prepare("SELECT estado FROM usuarios WHERE rol = 'piloto' AND telefono = ?").bind(u.telefono).first();
   if (ya) falla(ya.estado === 'rechazado' ? 'Su registro de piloto fue rechazado. Comuníquese con GEAdrive.' : 'Ya tiene registro de piloto.', 409, 'existe');
-  const tipo = TIPOS.includes(b.tipo) ? b.tipo : falla('Elija su vehículo.');
+  const tipo = tipoActivo(b.tipo, 'Elija su vehículo.');
   const nombre = texto(b.nombre, 2, 30, 'su nombre'), apellido = texto(b.apellido, 2, 30, 'su apellido');
   const nac = String(b.nacimiento || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(nac) || isNaN(Date.parse(nac))) falla('Escriba su fecha de nacimiento.');
@@ -868,7 +871,7 @@ async function adminEntrar(req, env) {
 async function pedirViaje(req, env, u) {
   pide(u, 'pasajero');
   const b = await cuerpoJson(req);
-  const tipo = TIPOS.includes(b.tipo) ? b.tipo : falla('Elija el tipo de vehículo.');
+  const tipo = tipoActivo(b.tipo, 'Elija el tipo de vehículo.');
   const o = punto(b.origen, 'el origen'), d = punto(b.destino, 'el destino');
   const dist = km(o.lat, o.lng, d.lat, d.lng);
   if (dist < 0.1) falla('El origen y el destino están demasiado cerca.');
@@ -1348,6 +1351,8 @@ async function admin(req, env, u, p, url) {
     if (sop && sop.length !== 8) falla('El WhatsApp de soporte debe tener 8 números.');
     const lim = b.limite_credito == null ? limiteCredito() : Number(b.limite_credito);
     if (!Number.isFinite(lim) || lim < 0 || lim > 1000) falla('El límite de crédito debe estar entre Q0 y Q1,000.');
+    const tiposOn = b.tipos == null ? tiposActivos() : Array.isArray(b.tipos) ? [...new Set(b.tipos)].filter(k => TIPOS.includes(k)) : [];
+    if (!tiposOn.length) falla('Deje al menos un tipo de vehículo activo.');
     const rc = b.recarga || {};
     const enlace = String(rc.enlace || '').trim();
     if (enlace && !/^https:\/\/[^\s]{4,300}$/.test(enlace)) falla('El enlace de pago debe empezar con https://');
@@ -1358,7 +1363,7 @@ async function admin(req, env, u, p, url) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pb.vence || ''))) falla('Revise la fecha de vencimiento de la promoción.');
     const promo = { activa: !!pb.activa, codigo: codigoP, pasajero: num(pb.pasajero, 500, 'el bono del pasajero'), por_viaje: num(pb.por_viaje, 500, 'el máximo por viaje'), piloto: num(pb.piloto, 500, 'el bono del piloto'), vence: pb.vence, usos_max: Math.round(num(pb.usos_max, 100000, 'el límite de usos')) };
     const put = (k, v) => env.DB.prepare('INSERT INTO ajustes (clave, valor, ts) VALUES (?,?,?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, ts = excluded.ts').bind(k, JSON.stringify(v), t);
-    await env.DB.batch([put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga), put('promo', promo)]);
+    await env.DB.batch([put('tipos_activos', tiposOn), put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga), put('promo', promo)]);
     await cargarAjustes(env, true);
     await bitacora(env, 'admin', null, 'ajustes', JSON.stringify(ajustesPublicos(env)));
     return { cuerpo: { ok: true, ...ajustesPublicos(env) } };
