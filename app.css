@@ -351,3 +351,18 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .intro .intro-g,.intro .i-txt,.intro .i-lema{animation-fill-mode:both}
 .intro-g{transition:opacity .3s,transform .3s}
 .intro.frase .intro-g{opacity:0;transform:scale(.85)}
+
+/* saldo prepago */
+.aviso-saldo{display:block;background:var(--rojo-bg);border-radius:14px;padding:14px 16px;text-decoration:none;box-shadow:inset 0 0 0 1.5px rgba(215,58,46,.5)}
+.aviso-saldo.ambar{background:var(--ambar-bg);box-shadow:inset 0 0 0 1.5px rgba(227,162,26,.45)}
+.aviso-saldo b{display:block;font-size:15px}
+.aviso-saldo span{font-size:13px;color:var(--acero3)}
+.saldo-g b{display:block;font-size:40px;font-weight:800;letter-spacing:-.02em;margin:2px 0 4px}
+.mov{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--carbon2)}
+.mov>div{flex:1;min-width:0}
+.mov small{display:block;color:var(--acero);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mov .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--carbon2);flex:none}
+.mov .ic.recarga{color:#5fd39a}.mov .ic.comision{color:var(--acero2)}
+.mov .pos{color:#5fd39a}.mov .neg{color:var(--acero2)}
+
+.codigo6{font-size:28px;letter-spacing:.4em;text-align:center}

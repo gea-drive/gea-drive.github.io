@@ -8,7 +8,7 @@
 <title>Administración · GEAdrive</title>
 <link rel="icon" href="../icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="../app.css?v=7">
+<link rel="stylesheet" href="../app.css?v=8">
 <style>
 #app{max-width:1180px;box-shadow:none}
 .adm-cab{display:flex;align-items:center;gap:10px;padding:calc(12px + var(--sat)) 18px 10px;background:var(--carbon);position:sticky;top:0;z-index:900}
@@ -162,7 +162,7 @@ function login() {
 }
 
 /* ---------- estructura y pestañas ---------- */
-const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Comisiones'], ['ajustes', 'Ajustes']];
+const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['ajustes', 'Ajustes']];
 const VISTAS = {};
 let pendientes = 0;
 function panel() {
@@ -292,7 +292,7 @@ VISTAS.pilotos = async function pilotos() {
       <div class="t"><b><span class="punto ${p.conectado ? 'on' : ''}" title="${p.conectado ? 'Conectado' : 'Desconectado'}"></span>${esc(p.nombre)}</b>${chip(EP, p.estado)}</div>
       <div class="d">${TIPO[p.tipo] || ''} · ${esc(p.vehiculo)} · <span class="placa" style="font-size:11px;padding:0 6px">${esc(p.placa)}</span></div>
       <div class="d"><a href="${wa(p.telefono)}" target="_blank" rel="noopener">${tel(p.telefono)}</a> · registrado ${dia(p.creado)} · ${p.calificacion ? '★ ' + p.calificacion : 'sin calificación'}</div>
-      <div class="docs">${Object.entries(DOCS).map(([k, n]) => `<span class="${p.docs && p.docs[k] ? 'ok' : ''}">${p.docs && p.docs[k] ? '✓ ' : ''}${n}</span>`).join('')}</div>
+      <div class="docs">${p.verificado ? '<span class="ok">✓ Teléfono verificado</span>' : ''}${Object.entries(DOCS).map(([k, n]) => `<span class="${p.docs && p.docs[k] ? 'ok' : ''}">${p.docs && p.docs[k] ? '✓ ' : ''}${n}</span>`).join('')}</div>
       ${p.notas ? `<div class="m">Nota: ${esc(p.notas)}</div>` : ''}
       <div class="m">Esta semana: ${pl(p.semana.viajes, 'viaje')} · ${q(p.semana.cobrado)} · comisión ${q(p.semana.comision)}${nd < 4 && p.estado === 'pendiente' ? ' · revise documentos antes de aprobar' : ''}</div>
       <div class="acc" data-id="${p.id}">${p.estado === 'pendiente' ? '<button class="si" data-e="activo">Aprobar</button><button class="no" data-e="rechazado">Rechazar</button>' : p.estado === 'activo' ? '<button class="no" data-e="suspendido">Suspender</button>' : '<button data-e="activo">Reactivar</button>'}<button data-f>Editar ficha</button><button data-pin>Nuevo PIN</button></div>
@@ -435,36 +435,32 @@ async function recorrido(id) {
 VISTAS.comisiones = async function comisiones() {
   let C; try { C = await api('GET', '/api/admin/comisiones'); } catch (e) { return falloEn(e); }
   const M = Object.fromEntries(C.pilotos.map(p => [p.id, p]));
-  const tot = C.pilotos.reduce((a, p) => ({ g: a.g + p.generada, p: a.p + p.pagada, d: a.d + Math.max(0, p.pendiente) }), { g: 0, p: 0, d: 0 });
+  const tot = C.pilotos.reduce((a, p) => ({ g: a.g + p.generada, p: a.p + p.pagada, d: a.d + Math.max(0, -p.saldo), b: a.b + (p.bloqueado ? 1 : 0) }), { g: 0, p: 0, d: 0, b: 0 });
   $('#m').innerHTML = `
-    <div class="kp"><div><small>Comisión generada</small><b>${q(tot.g)}</b><em>Desde el inicio · ${C.comision_pct} % actual</em></div><div><small>Pagada por pilotos</small><b>${q(tot.p)}</b><em>&nbsp;</em></div><div class="${tot.d > 0 ? 'alerta' : ''}"><small>Por cobrar</small><b>${q(tot.d)}</b><em>${pl(C.pilotos.filter(p => p.pendiente > 0).length, 'piloto debe', 'pilotos deben')}</em></div><div><small>Pagos registrados</small><b>${C.pagos.filter(p => !p.anulado).length}</b><em>Últimos 100</em></div></div>
-    <p class="nota">El piloto cobra el viaje en efectivo y le debe a GEAdrive la comisión de cada viaje completado. Registre aquí cada pago que reciba.</p>
+    <div class="kp"><div><small>Comisión generada</small><b>${q(tot.g)}</b><em>Desde el inicio · ${C.comision_pct} % actual</em></div><div><small>Recargas recibidas</small><b>${q(tot.p)}</b><em>&nbsp;</em></div><div class="${tot.d > 0 ? 'alerta' : ''}"><small>Saldos negativos</small><b>${q(tot.d)}</b><em>Lo que deben los pilotos</em></div><div class="${tot.b ? 'alerta' : ''}"><small>Pilotos bloqueados</small><b>${tot.b}</b><em>Sin saldo para tomar viajes</em></div></div>
+    <p class="nota">Saldo prepago: el piloto recarga por adelantado y cada viaje completado descuenta la comisión sola. Puede quedar negativo hasta ${q(C.limite_credito)} (cámbielo en Ajustes); debajo de eso no puede tomar viajes hasta recargar.</p>
     <div class="fichas" id="lista">${C.pilotos.length ? C.pilotos.map(p => `<div class="fi">
-      <div class="t"><b>${esc(p.nombre)}</b>${chip(EP, p.estado)}</div>
-      <div class="d">${esc(p.placa)} · ${pl(p.viajes, 'viaje completado', 'viajes completados')}${p.ultimo_pago ? ' · último pago ' + dia(p.ultimo_pago) : ' · sin pagos aún'}</div>
-      <div class="saldo"><div><small>Generada</small><b>${q(p.generada)}</b></div><div><small>Pagada</small><b>${q(p.pagada)}</b></div><div class="${p.pendiente > 0 ? 'debe' : ''}"><small>Pendiente</small><b>${q(p.pendiente)}</b></div></div>
-      <div class="acc" data-id="${p.id}"><button class="pri" data-pago>Registrar pago</button>${p.pendiente > 0 ? `<a href="${wa(p.telefono, `Hola ${p.nombre.split(' ')[0]}, le saluda GEAdrive. Su comisión pendiente es de ${q(p.pendiente)} por ${pl(p.viajes, 'viaje')}. ¡Gracias por manejar con nosotros!`)}" target="_blank" rel="noopener">Recordar por WhatsApp</a>` : ''}${p.estado === 'activo' && p.pendiente > 0 ? '<button class="no" data-sus>Suspender</button>' : ''}</div>
+      <div class="t"><b>${esc(p.nombre)}</b>${p.bloqueado ? '<span class="est r">Sin saldo</span>' : chip(EP, p.estado)}</div>
+      <div class="d">${esc(p.placa)} · ${pl(p.viajes, 'viaje completado', 'viajes completados')}${p.ultimo_pago ? ' · última recarga ' + dia(p.ultimo_pago) : ' · sin recargas aún'}</div>
+      <div class="saldo"><div><small>Comisiones</small><b>${q(p.generada)}</b></div><div><small>Recargas</small><b>${q(p.pagada)}</b></div><div class="${p.saldo < 0 ? 'debe' : ''}"><small>Saldo</small><b>${q(p.saldo)}</b></div></div>
+      <div class="acc" data-id="${p.id}"><button class="pri" data-pago>Registrar recarga</button>${p.saldo < 0 ? `<a href="${wa(p.telefono, `Hola ${p.nombre.split(' ')[0]}, le saluda GEAdrive. Su saldo es ${q(p.saldo)}. Recargue para seguir tomando viajes. ¡Gracias por manejar con nosotros!`)}" target="_blank" rel="noopener">Recordar por WhatsApp</a>` : ''}</div>
     </div>`).join('') : '<div class="vacio-a">Todavía no hay pilotos.</div>'}</div>
-    <div class="caja"><h2>Pagos recibidos</h2><div class="tabla"><table><thead><tr><th>Fecha</th><th>Piloto</th><th>Monto</th><th>Nota</th><th></th></tr></thead><tbody>${C.pagos.length ? C.pagos.map(g => `<tr style="${g.anulado ? 'opacity:.5' : ''}"><td>${fecha(g.creado)}</td><td>${esc(g.nombre)}</td><td><b>${q(g.monto)}</b></td><td>${esc(g.nota || '')}${g.anulado ? ' <span class="est r">Anulado</span>' : ''}</td><td>${g.anulado ? '' : `<div class="acc"><button data-anu="${g.id}">Anular</button></div>`}</td></tr>`).join('') : '<tr><td colspan="5" class="mut">Todavía no hay pagos registrados.</td></tr>'}</tbody></table></div></div>`;
-  $$('#lista .acc').forEach(a => {
-    const p = M[a.dataset.id];
-    a.querySelector('[data-pago]').onclick = () => registrarPago(p);
-    const s = a.querySelector('[data-sus]'); if (s) s.onclick = () => cambiarEstado(p, 'suspendido', s, comisiones);
-  });
-  $$('[data-anu]').forEach(b => b.onclick = () => { if (!confirmar('¿Anular este pago? Se volverá a sumar al saldo pendiente del piloto.')) return; accion(b, async () => { await api('POST', `/api/admin/pagos/${b.dataset.anu}/anular`); toast('Pago anulado.'); comisiones(); }); });
+    <div class="caja"><h2>Recargas recibidas</h2><div class="tabla"><table><thead><tr><th>Fecha</th><th>Piloto</th><th>Monto</th><th>Nota</th><th></th></tr></thead><tbody>${C.pagos.length ? C.pagos.map(g => `<tr style="${g.anulado ? 'opacity:.5' : ''}"><td>${fecha(g.creado)}</td><td>${esc(g.nombre)}</td><td><b>${q(g.monto)}</b></td><td>${esc(g.nota || '')}${g.anulado ? ' <span class="est r">Anulada</span>' : ''}</td><td>${g.anulado ? '' : `<div class="acc"><button data-anu="${g.id}">Anular</button></div>`}</td></tr>`).join('') : '<tr><td colspan="5" class="mut">Todavía no hay recargas.</td></tr>'}</tbody></table></div></div>`;
+  $$('#lista .acc').forEach(a => { const p = M[a.dataset.id]; a.querySelector('[data-pago]').onclick = () => registrarPago(p); });
+  $$('[data-anu]').forEach(b => b.onclick = () => { if (!confirmar('¿Anular esta recarga? Se restará del saldo del piloto.')) return; accion(b, async () => { await api('POST', `/api/admin/pagos/${b.dataset.anu}/anular`); toast('Recarga anulada.'); comisiones(); }); });
 };
 function registrarPago(p) {
-  const c = modal('Registrar pago', `<form class="cuerpo form" id="fpg">
-    <p class="nota">${esc(p.nombre)} · pendiente <b style="color:var(--blanco)">${q(p.pendiente)}</b></p>
-    <div><label for="pm">Monto recibido (Q)</label><input class="inp" id="pm" type="number" inputmode="decimal" step="0.01" min="0.01" value="${p.pendiente > 0 ? p.pendiente : ''}" required></div>
+  const c = modal('Registrar recarga', `<form class="cuerpo form" id="fpg">
+    <p class="nota">${esc(p.nombre)} · saldo actual <b style="color:var(--blanco)">${q(p.saldo)}</b></p>
+    <div><label for="pm">Monto recibido (Q)</label><input class="inp" id="pm" type="number" inputmode="decimal" step="0.01" min="0.01" value="${p.saldo < 0 ? -p.saldo : ''}" required></div>
     <div><label for="pn">Nota (opcional)</label><input class="inp" id="pn" maxlength="200" placeholder="Efectivo, depósito, transferencia…"></div>
-    <div id="pe"></div><button class="btn rojo" id="pg">Guardar pago</button></form>`);
+    <div id="pe"></div><button class="btn rojo" id="pg">Guardar recarga</button></form>`);
   c.querySelector('#fpg').onsubmit = e => {
     e.preventDefault();
     accion(c.querySelector('#pg'), async () => {
       let j; try { j = await api('POST', '/api/admin/pagos', { piloto_id: p.id, monto: Number(c.querySelector('#pm').value), nota: c.querySelector('#pn').value.trim() || undefined }); }
       catch (er) { c.querySelector('#pe').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
-      c.cerrar(); toast(`Pago guardado. Pendiente: ${q(j.cuenta.pendiente)}.`); VISTAS.comisiones();
+      c.cerrar(); toast(`Recarga guardada. Nuevo saldo: ${q(j.cuenta.saldo)}. Se le avisó al piloto.`); VISTAS.comisiones();
     });
   };
 }
@@ -482,6 +478,10 @@ VISTAS.ajustes = async function ajustes() {
     <h2 style="margin-top:8px">Comisión y soporte</h2>
     <div><label for="ac">Comisión de GEAdrive (%)</label><input class="inp" id="ac" type="number" inputmode="decimal" step="0.5" min="0" max="50" value="${A.comision}"><p class="nota" style="margin-top:6px">Se aplica a los viajes que terminen desde ahora. Los viajes anteriores conservan la comisión con que se hicieron.</p></div>
     <div><label for="as">WhatsApp de soporte (8 números)</label><input class="inp" id="as" inputmode="numeric" maxlength="9" value="${esc(A.soporte)}" placeholder="Ej. 42790000"><p class="nota" style="margin-top:6px">Aparece en la pantalla Cuenta de pasajeros y pilotos. Vacío = no se muestra.</p></div>
+    <h2 style="margin-top:8px">Saldo prepago de pilotos</h2>
+    <div><label for="al">Límite de crédito (Q)</label><input class="inp" id="al" type="number" inputmode="decimal" step="1" min="0" max="1000" value="${A.limite_credito}"><p class="nota" style="margin-top:6px">Cuánto puede quedar debiendo un piloto antes de que se bloquee. Con Q0 solo trabaja con saldo a favor.</p></div>
+    <div><label for="ai">Cómo recargar (lo ve el piloto)</label><textarea class="inp" id="ai" maxlength="600" style="height:96px;padding:10px 14px;resize:vertical" placeholder="Ej. Deposite o transfiera a Banco Industrial, cuenta monetaria 000-000000-0 a nombre de GEA Grupo Empresarial Armas, y envíe la foto del comprobante por WhatsApp.">${esc(A.recarga.instrucciones)}</textarea></div>
+    <div><label for="ae2">Enlace de pago con tarjeta (opcional)</label><input class="inp" id="ae2" inputmode="url" maxlength="300" value="${esc(A.recarga.enlace)}" placeholder="https://… (link de cobro de su banco)"><p class="nota" style="margin-top:6px">Si su banco le da un link de cobro, péguelo aquí y el piloto verá el botón "Pagar con tarjeta".</p></div>
     <div id="ae"></div><button class="btn rojo" id="ag">Guardar ajustes</button></form>`;
   const leerT = () => Object.fromEntries(Object.keys(TIPO).map(k => [k, Object.fromEntries(['base', 'km', 'minimo'].map(c => [c, Number($(`[data-t="${k}"][data-c="${c}"]`).value)]))]));
   const ejemplo = () => { const t = leerT(); $('#ej').textContent = 'Ejemplo, viaje de 3 km: ' + Object.entries(TIPO).map(([k, n]) => `${n} ${q(Math.max(t[k].minimo, Math.round(t[k].base + t[k].km * 3)))}`).join(' · '); };
@@ -489,7 +489,7 @@ VISTAS.ajustes = async function ajustes() {
   $('#fa').onsubmit = e => {
     e.preventDefault();
     accion($('#ag'), async () => {
-      try { await api('POST', '/api/admin/ajustes', { tarifas: leerT(), comision: Number($('#ac').value), soporte: $('#as').value }); }
+      try { await api('POST', '/api/admin/ajustes', { tarifas: leerT(), comision: Number($('#ac').value), soporte: $('#as').value, limite_credito: Number($('#al').value), recarga: { instrucciones: $('#ai').value, enlace: $('#ae2').value } }); }
       catch (er) { $('#ae').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
       $('#ae').innerHTML = ''; toast('Ajustes guardados. Ya se aplican en la app.');
     });

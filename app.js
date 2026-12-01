@@ -225,7 +225,7 @@ function abrirMenu() {
   caja.innerHTML = `<div class="cajon-panel">
     <a class="cajon-perfil" href="#/cuenta">${avatar(u)}<span><b>${esc(u.nombre)}</b><small>${piloto ? (u.calificacion ? `<span class="estrella">★</span> ${u.calificacion.toFixed(2)} (${u.viajes_calificados})` : 'Piloto nuevo') : 'Pasajero'}</small></span>${ic('derecha')}</a>
     <nav>${piloto
-      ? it('#/piloto', 'bandera', 'Solicitudes', r === 'piloto') + it('#/ganancias', 'billetera', 'Ganancias', r === 'ganancias') + it('#/historial', 'reloj2', 'Viajes realizados', r === 'historial')
+      ? it('#/piloto', 'bandera', 'Solicitudes', r === 'piloto') + it('#/saldo', 'billetera', 'Saldo', r === 'saldo') + it('#/ganancias', 'dinero', 'Ganancias', r === 'ganancias') + it('#/historial', 'reloj2', 'Viajes realizados', r === 'historial')
       : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
       ${sop ? `<a href="https://wa.me/502${sop}" target="_blank" rel="noopener">${ic('chat')}<span>Soporte</span></a>` : ''}
@@ -390,6 +390,7 @@ function vTelefono() {
     try {
       const j = await api('POST', '/api/telefono', { telefono: tel.value });
       S.tmp = { ...(S.tmp || {}), telefono: tel.value.replace(/\D/g, '') };
+      if (!j.existe && C.verificacion) return pedirCodigo('registro', $('#err'));
       location.hash = j.existe ? '#/pin' : '#/nuevo';
     } catch (e) { errorEn($('#err'), e); }
   }); };
@@ -402,8 +403,9 @@ function vPin() {
     <input class="inp pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" placeholder="••••" aria-label="PIN">
     <div id="err"></div>
     <button class="btn rojo" id="ok">Entrar</button>
-    <p class="mut peq" style="text-align:center">¿Olvidó su PIN? Escriba a soporte de GEAdrive para que se lo restablezcan.</p>
+    ${C.verificacion ? '<button type="button" class="btn borde peq" id="olv">Olvidé mi PIN</button>' : '<p class="mut peq" style="text-align:center">¿Olvidó su PIN? Escriba a soporte de GEAdrive para que se lo restablezcan.</p>'}
   </form></div></section>`;
+  $('#olv') && ($('#olv').onclick = () => conBoton($('#olv'), () => pedirCodigo('pin', $('#err'))));
   setTimeout(() => $('#pin') && $('#pin').focus(), 200);
   $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), async () => {
     try { const j = await api('POST', '/api/entrar', { telefono: S.tmp.telefono, pin: $('#pin').value, google: S.tmp.google || undefined }); guardarSesion(j.token, j.usuario); despuesDeEntrar(); }
@@ -428,7 +430,50 @@ function vNuevo() {
   $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), async () => {
     if ($('#pin').value !== $('#pin2').value) return errorEn($('#err'), 'Los dos PIN no coinciden.');
     const nombre = `${$('#nom').value.trim()} ${$('#ape').value.trim()}`.trim();
-    try { const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, google: t.google || undefined }); guardarSesion(j.token, j.usuario); despuesDeEntrar(); }
+    try { const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, google: t.google || undefined, verificado: t.verificado || undefined }); guardarSesion(j.token, j.usuario); despuesDeEntrar(); }
+    catch (e) { if (e.codigo === 'sin_verificar') { C.verificacion = true; t.nombre = $('#nom').value; t.apellido = $('#ape').value; return pedirCodigo('registro', $('#err')); } errorEn($('#err'), e); }
+  }); };
+}
+
+// Código de 6 números por WhatsApp: verifica que el número es del usuario (cuenta nueva u olvidó su PIN)
+async function pedirCodigo(motivo, errEl) {
+  try { await api('POST', '/api/codigo/enviar', { telefono: S.tmp.telefono, motivo }); S.tmp.motivo = motivo; S.tmp.enviado = Date.now(); location.hash = '#/codigo'; }
+  catch (e) { errEl ? errorEn(errEl, e) : toast(e.message, 5000); }
+}
+function vCodigo() {
+  const t = S.tmp; if (!t || !t.telefono || !t.motivo) { location.hash = '#/telefono'; return; }
+  app.innerHTML = `<section class="pant">${cab('Código de verificación', t.motivo === 'pin' ? 'pin' : 'telefono')}<div class="scroll"><form class="pad col" id="f" novalidate>
+    <p class="mut">Le enviamos un código de 6 números por WhatsApp al <b style="color:var(--blanco)">${esc(telTxt(t.telefono))}</b>.</p>
+    <input class="inp pin codigo6" id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="Código de 6 números">
+    <div id="err"></div>
+    <button class="btn rojo" id="ok">Verificar</button>
+    <button type="button" class="btn borde peq" id="re" disabled>Reenviar código</button>
+  </form></div></section>`;
+  const cod = $('#cod'); setTimeout(() => cod.focus(), 200);
+  const re = $('#re');
+  const reloj = () => { const s = Math.max(0, 60 - Math.round((Date.now() - t.enviado) / 1000)); if (!re.isConnected) return; re.disabled = s > 0; re.textContent = s > 0 ? `Reenviar código en ${s} s` : 'Reenviar código'; };
+  reloj(); cada(1000, reloj);
+  re.onclick = () => conBoton(re, async () => { try { await api('POST', '/api/codigo/enviar', { telefono: t.telefono, motivo: t.motivo }); t.enviado = Date.now(); toast('Le enviamos un código nuevo.'); } catch (e) { errorEn($('#err'), e); } });
+  const enviar = () => conBoton($('#ok'), async () => {
+    try {
+      const j = await api('POST', '/api/codigo/verificar', { telefono: t.telefono, codigo: cod.value });
+      if (t.motivo === 'pin') { t.boletoPin = j.boleto; location.hash = '#/nuevo-pin'; } else { t.verificado = j.boleto; location.hash = '#/nuevo'; }
+    } catch (e) { errorEn($('#err'), e); cod.select(); }
+  });
+  cod.oninput = () => { cod.value = cod.value.replace(/\D/g, ''); if (cod.value.length === 6) enviar(); };
+  $('#f').onsubmit = e => { e.preventDefault(); enviar(); };
+}
+function vNuevoPin() {
+  const t = S.tmp; if (!t || !t.boletoPin) { location.hash = '#/telefono'; return; }
+  app.innerHTML = `<section class="pant">${cab('Cree un PIN nuevo', 'telefono')}<div class="scroll"><form class="pad col" id="f" novalidate>
+    <p class="mut">Número verificado: <b style="color:var(--blanco)">${esc(telTxt(t.telefono))}</b></p>
+    <div><label class="l" for="pin" style="margin-top:0">PIN nuevo de 4 a 6 números</label><input class="inp pin" id="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
+    <div><label class="l" for="pin2" style="margin-top:0">Repita el PIN</label><input class="inp pin" id="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
+    <div id="err"></div><button class="btn rojo" id="ok">Guardar y entrar</button>
+  </form></div></section>`;
+  $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), async () => {
+    if ($('#pin').value !== $('#pin2').value) return errorEn($('#err'), 'Los dos PIN no coinciden.');
+    try { const j = await api('POST', '/api/pin/nuevo', { telefono: t.telefono, boleto: t.boletoPin, pin: $('#pin').value }); guardarSesion(j.token, j.usuario); toast('Listo: su PIN nuevo quedó guardado.'); despuesDeEntrar(); }
     catch (e) { errorEn($('#err'), e); }
   }); };
 }
@@ -902,6 +947,7 @@ async function vPiloto() {
   app.innerHTML = `<section class="pant">${cab('Modo piloto')}<div class="scroll"><div class="sec col" style="padding-bottom:20px">
     <div class="conectar"><div><b id="estT">${S.online ? 'Conectado' : 'Desconectado'}</b><div class="mut peq" id="estS">${S.online ? 'Recibiendo solicitudes cercanas' : 'Conéctese para recibir viajes'}</div></div><button class="big-sw ${S.online ? 'on' : ''}" id="sw" aria-label="Conectarse" aria-pressed="${S.online}"></button></div>
     <div class="kpis" id="kp"><div class="kpi"><small>Hoy</small><b>—</b></div><div class="kpi"><small>Viajes</small><b>—</b></div><div class="kpi"><small>Calificación</small><b>—</b></div></div>
+    <div id="aviSaldo"></div>
     <div id="sol" class="col"></div>
   </div></div>${navC('piloto')}</section>`;
   api('GET', '/api/piloto/resumen').then(r => { $('#kp') && ($('#kp').innerHTML = `<div class="kpi"><small>Hoy (neto)</small><b>${q(r.hoy.neto)}</b></div><div class="kpi"><small>Viajes hoy</small><b>${r.hoy.viajes}</b></div><div class="kpi"><small>Calificación</small><b>${r.calificacion ? r.calificacion.toFixed(1) : '—'}</b></div>`); }).catch(() => {});
@@ -910,6 +956,8 @@ async function vPiloto() {
     if (!S.online) { caja.dataset.h = ''; caja.innerHTML = '<div class="tarjeta mut peq" style="text-align:center">Sin solicitudes mientras esté desconectado.</div>'; return; }
     let r; try { r = await api('GET', '/api/piloto/solicitudes'); } catch (e) { if (e.codigo !== 'red') caja.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
     if (r.ocupado) return render();
+    const av = $('#aviSaldo');
+    if (av && r.cuenta) av.innerHTML = r.cuenta.bloqueado ? `<a class="aviso-saldo" href="#/saldo"><b>Recargue su saldo para tomar viajes</b><span>Su saldo es ${q(r.cuenta.saldo)}. Toque aquí para ver cómo recargar.</span></a>` : r.cuenta.disponible < 10 ? `<a class="aviso-saldo ambar" href="#/saldo"><b>Saldo bajo: ${q(r.cuenta.saldo)}</b><span>Recargue pronto para no quedarse sin poder tomar viajes.</span></a>` : '';
     const aviso = r.con_ubicacion ? '' : '<p class="mut peq">Active su ubicación para ver primero las solicitudes más cercanas.</p>';
     if (!r.solicitudes.length) { const h = aviso + '<div class="buscando"><span class="pulso"></span>Esperando solicitudes cerca de usted…</div>'; if (caja.dataset.h !== h) { caja.dataset.h = h; caja.innerHTML = h; } return; }
     let nuevas = 0;
@@ -930,7 +978,7 @@ async function vPiloto() {
     if (nuevas) alertar();
     $$('[data-m]', caja).forEach(b => b.onclick = () => conBoton(b, async () => {
       const id = b.closest('.solicitud').dataset.id;
-      try { await api('POST', `/api/viajes/${id}/ofertar`, { monto: +b.dataset.m }); toast(`Oferta de ${q(+b.dataset.m)} enviada.`); } catch (e) { toast(e.message, 4500); } caja.dataset.h = ''; pintar();
+      try { await api('POST', `/api/viajes/${id}/ofertar`, { monto: +b.dataset.m }); toast(`Oferta de ${q(+b.dataset.m)} enviada.`); } catch (e) { toast(e.message, 4500); if (e.codigo === 'saldo') { location.hash = '#/saldo'; return; } } caja.dataset.h = ''; pintar();
     }));
   };
   pintar();
@@ -987,6 +1035,26 @@ function vViajePil(v) {
   cada(6000, async () => { try { const j = await api('GET', '/api/viajes/' + v.id); if (j.viaje.estado !== v.estado && j.viaje.estado === 'cancelado') { toast('El pasajero canceló el viaje.', 5000); alertar(); return render(); } posPas(j.viaje); } catch {} });
 }
 
+async function vSaldo() {
+  app.innerHTML = `<section class="pant">${cab('Saldo')}<div class="scroll"><div class="sec col" id="g" style="padding-bottom:24px"><div class="cargando" style="padding:40px"><i></i></div></div></div></section>`;
+  let r; try { r = await api('GET', '/api/piloto/saldo'); } catch (e) { return errorEn($('#g'), e); }
+  const c = r.cuenta, u = S.sesion.usuario, sop = String(r.soporte || '').replace(/\D/g, '');
+  const color = c.bloqueado ? '#ff8a80' : c.saldo < 0 ? '#f1c25a' : '#5fd39a';
+  const msj = encodeURIComponent(`Hola GEAdrive, soy ${u.nombre} (placa ${u.placa || ''}). Hice una recarga de saldo de Q___. Le envío la foto del comprobante.`);
+  $('#g').innerHTML = `
+    <div class="tarjeta saldo-g"><div class="mut peq">Su saldo</div><b style="color:${color}">${q(c.saldo)}</b>
+      <div class="mut peq">${c.bloqueado ? 'Sin saldo: recargue para volver a tomar viajes.' : c.saldo < 0 ? `Puede seguir trabajando hasta −${q(c.limite_credito)}. Le quedan ${q(c.disponible)}.` : 'Al día. Cada viaje completado descuenta la comisión de su saldo.'}</div></div>
+    <div class="tarjeta"><p class="etq">Cómo funciona</p><p class="peq" style="color:var(--acero3)">Usted cobra el viaje completo en efectivo. GEAdrive descuenta de su saldo la comisión del ${r.comision_pct} % de cada viaje completado. Recargue por adelantado para trabajar sin interrupciones.</p></div>
+    <div class="tarjeta"><p class="etq">Recargar saldo</p>
+      ${r.recarga.instrucciones ? `<p class="peq" style="color:var(--acero3);white-space:pre-line">${esc(r.recarga.instrucciones)}</p>` : '<p class="peq mut">Pague en efectivo a GEAdrive o pregunte por WhatsApp la cuenta para depositar.</p>'}
+      <div class="col" style="margin-top:12px">
+        ${r.recarga.enlace ? `<a class="btn rojo" href="${esc(r.recarga.enlace)}" target="_blank" rel="noopener">${ic('billetera')}Pagar con tarjeta</a>` : ''}
+        ${sop ? `<a class="btn ${r.recarga.enlace ? 'borde' : 'rojo'}" href="https://wa.me/502${sop}?text=${msj}" target="_blank" rel="noopener">${ic('chat')}Enviar comprobante por WhatsApp</a>` : ''}
+      </div><p class="mut peq" style="margin-top:10px">Cuando GEAdrive registre su recarga le llega una notificación con su nuevo saldo.</p></div>
+    <p class="etq" style="margin:6px 0 0">Movimientos</p>
+    ${r.movimientos.length ? r.movimientos.map(m => `<div class="mov"><span class="ic ${m.tipo}">${ic(m.tipo === 'recarga' ? 'mas' : 'porcentaje')}</span><div><b>${m.tipo === 'recarga' ? 'Recarga' : 'Comisión'}</b><small>${esc(m.detalle)} · ${fecha(m.ts)}</small></div><b class="${m.monto >= 0 ? 'pos' : 'neg'}">${m.monto >= 0 ? '+' : '−'}${q(Math.abs(m.monto))}</b></div>`).join('') : '<p class="mut peq">Todavía no hay movimientos.</p>'}`;
+}
+
 async function vGanancias() {
   app.innerHTML = `<section class="pant">${cab('Ganancias')}<div class="scroll"><div class="sec col" id="g" style="padding-bottom:20px"><div class="cargando" style="padding:40px"><i></i></div></div></div>${navC('ganancias')}</section>`;
   try {
@@ -1002,11 +1070,7 @@ async function vGanancias() {
         <div class="linea total"><span>Para usted</span><span>${q(r.semana.neto)}</span></div></div>
       <div class="tarjeta"><p class="etq">Hoy</p>
         <div class="linea"><span>Viajes</span><b>${r.hoy.viajes}</b></div><div class="linea"><span>Cobrado</span><b>${q(r.hoy.cobrado)}</b></div><div class="linea"><span>Comisión</span><b>${q(r.hoy.comision)}</b></div></div>
-      ${r.cuenta ? `<div class="tarjeta"><p class="etq">Su cuenta con GEAdrive</p>
-        <div class="linea"><span>Comisión de todos sus viajes</span><b>${q(r.cuenta.generada)}</b></div>
-        <div class="linea"><span>Usted ya pagó</span><b>${q(r.cuenta.pagada)}</b></div>
-        <div class="linea total"><span>${r.cuenta.pendiente > 0 ? 'Pendiente de pagar' : 'Está al día'}</span><span style="color:${r.cuenta.pendiente > 0 ? '#f1c25a' : '#5fd39a'}">${q(Math.max(0, r.cuenta.pendiente))}</span></div>
-        ${r.cuenta.ultimo_pago ? `<div class="mut peq" style="margin-top:6px">Último pago: ${new Date(r.cuenta.ultimo_pago).toLocaleDateString('es-GT', { day: 'numeric', month: 'long' })}</div>` : ''}</div>` : ''}
+      ${r.cuenta ? `<a class="tarjeta fila" href="#/saldo" style="text-decoration:none"><div style="flex:1"><div class="mut peq">Su saldo GEAdrive</div><b style="font-size:24px;color:${r.cuenta.bloqueado ? '#ff8a80' : r.cuenta.saldo < 0 ? '#f1c25a' : '#5fd39a'}">${q(r.cuenta.saldo)}</b></div><span class="btn rojo peq" style="width:auto">Recargar</span></a>` : ''}
       <a class="btn borde" href="#/historial">Ver viajes realizados</a>`;
   } catch (e) { errorEn($('#g'), e); }
 }
@@ -1022,6 +1086,8 @@ function render() {
     if (r === 'telefono' || r === 'entrar' || r.startsWith('registro')) return vTelefono();
     if (r === 'pin') return vPin();
     if (r === 'nuevo') return vNuevo();
+    if (r === 'codigo') return vCodigo();
+    if (r === 'nuevo-pin') return vNuevoPin();
     return vBienvenida();
   }
   if (r === 'huella') return vHuella();
@@ -1031,6 +1097,7 @@ function render() {
   if (r === 'notificaciones') return vNotificaciones();
   if (u.rol === 'piloto') {
     if (r === 'ganancias') return vGanancias();
+    if (r === 'saldo') return vSaldo();
     if (r === 'historial') return vHistorial();
     if (r !== 'piloto') { history.replaceState(null, '', '#/piloto'); }
     return vPiloto();
@@ -1046,9 +1113,9 @@ window.addEventListener('hashchange', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
-function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; }
+function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; }
 aplicarAjustes(leer('geadrive.ajustes'));
-if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision }); } }).catch(() => {});
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion }); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 render();
 })();

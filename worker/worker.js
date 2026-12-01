@@ -5,6 +5,8 @@
 //   ORIGENES    → (opcional) direcciones permitidas, separadas por coma. Por defecto https://gea-drive.github.io
 //   COMISION    → (opcional) porcentaje de comisión de GEAdrive. Por defecto 10
 //   GOOGLE_CLIENT_ID → (opcional) ID de cliente OAuth de Google para "Continuar con Google"
+//   WA_TOKEN, WA_TELEFONO_ID → (opcionales) WhatsApp Cloud API para enviar el código de verificación del teléfono
+//   WA_PLANTILLA → (opcional) nombre de la plantilla de autenticación aprobada en Meta. Por defecto codigo_geadrive
 
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
@@ -107,7 +109,12 @@ async function cargarAjustes(env, forzar) {
 }
 const comisionPct = env => { const n = Number(AJ.comision ?? env.COMISION); return Number.isFinite(n) && n >= 0 && n <= 50 ? n : 10; };
 const tarifasActuales = () => { const t = AJ.tarifas || {}; return Object.fromEntries(TIPOS.map(k => [k, { ...TARIFAS_BASE[k], ...(t[k] || {}) }])); };
-const ajustesPublicos = env => ({ tarifas: tarifasActuales(), comision: comisionPct(env), soporte: AJ.soporte || '' });
+// Saldo prepago del piloto: recarga por adelantado y cada viaje completado descuenta la comisión.
+// Puede quedar en negativo solo hasta el límite de crédito; debajo de eso no puede tomar viajes.
+const limiteCredito = () => { const n = Number(AJ.limite_credito); return Number.isFinite(n) && n >= 0 ? n : 25; };
+const verificacionActiva = env => !!(env.WA_TOKEN && env.WA_TELEFONO_ID);
+const ajustesPublicos = env => ({ tarifas: tarifasActuales(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env),
+  recarga: { instrucciones: (AJ.recarga && AJ.recarga.instrucciones) || '', enlace: (AJ.recarga && AJ.recarga.enlace) || '' } });
 
 async function bitacora(env, usuario, viaje, tipo, detalle) {
   await env.DB.prepare('INSERT INTO eventos (ts, usuario_id, viaje_id, tipo, detalle) VALUES (?,?,?,?,?)').bind(ahora(), usuario || null, viaje || null, tipo, detalle ? String(detalle).slice(0, 300) : null).run();
@@ -134,7 +141,7 @@ const pide = (u, rol) => { if (u.rol !== rol) falla('Esta acción no corresponde
 
 function publico(u) {
   if (!u) return null;
-  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, online: !!u.online,
+  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, verificado: !!u.verificado, online: !!u.online,
     calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
 }
 
@@ -185,7 +192,7 @@ async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await cargarAjustes(env, true);
@@ -208,6 +215,9 @@ async function ruta(req, env, url) {
   if (m === 'POST' && p === '/api/registro') return registro(req, env);
   if (m === 'POST' && p === '/api/entrar') return entrar(req, env);
   if (m === 'POST' && p === '/api/telefono') return consultarTelefono(req, env);
+  if (m === 'POST' && p === '/api/codigo/enviar') return enviarCodigo(req, env);
+  if (m === 'POST' && p === '/api/codigo/verificar') return verificarCodigo(req, env);
+  if (m === 'POST' && p === '/api/pin/nuevo') return nuevoPinConCodigo(req, env);
   if (m === 'GET' && p === '/api/llave/opciones-entrar') return opcionesEntrarLlave(env);
   if (m === 'POST' && p === '/api/llave/entrar') return entrarConLlave(req, env);
   if (m === 'POST' && p === '/api/google') return entrarGoogle(req, env);
@@ -265,6 +275,7 @@ async function ruta(req, env, url) {
   if (m === 'POST' && p === '/api/piloto/estado') return pilotoEstado(req, env, u);
   if (m === 'GET' && p === '/api/piloto/solicitudes') return solicitudes(env, u);
   if (m === 'GET' && p === '/api/piloto/resumen') return resumenPiloto(env, u);
+  if (m === 'GET' && p === '/api/piloto/saldo') return movimientosPiloto(env, u);
   falla('Ruta no encontrada.', 404, 'ruta');
 }
 
@@ -283,10 +294,12 @@ async function registro(req, env) {
   }
   const existe = await env.DB.prepare('SELECT id FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
   if (existe) falla('Ese teléfono ya tiene una cuenta. Use "Entrar".', 409, 'existe');
+  let verificado = 0;
+  if (verificacionActiva(env)) { await usarTelVerificado(env, b.verificado, tel, 'registro'); verificado = 1; }
   const g = b.google ? await usarTicketGoogle(env, b.google) : null;
   const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
-  await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, ahora()).run();
+  await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, verificado, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, verificado, ahora()).run();
   await bitacora(env, id, null, 'registro', rol);
   if (rol === 'piloto') await notificar(env, ['admin'], { titulo: 'Nuevo piloto por revisar', cuerpo: `${nombre} · ${vehiculo} · placa ${placa}`, url: '/admin/#pilotos', tag: 'pilotos' });
   const token = await crearSesion(env, id);
@@ -326,6 +339,66 @@ async function consultarTelefono(req, env) {
   await bitacora(env, null, null, 'consulta_tel', ip);
   const x = await env.DB.prepare("SELECT COUNT(*) n FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(tel).first();
   return { cuerpo: { ok: true, existe: x.n > 0 } };
+}
+
+// ---------- verificación del teléfono con código por WhatsApp ----------
+const sha256hex = async t => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
+async function enviarCodigo(req, env) {
+  if (!verificacionActiva(env)) falla('La verificación por código todavía no está activada.', 503, 'config');
+  const b = await cuerpoJson(req);
+  const tel = telefonoLimpio(b.telefono), motivo = b.motivo === 'pin' ? 'pin' : 'registro';
+  const ip = req.headers.get('CF-Connecting-IP') || 'local';
+  const porTel = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'codigo_envio' AND detalle = ? AND ts > ?").bind(tel, ahora() - 15 * MIN).first();
+  if (porTel.n >= 3) falla('Ya enviamos varios códigos a ese número. Espere 15 minutos.', 429, 'intentos');
+  const porIp = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'codigo_ip' AND detalle = ? AND ts > ?").bind(ip, ahora() - HORA).first();
+  if (porIp.n >= 10) falla('Demasiados códigos desde esta conexión. Intente más tarde.', 429, 'intentos');
+  const existe = await env.DB.prepare("SELECT COUNT(*) n FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(tel).first();
+  if (motivo === 'pin' && !existe.n) falla('Ese número no tiene cuenta en GEAdrive.', 404, 'sin_cuenta');
+  const n = new Uint32Array(1); crypto.getRandomValues(n);
+  const codigo = String(100000 + (n[0] % 900000));
+  await env.DB.prepare('INSERT OR REPLACE INTO retos (reto, tipo, usuario_id, datos, creado) VALUES (?,?,?,?,?)')
+    .bind('tel:' + tel, 'codigo', null, JSON.stringify({ hash: await sha256hex(codigo + ':' + tel), intentos: 0, motivo }), ahora()).run();
+  const r = await fetch(`https://graph.facebook.com/v21.0/${env.WA_TELEFONO_ID}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${env.WA_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: '502' + tel, type: 'template', template: { name: env.WA_PLANTILLA || 'codigo_geadrive', language: { code: env.WA_IDIOMA || 'es' },
+      components: [{ type: 'body', parameters: [{ type: 'text', text: codigo }] }, { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: codigo }] }] } }) }).catch(() => null);
+  if (!r || !r.ok) { console.error('whatsapp', r && r.status, r && await r.text().catch(() => '')); falla('No se pudo enviar el código por WhatsApp. Revise que el número tenga WhatsApp e intente de nuevo.', 502, 'envio'); }
+  await bitacora(env, null, null, 'codigo_envio', tel);
+  await bitacora(env, null, null, 'codigo_ip', ip);
+  return { cuerpo: { ok: true, reenviar_en: 60 } };
+}
+async function verificarCodigo(req, env) {
+  const b = await cuerpoJson(req);
+  const tel = telefonoLimpio(b.telefono), codigo = String(b.codigo || '').replace(/\D/g, '');
+  const r = await env.DB.prepare("SELECT datos, creado FROM retos WHERE reto = ? AND tipo = 'codigo'").bind('tel:' + tel).first();
+  if (!r || r.creado < ahora() - 10 * MIN) falla('El código venció. Pida uno nuevo.', 400, 'vencido');
+  const d = JSON.parse(r.datos);
+  if (d.intentos >= 5) { await env.DB.prepare('DELETE FROM retos WHERE reto = ?').bind('tel:' + tel).run(); falla('Demasiados intentos. Pida un código nuevo.', 429, 'intentos'); }
+  if (!igualSeguro(await sha256hex(codigo + ':' + tel), d.hash)) {
+    d.intentos++; await env.DB.prepare('UPDATE retos SET datos = ? WHERE reto = ?').bind(JSON.stringify(d), 'tel:' + tel).run();
+    falla(`Código incorrecto. Le quedan ${5 - d.intentos} intentos.`, 400, 'codigo');
+  }
+  await env.DB.prepare('DELETE FROM retos WHERE reto = ?').bind('tel:' + tel).run();
+  return { cuerpo: { ok: true, boleto: await nuevoReto(env, 'tel_ok', null, { telefono: tel, motivo: d.motivo }) } };
+}
+async function usarTelVerificado(env, boleto, tel, motivo) {
+  if (!boleto) falla('Verifique su número con el código que le enviamos por WhatsApp.', 400, 'sin_verificar');
+  const r = await usarReto(env, boleto, 'tel_ok');
+  const d = JSON.parse(r.datos);
+  if (d.telefono !== tel || d.motivo !== motivo) falla('La verificación no corresponde a este número.', 400, 'sin_verificar');
+}
+async function nuevoPinConCodigo(req, env) {
+  const b = await cuerpoJson(req);
+  const tel = telefonoLimpio(b.telefono), pin = pinValido(b.pin);
+  await usarTelVerificado(env, b.boleto, tel, 'pin');
+  const sal = hex(crypto.getRandomValues(new Uint8Array(16)));
+  await env.DB.prepare("UPDATE usuarios SET pin_hash = ?, pin_sal = ?, verificado = 1 WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(await hashPin(pin, sal), sal, tel).run();
+  await env.DB.prepare("DELETE FROM sesiones WHERE usuario_id IN (SELECT id FROM usuarios WHERE telefono = ?)").bind(tel).run();
+  await env.DB.prepare("DELETE FROM eventos WHERE tipo = 'entrar_fallo' AND detalle LIKE ?").bind('%:' + tel).run();
+  const u = await env.DB.prepare("SELECT * FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto') ORDER BY rol = 'pasajero' DESC LIMIT 1").bind(tel).first();
+  if (u.estado === 'suspendido' || u.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEAdrive.', 403, 'cuenta');
+  await bitacora(env, u.id, null, 'pin_recuperado', null);
+  const token = await crearSesion(env, u.id);
+  return { cuerpo: { ok: true, token, usuario: publico(u) } };
 }
 
 async function cambiarModo(req, env, u) {
@@ -373,8 +446,8 @@ async function registroPiloto(req, env, u) {
   const datos = { perfil: fotoValida(f.perfil, 'perfil'), vehiculo: fotoValida(f.vehiculo, 'su vehículo'), dpi: fotoValida(f.dpi, 'su DPI'), licencia: fotoValida(f.licencia, 'su licencia') };
   const id = nuevoId(), t = ahora(), nom = `${nombre} ${apellido}`, veh = `${marca} ${modelo}`;
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, color, nacimiento, foto, google_sub, creado) VALUES (?, 'piloto', ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, 1, ?, ?)")
-      .bind(id, nom, u.telefono, u.pin_hash, u.pin_sal, tipo, veh, placa, color, nac, u.google_sub || null, t),
+    env.DB.prepare("INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, color, nacimiento, foto, google_sub, verificado, creado) VALUES (?, 'piloto', ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, 1, ?, ?, ?)")
+      .bind(id, nom, u.telefono, u.pin_hash, u.pin_sal, tipo, veh, placa, color, nac, u.google_sub || null, u.verificado || 0, t),
     ...FOTOS.map(k => env.DB.prepare('INSERT INTO archivos (usuario_id, tipo, mime, datos, creado) VALUES (?,?,?,?,?)').bind(id, k, 'image/jpeg', datos[k], t))
   ]);
   await bitacora(env, id, null, 'registro', 'piloto');
@@ -662,7 +735,7 @@ async function solicitudes(env, u) {
     mi_oferta: mapa[v.id] || null
   })).filter(s => s.km_a_origen == null || s.km_a_origen <= RADIO_KM)
     .sort((a, b) => (a.km_a_origen ?? 99) - (b.km_a_origen ?? 99));
-  return { cuerpo: { ok: true, solicitudes: lista, ocupado: false, online: true, con_ubicacion: conUbic } };
+  return { cuerpo: { ok: true, solicitudes: lista, ocupado: false, online: true, con_ubicacion: conUbic, cuenta: await saldoPiloto(env, u.id) } };
 }
 
 async function ofertar(req, env, u, id) {
@@ -674,6 +747,8 @@ async function ofertar(req, env, u, id) {
   if (v.tipo !== u.tipo) falla('Esta solicitud es para otro tipo de vehículo.', 409, 'tipo');
   const ocupado = await env.DB.prepare("SELECT id FROM viajes WHERE piloto_id = ? AND estado IN ('aceptado','llego','en_viaje')").bind(u.id).first();
   if (ocupado) falla('Termine su viaje actual antes de ofrecer otro.', 409, 'ocupado');
+  const cta = await saldoPiloto(env, u.id);
+  if (cta.bloqueado) falla(`Su saldo es Q${cta.saldo}. Recargue para seguir tomando viajes.`, 402, 'saldo');
   const monto = Math.round(Number(b.monto));
   if (!Number.isFinite(monto) || monto < v.oferta || monto > Math.max(v.oferta * 3, v.oferta + 50)) falla(`Ofrezca entre Q${v.oferta} y Q${Math.max(v.oferta * 3, v.oferta + 50)}.`);
   const t = ahora();
@@ -702,6 +777,10 @@ async function cambiarEstado(req, env, u, id) {
   } else falla('Estado inválido.');
   await bitacora(env, u.id, id, 'estado', b.estado);
   if (b.estado === 'llego') await notificar(env, [v.pasajero_id], { titulo: 'Su piloto llegó', cuerpo: `${String(u.nombre).split(' ')[0]} lo espera en ${u.vehiculo}, placa ${u.placa}. Dé su código de seguridad al subir.`, url: '/#/viajar', tag: 'viaje-' + id });
+  if (b.estado === 'completado') {
+    const cta = await saldoPiloto(env, u.id);
+    if (cta.disponible < 10) await notificar(env, [u.id], { titulo: cta.bloqueado ? 'Recargue su saldo para seguir trabajando' : `Saldo bajo: Q${cta.saldo}`, cuerpo: cta.bloqueado ? 'Ya no puede tomar viajes hasta recargar. Abra Ganancias → Recargar saldo.' : 'Recargue pronto para no quedarse sin poder tomar viajes.', url: '/#/saldo', tag: 'saldo' });
+  }
   if (b.estado === 'completado') await notificar(env, [v.pasajero_id], { titulo: 'Llegó a su destino', cuerpo: `Pague Q${v.precio_final} en efectivo y califique su viaje.`, url: '/#/viajar', tag: 'viaje-' + id });
   return detalleViaje(env, u, id);
 }
@@ -742,7 +821,16 @@ async function saldoPiloto(env, id) {
   const g = await env.DB.prepare("SELECT COALESCE(SUM(comision),0) c FROM viajes WHERE piloto_id = ? AND estado = 'completado'").bind(id).first();
   const p = await env.DB.prepare('SELECT COALESCE(SUM(monto),0) m, MAX(creado) ult FROM pagos WHERE piloto_id = ? AND anulado = 0').bind(id).first();
   const r2 = x => Math.round(x * 100) / 100;
-  return { generada: r2(g.c), pagada: r2(p.m), pendiente: r2(g.c - p.m), ultimo_pago: p.ult || null };
+  const saldo = r2(p.m - g.c), lim = limiteCredito();
+  return { generada: r2(g.c), pagada: r2(p.m), pendiente: r2(g.c - p.m), saldo, limite_credito: lim, disponible: r2(saldo + lim), bloqueado: saldo + lim <= 0, ultimo_pago: p.ult || null };
+}
+async function movimientosPiloto(env, u) {
+  pide(u, 'piloto');
+  const rec = await env.DB.prepare('SELECT creado ts, monto, nota FROM pagos WHERE piloto_id = ? AND anulado = 0 ORDER BY creado DESC LIMIT 40').bind(u.id).all();
+  const com = await env.DB.prepare("SELECT fin_ts ts, comision, precio_final, origen_txt, destino_txt FROM viajes WHERE piloto_id = ? AND estado = 'completado' ORDER BY fin_ts DESC LIMIT 40").bind(u.id).all();
+  const lista = [...(rec.results || []).map(x => ({ tipo: 'recarga', ts: x.ts, monto: x.monto, detalle: x.nota || 'Recarga de saldo' })),
+    ...(com.results || []).map(x => ({ tipo: 'comision', ts: x.ts, monto: -(x.comision || 0), detalle: `Viaje de Q${x.precio_final} · ${x.origen_txt} → ${x.destino_txt}` }))].sort((a, b) => b.ts - a.ts).slice(0, 50);
+  return { cuerpo: { ok: true, cuenta: await saldoPiloto(env, u.id), movimientos: lista, recarga: ajustesPublicos(env).recarga, soporte: AJ.soporte || '', comision_pct: comisionPct(env) } };
 }
 
 // ---------- administración ----------
@@ -879,9 +967,10 @@ async function admin(req, env, u, p, url) {
   if (m === 'GET' && p === '/api/admin/comisiones') {
     const r = await env.DB.prepare("SELECT u.id, u.nombre, u.telefono, u.placa, u.estado, (SELECT COALESCE(SUM(comision),0) FROM viajes WHERE piloto_id = u.id AND estado = 'completado') generada, (SELECT COUNT(*) FROM viajes WHERE piloto_id = u.id AND estado = 'completado') viajes, (SELECT COALESCE(SUM(monto),0) FROM pagos WHERE piloto_id = u.id AND anulado = 0) pagada, (SELECT MAX(creado) FROM pagos WHERE piloto_id = u.id AND anulado = 0) ultimo_pago FROM usuarios u WHERE u.rol = 'piloto' AND u.estado <> 'rechazado'").all();
     const r2 = x => Math.round(x * 100) / 100;
-    const lista = (r.results || []).map(x => ({ ...x, generada: r2(x.generada), pagada: r2(x.pagada), pendiente: r2(x.generada - x.pagada) })).sort((a, b) => b.pendiente - a.pendiente);
+    const lim = limiteCredito();
+    const lista = (r.results || []).map(x => ({ ...x, generada: r2(x.generada), pagada: r2(x.pagada), pendiente: r2(x.generada - x.pagada), saldo: r2(x.pagada - x.generada), bloqueado: x.pagada - x.generada + lim <= 0 })).sort((a, b) => a.saldo - b.saldo);
     const pg = await env.DB.prepare('SELECT g.id, g.piloto_id, g.monto, g.nota, g.anulado, g.creado, u.nombre FROM pagos g JOIN usuarios u ON u.id = g.piloto_id ORDER BY g.creado DESC LIMIT 100').all();
-    return { cuerpo: { ok: true, comision_pct: pct, pilotos: lista, pagos: pg.results || [] } };
+    return { cuerpo: { ok: true, comision_pct: pct, limite_credito: lim, pilotos: lista, pagos: pg.results || [] } };
   }
   if (m === 'POST' && p === '/api/admin/pagos') {
     const b = await cuerpoJson(req);
@@ -891,6 +980,8 @@ async function admin(req, env, u, p, url) {
     if (!Number.isFinite(monto) || monto <= 0 || monto > 100000) falla('Escriba un monto válido.');
     await env.DB.prepare('INSERT INTO pagos (id, piloto_id, monto, nota, creado) VALUES (?,?,?,?,?)').bind(nuevoId(), x.id, monto, b.nota ? String(b.nota).slice(0, 200) : null, t).run();
     await bitacora(env, 'admin', null, 'pago_registrado', `${x.id} Q${monto}`);
+    const cta = await saldoPiloto(env, x.id);
+    await notificar(env, [x.id], { titulo: `Recarga de Q${monto} recibida`, cuerpo: `Su saldo ahora es Q${cta.saldo}. ¡Buen viaje!`, url: '/#/saldo', tag: 'saldo' });
     return { cuerpo: { ok: true, cuenta: await saldoPiloto(env, x.id) } };
   }
   const mpg = p.match(/^\/api\/admin\/pagos\/([0-9a-f-]{36})\/anular$/);
@@ -913,8 +1004,14 @@ async function admin(req, env, u, p, url) {
     if (!Number.isFinite(com) || com < 0 || com > 50) falla('La comisión debe estar entre 0 y 50 %.');
     const sop = String(b.soporte || '').replace(/\D/g, '');
     if (sop && sop.length !== 8) falla('El WhatsApp de soporte debe tener 8 números.');
+    const lim = b.limite_credito == null ? limiteCredito() : Number(b.limite_credito);
+    if (!Number.isFinite(lim) || lim < 0 || lim > 1000) falla('El límite de crédito debe estar entre Q0 y Q1,000.');
+    const rc = b.recarga || {};
+    const enlace = String(rc.enlace || '').trim();
+    if (enlace && !/^https:\/\/[^\s]{4,300}$/.test(enlace)) falla('El enlace de pago debe empezar con https://');
+    const recarga = { instrucciones: String(rc.instrucciones || '').trim().slice(0, 600), enlace };
     const put = (k, v) => env.DB.prepare('INSERT INTO ajustes (clave, valor, ts) VALUES (?,?,?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, ts = excluded.ts').bind(k, JSON.stringify(v), t);
-    await env.DB.batch([put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop)]);
+    await env.DB.batch([put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga)]);
     await cargarAjustes(env, true);
     await bitacora(env, 'admin', null, 'ajustes', JSON.stringify(ajustesPublicos(env)));
     return { cuerpo: { ok: true, ...ajustesPublicos(env) } };
