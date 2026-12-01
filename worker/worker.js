@@ -1,13 +1,15 @@
-// GEA Drive · servidor (Cloudflare Worker + base de datos D1)
+// GEAdrive · servidor (Cloudflare Worker + base de datos D1)
 // Variables en Cloudflare:
 //   DB          → enlace (binding) a la base de datos D1 "gea-drive"
 //   ADMIN_CLAVE → secreto: clave del panel administrativo
 //   ORIGENES    → (opcional) direcciones permitidas, separadas por coma. Por defecto https://gea-drive.github.io
-//   COMISION    → (opcional) porcentaje de comisión de GEA Drive. Por defecto 10
+//   COMISION    → (opcional) porcentaje de comisión de GEAdrive. Por defecto 10
+//   GOOGLE_CLIENT_ID → (opcional) ID de cliente OAuth de Google para "Continuar con Google"
 
 import { notificar, vapid, endpointValido } from './push.js';
+import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '1.3.0';
+const VERSION = '2.0.0';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -27,6 +29,7 @@ export default {
     try {
       const url = new URL(req.url);
       const r = await ruta(req, env, url);
+      if (r.crudo) { for (const [k, v] of Object.entries(cors)) r.crudo.headers.set(k, v); return r.crudo; }
       return responder(r.cuerpo, r.estado || 200, cors);
     } catch (e) {
       if (e instanceof Falla) return responder({ ok: false, error: e.message, codigo: e.codigo }, e.estado, cors);
@@ -52,10 +55,10 @@ function corsDe(req, env) {
 function responder(cuerpo, estado, cors) {
   return new Response(JSON.stringify(cuerpo), { status: estado, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
-async function cuerpoJson(req) {
+async function cuerpoJson(req, max = 20000) {
   if (req.method !== 'POST') return {};
   const t = await req.text();
-  if (t.length > 20000) falla('Solicitud demasiado grande.', 413);
+  if (t.length > max) falla('Solicitud demasiado grande.', 413);
   if (!t) return {};
   try { return JSON.parse(t); } catch { falla('Formato de datos inválido.'); }
 }
@@ -117,7 +120,7 @@ async function usuarioDe(req, env) {
   if (!token || token.length < 30) falla('Su sesión terminó. Entre de nuevo.', 401, 'sesion');
   const s = await env.DB.prepare('SELECT s.usuario_id, s.expira, u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id WHERE s.token = ?').bind(token).first();
   if (!s || s.expira < ahora()) falla('Su sesión terminó. Entre de nuevo.', 401, 'sesion');
-  if (s.estado === 'suspendido' || s.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEA Drive.', 403, 'cuenta');
+  if (s.estado === 'suspendido' || s.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEAdrive.', 403, 'cuenta');
   s.token = token;
   return s;
 }
@@ -131,7 +134,7 @@ const pide = (u, rol) => { if (u.rol !== rol) falla('Esta acción no corresponde
 
 function publico(u) {
   if (!u) return null;
-  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, online: !!u.online,
+  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, online: !!u.online,
     calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
 }
 
@@ -144,6 +147,7 @@ async function limpiezaPeriodica(env) {
   ultimaLimpieza = ahora();
   await env.DB.prepare('DELETE FROM recorrido WHERE ts < ?').bind(ahora() - RECORRIDO_DIAS * DIA).run();
   await env.DB.prepare('DELETE FROM sesiones WHERE expira < ?').bind(ahora()).run();
+  await env.DB.prepare('DELETE FROM retos WHERE creado < ?').bind(ahora() - HORA).run();
 }
 async function vencerBusquedas(env) {
   await limpiezaPeriodica(env);
@@ -163,6 +167,10 @@ const ESQUEMA = [
   `CREATE INDEX IF NOT EXISTS ix_recorrido_viaje ON recorrido(viaje_id, ts)`,
   `CREATE TABLE IF NOT EXISTS suscripciones (endpoint TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_susc_usr ON suscripciones(usuario_id)`,
+  `CREATE TABLE IF NOT EXISTS archivos (usuario_id TEXT NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('perfil','vehiculo','dpi','licencia')), mime TEXT NOT NULL, datos TEXT NOT NULL, creado INTEGER NOT NULL, PRIMARY KEY (usuario_id, tipo))`,
+  `CREATE TABLE IF NOT EXISTS llaves (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), alg INTEGER NOT NULL, jwk TEXT NOT NULL, contador INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, usado INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS ix_llaves_usr ON llaves(usuario_id)`,
+  `CREATE TABLE IF NOT EXISTS retos (reto TEXT PRIMARY KEY, tipo TEXT NOT NULL, usuario_id TEXT, datos TEXT, creado INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ajustes (clave TEXT PRIMARY KEY, valor TEXT NOT NULL, ts INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS pagos (id TEXT PRIMARY KEY, piloto_id TEXT NOT NULL REFERENCES usuarios(id), monto REAL NOT NULL, nota TEXT, anulado INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_pagos_piloto ON pagos(piloto_id, creado)`,
@@ -177,7 +185,7 @@ async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await cargarAjustes(env, true);
@@ -190,7 +198,7 @@ async function asegurarEsquema(env) {
 async function ruta(req, env, url) {
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method;
-  if (p === '/' || p === '/api' || p === '/api/salud') return { cuerpo: { ok: true, servicio: 'GEA Drive', version: VERSION } };
+  if (p === '/' || p === '/api' || p === '/api/salud') return { cuerpo: { ok: true, servicio: 'GEAdrive', version: VERSION } };
   if (!env.DB) falla('El servidor no tiene conectada la base de datos.', 500, 'config');
   await asegurarEsquema(env);
   await cargarAjustes(env);
@@ -199,6 +207,12 @@ async function ruta(req, env, url) {
 
   if (m === 'POST' && p === '/api/registro') return registro(req, env);
   if (m === 'POST' && p === '/api/entrar') return entrar(req, env);
+  if (m === 'POST' && p === '/api/telefono') return consultarTelefono(req, env);
+  if (m === 'GET' && p === '/api/llave/opciones-entrar') return opcionesEntrarLlave(env);
+  if (m === 'POST' && p === '/api/llave/entrar') return entrarConLlave(req, env);
+  if (m === 'POST' && p === '/api/google') return entrarGoogle(req, env);
+  const mf = p.match(/^\/api\/foto\/([0-9a-f-]{36})$/);
+  if (m === 'GET' && mf) return foto(env, mf[1], 'perfil');
   if (m === 'POST' && p === '/api/admin/entrar') return adminEntrar(req, env);
 
   const u = await usuarioDe(req, env);
@@ -220,9 +234,13 @@ async function ruta(req, env, url) {
     const n = await env.DB.prepare('SELECT COUNT(*) n FROM suscripciones WHERE usuario_id = ?').bind(u.id).first();
     if (!n.n) falla('Este teléfono todavía no tiene las notificaciones activadas.', 409, 'sin_avisos');
     env.ctx = null;   // la prueba espera el resultado para informarlo
-    const r = await notificar(env, [u.id], { titulo: 'GEA Drive', cuerpo: 'Las notificaciones funcionan. Aquí le avisaremos de sus viajes.', url: u.rol === 'admin' ? '/admin/' : '/', tag: 'prueba' });
+    const r = await notificar(env, [u.id], { titulo: 'GEAdrive', cuerpo: 'Las notificaciones funcionan. Aquí le avisaremos de sus viajes.', url: u.rol === 'admin' ? '/admin/' : '/', tag: 'prueba' });
     return { cuerpo: { ok: true, enviados: r.filter(x => x >= 200 && x < 300).length, total: r.length } };
   }
+  if (m === 'POST' && p === '/api/modo') return cambiarModo(req, env, u);
+  if (m === 'POST' && p === '/api/piloto/registro') return registroPiloto(req, env, u);
+  if (m === 'GET' && p === '/api/llave/opciones-registro') return opcionesRegistroLlave(env, u);
+  if (m === 'POST' && p === '/api/llave/registrar') return registrarLlave(req, env, u);
   if (m === 'POST' && p === '/api/salir') { await env.DB.prepare('DELETE FROM sesiones WHERE token = ?').bind(u.token).run(); return { cuerpo: { ok: true } }; }
 
   await vencerBusquedas(env);
@@ -265,9 +283,10 @@ async function registro(req, env) {
   }
   const existe = await env.DB.prepare('SELECT id FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
   if (existe) falla('Ese teléfono ya tiene una cuenta. Use "Entrar".', 409, 'existe');
+  const g = b.google ? await usarTicketGoogle(env, b.google) : null;
   const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
-  await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, ahora()).run();
+  await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, ahora()).run();
   await bitacora(env, id, null, 'registro', rol);
   if (rol === 'piloto') await notificar(env, ['admin'], { titulo: 'Nuevo piloto por revisar', cuerpo: `${nombre} · ${vehiculo} · placa ${placa}`, url: '/admin/#pilotos', tag: 'pilotos' });
   const token = await crearSesion(env, id);
@@ -277,21 +296,175 @@ async function registro(req, env) {
 
 async function entrar(req, env) {
   const b = await cuerpoJson(req);
-  const rol = b.rol === 'piloto' ? 'piloto' : 'pasajero';
   const tel = telefonoLimpio(b.telefono);
   const pin = pinValido(b.pin);
-  const clave = rol + ':' + tel;
+  // sin rol: entra a la cuenta de pasajero; si solo tiene cuenta de piloto, a esa
+  const rol = b.rol === 'piloto' ? 'piloto' : b.rol === 'pasajero' ? 'pasajero' : null;
+  const clave = (rol || 'tel') + ':' + tel;
   const fallos = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'entrar_fallo' AND detalle = ? AND ts > ?").bind(clave, ahora() - 15 * MIN).first();
   if (fallos.n >= 6) falla('Demasiados intentos. Espere 15 minutos e intente de nuevo.', 429, 'intentos');
-  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
+  const u = rol ? await env.DB.prepare('SELECT * FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first()
+    : await env.DB.prepare("SELECT * FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto') ORDER BY rol = 'pasajero' DESC LIMIT 1").bind(tel).first();
   if (!u || !igualSeguro(await hashPin(pin, u.pin_sal), u.pin_hash)) {
     await bitacora(env, null, null, 'entrar_fallo', clave);
     falla('Teléfono o PIN incorrecto.', 401, 'credenciales');
   }
-  if (u.estado === 'suspendido' || u.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEA Drive.', 403, 'cuenta');
+  if (u.estado === 'suspendido' || u.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEAdrive.', 403, 'cuenta');
+  if (b.google) { const g = await usarTicketGoogle(env, b.google); await env.DB.prepare('UPDATE usuarios SET google_sub = ? WHERE telefono = ?').bind(g.sub, tel).run(); }
   const token = await crearSesion(env, u.id);
-  await bitacora(env, u.id, null, 'entrar', rol);
+  await bitacora(env, u.id, null, 'entrar', u.rol);
   return { cuerpo: { ok: true, token, usuario: publico(u) } };
+}
+
+// ---------- cuenta única: teléfono, modos, registro de piloto ----------
+async function consultarTelefono(req, env) {
+  const b = await cuerpoJson(req);
+  const tel = telefonoLimpio(b.telefono);
+  const ip = req.headers.get('CF-Connecting-IP') || 'local';
+  const n = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'consulta_tel' AND detalle = ? AND ts > ?").bind(ip, ahora() - 10 * MIN).first();
+  if (n.n >= 30) falla('Demasiadas consultas. Espere unos minutos.', 429, 'intentos');
+  await bitacora(env, null, null, 'consulta_tel', ip);
+  const x = await env.DB.prepare("SELECT COUNT(*) n FROM usuarios WHERE telefono = ? AND rol IN ('pasajero','piloto')").bind(tel).first();
+  return { cuerpo: { ok: true, existe: x.n > 0 } };
+}
+
+async function cambiarModo(req, env, u) {
+  const b = await cuerpoJson(req);
+  const modo = b.modo === 'piloto' ? 'piloto' : b.modo === 'pasajero' ? 'pasajero' : falla('Modo inválido.');
+  if (u.rol === 'admin') falla('No disponible para administración.', 403, 'rol');
+  if (u.rol === modo) return { cuerpo: { ok: true, token: u.token, usuario: publico(u) } };
+  let otro = await env.DB.prepare('SELECT * FROM usuarios WHERE rol = ? AND telefono = ?').bind(modo, u.telefono).first();
+  if (!otro && modo === 'piloto') falla('Todavía no tiene registro de piloto.', 404, 'sin_piloto');
+  if (!otro) {   // piloto que aún no tenía cuenta de pasajero: se crea con el mismo PIN
+    const id = nuevoId();
+    await env.DB.prepare("INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, google_sub, creado) VALUES (?, 'pasajero', ?, ?, ?, ?, 'activo', ?, ?)").bind(id, u.nombre, u.telefono, u.pin_hash, u.pin_sal, u.google_sub || null, ahora()).run();
+    otro = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(id).first();
+  }
+  if (otro.estado === 'suspendido' || otro.estado === 'rechazado') falla(modo === 'piloto' ? 'Su cuenta de piloto no está habilitada. Comuníquese con GEAdrive.' : 'Su cuenta no está habilitada.', 403, 'modo_bloqueado');
+  const token = await crearSesion(env, otro.id);
+  await env.DB.prepare('DELETE FROM sesiones WHERE token = ?').bind(u.token).run();
+  if (u.rol === 'piloto' && u.online) await env.DB.prepare('UPDATE usuarios SET online = 0 WHERE id = ?').bind(u.id).run();
+  await bitacora(env, otro.id, null, 'modo', modo);
+  return { cuerpo: { ok: true, token, usuario: publico(otro) } };
+}
+
+const FOTOS = ['perfil', 'vehiculo', 'dpi', 'licencia'];
+function fotoValida(d, nombre) {
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(d || ''));
+  if (!m || !m[1].startsWith('/9j/')) falla(`Falta la foto de ${nombre}.`);
+  if (m[1].length > 900000) falla(`La foto de ${nombre} es demasiado grande.`);
+  return m[1];
+}
+async function registroPiloto(req, env, u) {
+  pide(u, 'pasajero');
+  const b = await cuerpoJson(req, 4000000);
+  const ya = await env.DB.prepare("SELECT estado FROM usuarios WHERE rol = 'piloto' AND telefono = ?").bind(u.telefono).first();
+  if (ya) falla(ya.estado === 'rechazado' ? 'Su registro de piloto fue rechazado. Comuníquese con GEAdrive.' : 'Ya tiene registro de piloto.', 409, 'existe');
+  const tipo = TIPOS.includes(b.tipo) ? b.tipo : falla('Elija su vehículo.');
+  const nombre = texto(b.nombre, 2, 30, 'su nombre'), apellido = texto(b.apellido, 2, 30, 'su apellido');
+  const nac = String(b.nacimiento || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(nac) || isNaN(Date.parse(nac))) falla('Escriba su fecha de nacimiento.');
+  const edad = (ahora() - Date.parse(nac + 'T12:00:00Z')) / (365.25 * DIA);
+  if (edad < 18) falla('Debe ser mayor de 18 años para manejar con GEAdrive.');
+  if (edad > 90) falla('Revise su fecha de nacimiento.');
+  const marca = texto(b.marca, 2, 30, 'la marca'), modelo = texto(b.modelo, 1, 30, 'el modelo'), color = texto(b.color, 3, 20, 'el color');
+  const placa = texto(b.placa, 4, 12, 'la placa').toUpperCase().replace(/[\s-]/g, '');
+  const f = b.fotos || {};
+  const datos = { perfil: fotoValida(f.perfil, 'perfil'), vehiculo: fotoValida(f.vehiculo, 'su vehículo'), dpi: fotoValida(f.dpi, 'su DPI'), licencia: fotoValida(f.licencia, 'su licencia') };
+  const id = nuevoId(), t = ahora(), nom = `${nombre} ${apellido}`, veh = `${marca} ${modelo}`;
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, color, nacimiento, foto, google_sub, creado) VALUES (?, 'piloto', ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?, 1, ?, ?)")
+      .bind(id, nom, u.telefono, u.pin_hash, u.pin_sal, tipo, veh, placa, color, nac, u.google_sub || null, t),
+    ...FOTOS.map(k => env.DB.prepare('INSERT INTO archivos (usuario_id, tipo, mime, datos, creado) VALUES (?,?,?,?,?)').bind(id, k, 'image/jpeg', datos[k], t))
+  ]);
+  await bitacora(env, id, null, 'registro', 'piloto');
+  await notificar(env, ['admin'], { titulo: 'Nuevo piloto por revisar', cuerpo: `${nom} · ${veh} ${color} · placa ${placa}`, url: '/admin/#pilotos', tag: 'pilotos' });
+  const token = await crearSesion(env, id);
+  await env.DB.prepare('DELETE FROM sesiones WHERE token = ?').bind(u.token).run();
+  const p = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(id).first();
+  return { cuerpo: { ok: true, token, usuario: publico(p) }, estado: 201 };
+}
+async function tiposArchivo(env, id) {
+  const r = await env.DB.prepare('SELECT tipo FROM archivos WHERE usuario_id = ?').bind(id).all();
+  return (r.results || []).map(x => x.tipo);
+}
+async function foto(env, id, tipo, privado) {
+  const a = await env.DB.prepare('SELECT mime, datos FROM archivos WHERE usuario_id = ? AND tipo = ?').bind(id, tipo).first();
+  if (!a) return { crudo: new Response('', { status: 404, headers: { 'Cache-Control': 'no-store' } }) };
+  const bytes = Uint8Array.from(atob(a.datos), c => c.charCodeAt(0));
+  return { crudo: new Response(bytes, { headers: { 'Content-Type': a.mime, 'Cache-Control': privado ? 'private, no-store' : 'public, max-age=86400' } }) };
+}
+
+// ---------- ingreso con huella (llaves de acceso) ----------
+const origenesDe = env => (env.ORIGENES || 'https://gea-drive.github.io').split(',').map(s => s.trim()).filter(Boolean);
+const rpIdDe = env => env.RP_ID || new URL(origenesDe(env)[0]).hostname;
+async function nuevoReto(env, tipo, usuario, datos) {
+  const reto = b64u(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare('INSERT INTO retos (reto, tipo, usuario_id, datos, creado) VALUES (?,?,?,?,?)').bind(reto, tipo, usuario || null, datos ? JSON.stringify(datos) : null, ahora()).run();
+  return reto;
+}
+async function usarReto(env, reto, tipo) {
+  const r = await env.DB.prepare('DELETE FROM retos WHERE reto = ? AND tipo = ? AND creado > ? RETURNING usuario_id, datos').bind(String(reto || ''), tipo, ahora() - 10 * MIN).first();
+  if (!r) falla('La operación venció. Intente de nuevo.', 400, 'reto');
+  return r;
+}
+const retoDe = cd => { try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(cd).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - String(cd).length % 4) % 4)), c => c.charCodeAt(0)))).challenge; } catch { falla('Datos inválidos.'); } };
+async function opcionesRegistroLlave(env, u) {
+  const ya = await env.DB.prepare('SELECT id FROM llaves WHERE usuario_id = ?').bind(u.id).all();
+  return { cuerpo: { ok: true, publicKey: {
+    challenge: await nuevoReto(env, 'llave_reg', u.id), rp: { name: 'GEAdrive', id: rpIdDe(env) },
+    user: { id: b64u(new TextEncoder().encode(u.id)), name: `${u.telefono.slice(0, 4)}-${u.telefono.slice(4)}`, displayName: u.nombre },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', userVerification: 'required' },
+    excludeCredentials: (ya.results || []).map(x => ({ type: 'public-key', id: x.id })), timeout: 120000, attestation: 'none' } } };
+}
+async function registrarLlave(req, env, u) {
+  const b = await cuerpoJson(req);
+  const r = b.response || {};
+  const rt = await usarReto(env, retoDe(r.clientDataJSON), 'llave_reg');
+  if (rt.usuario_id !== u.id) falla('La operación no corresponde a su cuenta.', 403);
+  let k; try { k = await verificarRegistro(r, retoDe(r.clientDataJSON), origenesDe(env), rpIdDe(env)); } catch (e) { falla(e.llave ? e.message + '.' : 'No se pudo registrar la llave.'); }
+  await env.DB.prepare('INSERT OR REPLACE INTO llaves (id, usuario_id, alg, jwk, contador, creado) VALUES (?,?,?,?,?,?)').bind(k.id, u.id, k.alg, JSON.stringify(k.jwk), k.contador, ahora()).run();
+  await bitacora(env, u.id, null, 'llave_creada', null);
+  return { cuerpo: { ok: true } };
+}
+async function opcionesEntrarLlave(env) {
+  return { cuerpo: { ok: true, publicKey: { challenge: await nuevoReto(env, 'llave_ent'), rpId: rpIdDe(env), userVerification: 'required', timeout: 120000 } } };
+}
+async function entrarConLlave(req, env) {
+  const b = await cuerpoJson(req);
+  const r = b.response || {}, reto = retoDe(r.clientDataJSON);
+  await usarReto(env, reto, 'llave_ent');
+  const llave = await env.DB.prepare('SELECT * FROM llaves WHERE id = ?').bind(String(b.id || '')).first();
+  if (!llave) falla('Esta huella no está registrada en GEAdrive. Entre con su número y PIN.', 401, 'llave');
+  let contador; try { contador = await verificarEntrada(r, reto, origenesDe(env), rpIdDe(env), llave); } catch (e) { falla('No se pudo verificar su huella. Entre con su número y PIN.', 401, 'llave'); }
+  await env.DB.prepare('UPDATE llaves SET contador = ?, usado = ? WHERE id = ?').bind(contador, ahora(), llave.id).run();
+  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(llave.usuario_id).first();
+  if (!u) falla('Cuenta no encontrada.', 401, 'llave');
+  if (u.estado === 'suspendido' || u.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEAdrive.', 403, 'cuenta');
+  const token = await crearSesion(env, u.id);
+  await bitacora(env, u.id, null, 'entrar', 'llave');
+  return { cuerpo: { ok: true, token, usuario: publico(u) } };
+}
+
+// ---------- Continuar con Google ----------
+async function entrarGoogle(req, env) {
+  if (!env.GOOGLE_CLIENT_ID) falla('El ingreso con Google todavía no está activado.', 503, 'config');
+  const b = await cuerpoJson(req, 8000);
+  let g; try { g = await verificarGoogle(b.credential, env.GOOGLE_CLIENT_ID); } catch (e) { falla('No se pudo verificar su cuenta de Google. Intente de nuevo.', 401, 'google'); }
+  const u = await env.DB.prepare("SELECT * FROM usuarios WHERE google_sub = ? AND rol IN ('pasajero','piloto') ORDER BY rol = 'pasajero' DESC LIMIT 1").bind(g.sub).first();
+  if (u) {
+    if (u.estado === 'suspendido' || u.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEAdrive.', 403, 'cuenta');
+    const token = await crearSesion(env, u.id);
+    await bitacora(env, u.id, null, 'entrar', 'google');
+    return { cuerpo: { ok: true, token, usuario: publico(u) } };
+  }
+  // cuenta nueva: falta el teléfono; se guarda un boleto de 10 minutos
+  return { cuerpo: { ok: true, nuevo: true, boleto: await nuevoReto(env, 'google', null, g), nombre: g.nombre, apellido: g.apellido, email: g.email } };
+}
+async function usarTicketGoogle(env, boleto) {
+  const r = await usarReto(env, boleto, 'google');
+  return JSON.parse(r.datos);
 }
 
 async function adminEntrar(req, env) {
@@ -300,7 +473,7 @@ async function adminEntrar(req, env) {
   const fallos = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'admin_fallo' AND ts > ?").bind(ahora() - 15 * MIN).first();
   if (fallos.n >= 8) falla('Demasiados intentos. Espere 15 minutos.', 429, 'intentos');
   if (!igualSeguro(String(b.clave || ''), env.ADMIN_CLAVE)) { await bitacora(env, null, null, 'admin_fallo', null); falla('Clave incorrecta.', 401, 'credenciales'); }
-  await env.DB.prepare("INSERT OR IGNORE INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, creado) VALUES ('admin','admin','Administración GEA Drive','00000000','-','-','activo',?)").bind(ahora()).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, creado) VALUES ('admin','admin','Administración GEAdrive','00000000','-','-','activo',?)").bind(ahora()).run();
   const token = await crearSesion(env, 'admin');
   await bitacora(env, 'admin', null, 'admin_entrar', null);
   return { cuerpo: { ok: true, token } };
@@ -371,8 +544,8 @@ async function detalleViaje(env, u, id, estado = 200) {
       out.pasajero.ubicacion = { lat: pa.lat, lng: pa.lng, ts: pa.ubic_ts };
   }
   if (esPas && v.estado === 'buscando') {
-    const r = await env.DB.prepare("SELECT o.id, o.monto, o.creado, u.nombre, u.tipo, u.vehiculo, u.placa, u.calif_suma, u.calif_n, u.lat, u.lng, u.ubic_ts FROM ofertas o JOIN usuarios u ON u.id = o.piloto_id WHERE o.viaje_id = ? AND o.estado = 'pendiente' ORDER BY o.monto ASC, o.creado ASC").bind(id).all();
-    out.ofertas = (r.results || []).map(o => ({ id: o.id, monto: o.monto, creado: o.creado, piloto: { nombre: o.nombre, tipo: o.tipo, vehiculo: o.vehiculo, placa: o.placa,
+    const r = await env.DB.prepare("SELECT o.id, o.monto, o.creado, u.id uid, u.foto, u.nombre, u.tipo, u.vehiculo, u.placa, u.calif_suma, u.calif_n, u.lat, u.lng, u.ubic_ts FROM ofertas o JOIN usuarios u ON u.id = o.piloto_id WHERE o.viaje_id = ? AND o.estado = 'pendiente' ORDER BY o.monto ASC, o.creado ASC").bind(id).all();
+    out.ofertas = (r.results || []).map(o => ({ id: o.id, monto: o.monto, creado: o.creado, piloto: { id: o.uid, foto: !!o.foto, nombre: o.nombre, tipo: o.tipo, vehiculo: o.vehiculo, placa: o.placa,
       calificacion: o.calif_n ? Math.round(o.calif_suma / o.calif_n * 10) / 10 : null, viajes_calificados: o.calif_n,
       km: o.lat != null && o.ubic_ts > ahora() - UBIC_VIGENTE ? Math.round(km(o.lat, o.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null } }));
   }
@@ -423,7 +596,7 @@ async function cancelar(env, u, id) {
   await bitacora(env, u.id, id, 'viaje_cancelado', u.rol);
   if (v.estado !== 'buscando') await notificar(env, [u.rol === 'pasajero' ? v.piloto_id : v.pasajero_id], u.rol === 'pasajero'
     ? { titulo: 'El pasajero canceló el viaje', cuerpo: `${v.origen_txt} → ${v.destino_txt}. Ya puede recibir otras solicitudes.`, url: '/#/piloto', tag: 'viaje-' + id }
-    : { titulo: 'El piloto canceló su viaje', cuerpo: 'Puede pedir otro viaje ahora mismo en GEA Drive.', url: '/#/viajar', tag: 'viaje-' + id });
+    : { titulo: 'El piloto canceló su viaje', cuerpo: 'Puede pedir otro viaje ahora mismo en GEAdrive.', url: '/#/viajar', tag: 'viaje-' + id });
   return detalleViaje(env, u, id);
 }
 
@@ -454,7 +627,7 @@ async function historial(env, u, url) {
 // ---------- piloto ----------
 function pidePilotoActivo(u) {
   pide(u, 'piloto');
-  if (u.estado === 'pendiente') falla('Su cuenta está en revisión. GEA Drive le avisará cuando esté aprobada.', 403, 'pendiente');
+  if (u.estado === 'pendiente') falla('Su cuenta está en revisión. GEAdrive le avisará cuando esté aprobada.', 403, 'pendiente');
 }
 async function pilotoEstado(req, env, u) {
   pidePilotoActivo(u);
@@ -506,7 +679,7 @@ async function ofertar(req, env, u, id) {
   const t = ahora();
   await env.DB.prepare("INSERT INTO ofertas (id, viaje_id, piloto_id, monto, estado, creado) VALUES (?,?,?,?, 'pendiente', ?) ON CONFLICT(viaje_id, piloto_id) DO UPDATE SET monto = excluded.monto, estado = 'pendiente', creado = excluded.creado").bind(nuevoId(), id, u.id, monto, t).run();
   await bitacora(env, u.id, id, 'oferta', `Q${monto}`);
-  await notificar(env, [v.pasajero_id], { titulo: monto > v.oferta ? `Contraoferta: Q${monto}` : `Un piloto acepta su precio: Q${monto}`, cuerpo: `${String(u.nombre).split(' ')[0]} (${u.vehiculo}) puede llevarlo. Abra GEA Drive para aceptar.`, url: '/#/viajar', tag: 'viaje-' + id, ttl: 600 });
+  await notificar(env, [v.pasajero_id], { titulo: monto > v.oferta ? `Contraoferta: Q${monto}` : `Un piloto acepta su precio: Q${monto}`, cuerpo: `${String(u.nombre).split(' ')[0]} (${u.vehiculo}) puede llevarlo. Abra GEAdrive para aceptar.`, url: '/#/viajar', tag: 'viaje-' + id, ttl: 600 });
   return { cuerpo: { ok: true, monto } };
 }
 
@@ -604,7 +777,9 @@ async function admin(req, env, u, p, url) {
     const r = await env.DB.prepare("SELECT * FROM usuarios WHERE rol = 'piloto' ORDER BY CASE estado WHEN 'pendiente' THEN 0 WHEN 'activo' THEN 1 ELSE 2 END, creado DESC").all();
     const sem = await env.DB.prepare("SELECT piloto_id, COUNT(*) n, COALESCE(SUM(precio_final),0) total FROM viajes WHERE estado = 'completado' AND fin_ts >= ? GROUP BY piloto_id").bind(hoy - 6 * DIA).all();
     const s = Object.fromEntries((sem.results || []).map(x => [x.piloto_id, x]));
-    return { cuerpo: { ok: true, pilotos: (r.results || []).map(x => ({ ...publico(x), creado: x.creado, conectado: !!(x.online && x.ubic_ts > t - UBIC_VIGENTE), docs: x.docs ? JSON.parse(x.docs) : {}, notas: x.notas || '',
+    const arch = await env.DB.prepare("SELECT usuario_id, GROUP_CONCAT(tipo) t FROM archivos GROUP BY usuario_id").all();
+    const A = Object.fromEntries((arch.results || []).map(x => [x.usuario_id, String(x.t).split(',')]));
+    return { cuerpo: { ok: true, pilotos: (r.results || []).map(x => ({ ...publico(x), creado: x.creado, conectado: !!(x.online && x.ubic_ts > t - UBIC_VIGENTE), docs: x.docs ? JSON.parse(x.docs) : {}, notas: x.notas || '', nacimiento: x.nacimiento || null, archivos: A[x.id] || [],
       semana: { viajes: s[x.id]?.n || 0, cobrado: s[x.id]?.total || 0, comision: Math.round((s[x.id]?.total || 0) * pct) / 100 } })) } };
   }
   if (m === 'POST' && p === '/api/admin/piloto') {
@@ -616,6 +791,8 @@ async function admin(req, env, u, p, url) {
     await bitacora(env, 'admin', null, 'piloto_' + estado, String(b.id));
     return { cuerpo: { ok: true } };
   }
+  const ma = p.match(/^\/api\/admin\/archivo\/([0-9a-f-]{36})\/(perfil|vehiculo|dpi|licencia)$/);
+  if (m === 'GET' && ma) return foto(env, ma[1], ma[2], true);
   const mr = p.match(/^\/api\/admin\/viajes\/([0-9a-f-]{36})\/recorrido$/);
   if (m === 'GET' && mr) {
     const v = await env.DB.prepare('SELECT v.*, pa.nombre pasajero, pi.nombre piloto, pi.placa FROM viajes v JOIN usuarios pa ON pa.id = v.pasajero_id LEFT JOIN usuarios pi ON pi.id = v.piloto_id WHERE v.id = ?').bind(mr[1]).first();
@@ -642,7 +819,7 @@ async function admin(req, env, u, p, url) {
       await env.DB.prepare("UPDATE usuarios SET estado = ?, online = CASE WHEN ? = 'activo' THEN online ELSE 0 END WHERE id = ?").bind(b.estado, b.estado, x.id).run();
       if (b.estado !== 'activo') await env.DB.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(x.id).run();
       await bitacora(env, 'admin', null, x.rol + '_' + b.estado, x.id);
-      if (x.rol === 'piloto' && b.estado === 'activo' && x.estado === 'pendiente') await notificar(env, [x.id], { titulo: '¡Su cuenta de piloto fue aprobada!', cuerpo: 'Ya puede conectarse en GEA Drive y recibir solicitudes de viaje.', url: '/#/piloto', tag: 'cuenta' });
+      if (x.rol === 'piloto' && b.estado === 'activo' && x.estado === 'pendiente') await notificar(env, [x.id], { titulo: '¡Su cuenta de piloto fue aprobada!', cuerpo: 'Ya puede conectarse en GEAdrive y recibir solicitudes de viaje.', url: '/#/piloto', tag: 'cuenta' });
       return { cuerpo: { ok: true } };
     }
     if (b.accion === 'pin') {
@@ -695,7 +872,7 @@ async function admin(req, env, u, p, url) {
     ]);
     await bitacora(env, 'admin', mc[1], 'viaje_cancelado', 'admin');
     const vc = await env.DB.prepare('SELECT pasajero_id, piloto_id FROM viajes WHERE id = ?').bind(mc[1]).first();
-    await notificar(env, [vc.pasajero_id, vc.piloto_id], { titulo: 'Viaje cancelado por GEA Drive', cuerpo: 'Si tiene dudas, escríbanos por WhatsApp desde la pantalla Cuenta.', url: '/', tag: 'viaje-' + mc[1] });
+    await notificar(env, [vc.pasajero_id, vc.piloto_id], { titulo: 'Viaje cancelado por GEAdrive', cuerpo: 'Si tiene dudas, escríbanos por WhatsApp desde la pantalla Cuenta.', url: '/', tag: 'viaje-' + mc[1] });
     return { cuerpo: { ok: true } };
   }
   // ---- comisiones y pagos ----

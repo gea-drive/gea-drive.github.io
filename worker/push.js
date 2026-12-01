@@ -1,4 +1,4 @@
-// GEA Drive · notificaciones push (Web Push estándar: VAPID + cifrado aes128gcm, RFC 8291/8292)
+// GEAdrive · notificaciones push (Web Push estándar: VAPID + cifrado aes128gcm, RFC 8291/8292)
 // Sin Firebase ni servicios de pago: el servidor firma y cifra cada aviso con WebCrypto.
 // Las llaves VAPID se crean solas la primera vez y quedan guardadas en la tabla "ajustes".
 
@@ -73,7 +73,9 @@ export function notificar(env, usuarios, aviso) {
   const ids = [...new Set(usuarios.filter(Boolean))];
   if (!ids.length) return Promise.resolve([]);
   const tarea = (async () => {
-    const r = await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM suscripciones WHERE usuario_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+    // el aviso llega al teléfono aunque esté en el otro modo (pasajero/piloto) de la misma cuenta
+    const q = ids.map(() => '?').join(',');
+    const r = await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM suscripciones WHERE usuario_id IN (${q}) OR usuario_id IN (SELECT id FROM usuarios WHERE telefono IN (SELECT telefono FROM usuarios WHERE id IN (${q})))`).bind(...ids, ...ids).all();
     const subs = r.results || [];
     if (!subs.length) return [];
     const v = await vapid(env);

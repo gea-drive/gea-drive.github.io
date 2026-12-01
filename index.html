@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141517">
-<meta name="description" content="GEA Drive: viajes en moto, mototaxi y auto en Retalhuleu. Usted propone el precio.">
-<title>GEA Drive</title>
+<meta name="description" content="GEAdrive: viajes en moto, mototaxi y auto en Retalhuleu. Usted propone el precio.">
+<title>GEAdrive</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preload" href="sonido-inicio.mp3" as="audio">
 <link rel="preload" href="fonts/Montserrat-var.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="app.css?v=5">
+<link rel="stylesheet" href="app.css?v=7">
 </head>
 <body>
 <div class="intro" id="intro" aria-hidden="true">
@@ -24,20 +24,19 @@
     <path class="i-estela" d="M70 150 Q110 120 150 85" fill="none" stroke="#D73A2E" stroke-width="3" stroke-linecap="round" pathLength="1"/>
     <path class="i-flecha" d="M181.47,48.65 L160.34,104.98 L152.69,80.60 L127.65,75.54 Z" fill="url(#irj)"/>
   </svg>
-  <div class="i-txt"><b>GEA</b> <span>DRIVE</span></div>
-  <div class="i-lema">Viajes en Retalhuleu</div>
+  <div class="i-frase"><b>TU PRECIO.</b><b>TU VIAJE.</b><small>GEA<span>drive</span></small></div>
 </div>
-<div class="banner-inst" id="bInst" hidden role="region" aria-label="Instalar GEA Drive">
+<div class="banner-inst" id="bInst" hidden role="region" aria-label="Instalar GEAdrive">
   <button class="bi-x" id="bInstX" aria-label="Cerrar aviso">×</button>
   <img src="icon-192.png" alt="" width="40" height="40">
-  <div class="bi-t"><b>GEA Drive</b><span>Gratis · Instálela en su teléfono</span></div>
+  <div class="bi-t"><b>GEAdrive</b><span>Gratis · Instálela en su teléfono</span></div>
   <button class="bi-ok" id="bInstOk">Instalar</button>
 </div>
 <div id="app"><div class="cargando"><i></i></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script>try{if(sessionStorage.getItem("gd.intro")||matchMedia("(prefers-reduced-motion: reduce)").matches){document.getElementById("intro").remove()}else{sessionStorage.setItem("gd.intro","1");try{if(localStorage.getItem("gd.sonido")!=="0"){var so=new Audio("sonido-inicio.mp3");so.volume=.8;var pr=so.play();pr&&pr.catch(function(){})}}catch(e){}setTimeout(function(){var i=document.getElementById("intro");if(i){i.classList.add("fuera");setTimeout(function(){i.remove()},500)}},2900);document.getElementById("intro").onclick=function(){this.remove()}}}catch(e){var i=document.getElementById("intro");i&&i.remove()}</script>
-<script src="config.js?v=3"></script>
-<script src="app.js?v=8"></script>
+<script>try{if(sessionStorage.getItem("gd.intro")||matchMedia("(prefers-reduced-motion: reduce)").matches){document.getElementById("intro").remove()}else{sessionStorage.setItem("gd.intro","1");try{if(localStorage.getItem("gd.sonido")!=="0"){var so=new Audio("sonido-inicio.mp3");so.volume=.8;var pr=so.play();pr&&pr.catch(function(){})}}catch(e){}setTimeout(function(){var i=document.getElementById("intro");i&&i.classList.add("frase")},1450);setTimeout(function(){var i=document.getElementById("intro");if(i){i.classList.add("fuera");setTimeout(function(){i.remove()},500)}},3300);document.getElementById("intro").onclick=function(){this.remove()}}}catch(e){var i=document.getElementById("intro");i&&i.remove()}</script>
+<script src="config.js?v=4"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

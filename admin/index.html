@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#141517">
-<title>Administración · GEA Drive</title>
+<title>Administración · GEAdrive</title>
 <link rel="icon" href="../icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="../app.css?v=5">
+<link rel="stylesheet" href="../app.css?v=7">
 <style>
 #app{max-width:1180px;box-shadow:none}
 .adm-cab{display:flex;align-items:center;gap:10px;padding:calc(12px + var(--sat)) 18px 10px;background:var(--carbon);position:sticky;top:0;z-index:900}
@@ -88,6 +88,10 @@ select.inp{appearance:auto}
 .modal .mapa-rec{position:relative;height:min(58vh,480px);background:#1d2024}
 .modal .ley{padding:12px 16px}
 .modal .ley i{width:18px;height:4px;border-radius:2px;border:0}
+.galeria{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.galeria a{display:flex;flex-direction:column;gap:4px;text-decoration:none;font-size:11.5px;font-weight:700;color:var(--acero2);text-align:center}
+.galeria img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--carbon3)}
+@media(max-width:560px){.galeria{grid-template-columns:repeat(2,1fr)}}
 .pin-grande{font-size:40px;font-weight:800;letter-spacing:.18em;text-align:center;background:var(--carbon3);border-radius:14px;padding:14px}
 .login{max-width:420px;margin:12vh auto 0;padding:24px;width:100%}
 @media(max-width:760px){.kp{grid-template-columns:repeat(2,1fr)}main{padding:14px}.adm-cab{padding:calc(10px + var(--sat)) 14px 8px}.pest{padding:4px 14px 10px}.fichas{grid-template-columns:1fr}.tar{grid-template-columns:84px repeat(3,1fr)}.adm-cab h1{font-size:15px}}
@@ -150,7 +154,7 @@ function modal(titulo, html, ancho) {
 /* ---------- entrada ---------- */
 function login() {
   clearInterval(timer);
-  app.innerHTML = `<form class="login col" id="f"><img src="../emblema.webp" alt="" width="80" style="margin:0 auto"><h1 style="text-align:center;font-size:24px">Administración <span style="color:var(--rojo2)">GEA Drive</span></h1>
+  app.innerHTML = `<form class="login col" id="f"><img src="../emblema.webp" alt="" width="80" style="margin:0 auto"><h1 style="text-align:center;font-size:24px">Administración <span style="color:var(--rojo2)">GEAdrive</span></h1>
     ${API ? '' : '<div class="error">Falta conectar el servidor en config.js.</div>'}
     <label class="l" for="c">Clave de administración</label><input class="inp" id="c" type="password" autocomplete="current-password">
     <div id="err"></div><button class="btn rojo" id="ok">Entrar</button></form>`;
@@ -162,7 +166,7 @@ const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Piloto
 const VISTAS = {};
 let pendientes = 0;
 function panel() {
-  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA <span>Drive</span> · Administración</h1><button id="avi" hidden>Activar avisos</button><button id="ref">Actualizar</button><button id="salir">Salir</button></header>
+  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA<span>drive</span> · Administración</h1><button id="avi" hidden>Activar avisos</button><button id="ref">Actualizar</button><button id="salir">Salir</button></header>
     <nav class="pest" id="pest" aria-label="Secciones"></nav><main id="m"></main>`;
   $('#salir').onclick = () => { api('POST', '/api/salir').catch(() => {}); token = null; guardar(null); login(); };
   $('#ref').onclick = () => mostrar();
@@ -313,13 +317,17 @@ function nuevoPin(u, btn) {
   if (!confirmar(`¿Crear un PIN nuevo para ${u.nombre}? El PIN anterior deja de funcionar y se cierra su sesión en el teléfono.`)) return;
   accion(btn, async () => {
     const j = await api('POST', '/api/admin/usuario', { id: u.id, accion: 'pin' });
-    const txt = `Hola ${j.nombre.split(' ')[0]}, su nuevo PIN de GEA Drive es ${j.pin}. Entre con su teléfono ${tel(j.telefono)} y este PIN en https://gea-drive.github.io`;
+    const txt = `Hola ${j.nombre.split(' ')[0]}, su nuevo PIN de GEAdrive es ${j.pin}. Entre con su teléfono ${tel(j.telefono)} y este PIN en https://gea-drive.github.io`;
     modal('PIN nuevo', `<div class="cuerpo"><p class="nota">PIN nuevo de <b style="color:var(--blanco)">${esc(j.nombre)}</b>. Solo se muestra esta vez: envíelo ahora.</p>
       <div class="pin-grande">${j.pin}</div><a class="btn verde" href="${wa(j.telefono, txt)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></div>`);
   });
 }
 function fichaPiloto(p) {
+  const FT = { perfil: 'Foto de perfil', vehiculo: 'Vehículo', dpi: 'DPI', licencia: 'Licencia' };
+  const edad = p.nacimiento ? Math.floor((Date.now() - Date.parse(p.nacimiento + 'T12:00:00Z')) / 31557600000) : null;
   const c = modal('Ficha del piloto', `<form class="cuerpo form" id="ff">
+    ${(p.archivos || []).length ? `<div><label>Fotos enviadas por el piloto (toque para ampliar)</label><div class="galeria">${Object.keys(FT).filter(k => p.archivos.includes(k)).map(k => `<a data-ft="${k}" href="#" target="_blank" rel="noopener"><img alt="${FT[k]}"><span>${FT[k]}</span></a>`).join('')}</div></div>` : ''}
+    ${edad != null ? `<p class="nota">Nació el ${esc(p.nacimiento)} (${edad} años)${p.color ? ' · vehículo color ' + esc(p.color) : ''}</p>` : ''}
     <div><label for="fn">Nombre completo</label><input class="inp" id="fn" value="${esc(p.nombre)}" maxlength="60" required></div>
     <div><label for="ft">Tipo de vehículo</label><select class="inp" id="ft">${Object.entries(TIPO).map(([k, n]) => `<option value="${k}" ${p.tipo === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <div><label for="fv">Marca y modelo</label><input class="inp" id="fv" value="${esc(p.vehiculo)}" maxlength="60" required></div>
@@ -328,6 +336,9 @@ function fichaPiloto(p) {
     <div><label for="fo">Notas internas</label><textarea class="inp" id="fo" maxlength="500" style="height:84px;padding:10px 14px;resize:vertical">${esc(p.notas)}</textarea></div>
     <p class="nota">Teléfono ${tel(p.telefono)} · el teléfono no se cambia aquí porque es con lo que el piloto entra a la app.</p>
     <div id="fe2"></div><button class="btn rojo" id="fg">Guardar ficha</button></form>`);
+  c.querySelectorAll('[data-ft]').forEach(async a => {
+    try { const r = await fetch(`${API}/api/admin/archivo/${p.id}/${a.dataset.ft}`, { headers: { Authorization: 'Bearer ' + token } }); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()); a.href = u; a.querySelector('img').src = u; } catch { a.querySelector('span').textContent += ' (no cargó)'; }
+  });
   c.querySelector('#ff').onsubmit = e => {
     e.preventDefault();
     const docs = Object.fromEntries([...c.querySelectorAll('[data-d]')].map(x => [x.dataset.d, x.checked]));
@@ -427,12 +438,12 @@ VISTAS.comisiones = async function comisiones() {
   const tot = C.pilotos.reduce((a, p) => ({ g: a.g + p.generada, p: a.p + p.pagada, d: a.d + Math.max(0, p.pendiente) }), { g: 0, p: 0, d: 0 });
   $('#m').innerHTML = `
     <div class="kp"><div><small>Comisión generada</small><b>${q(tot.g)}</b><em>Desde el inicio · ${C.comision_pct} % actual</em></div><div><small>Pagada por pilotos</small><b>${q(tot.p)}</b><em>&nbsp;</em></div><div class="${tot.d > 0 ? 'alerta' : ''}"><small>Por cobrar</small><b>${q(tot.d)}</b><em>${pl(C.pilotos.filter(p => p.pendiente > 0).length, 'piloto debe', 'pilotos deben')}</em></div><div><small>Pagos registrados</small><b>${C.pagos.filter(p => !p.anulado).length}</b><em>Últimos 100</em></div></div>
-    <p class="nota">El piloto cobra el viaje en efectivo y le debe a GEA Drive la comisión de cada viaje completado. Registre aquí cada pago que reciba.</p>
+    <p class="nota">El piloto cobra el viaje en efectivo y le debe a GEAdrive la comisión de cada viaje completado. Registre aquí cada pago que reciba.</p>
     <div class="fichas" id="lista">${C.pilotos.length ? C.pilotos.map(p => `<div class="fi">
       <div class="t"><b>${esc(p.nombre)}</b>${chip(EP, p.estado)}</div>
       <div class="d">${esc(p.placa)} · ${pl(p.viajes, 'viaje completado', 'viajes completados')}${p.ultimo_pago ? ' · último pago ' + dia(p.ultimo_pago) : ' · sin pagos aún'}</div>
       <div class="saldo"><div><small>Generada</small><b>${q(p.generada)}</b></div><div><small>Pagada</small><b>${q(p.pagada)}</b></div><div class="${p.pendiente > 0 ? 'debe' : ''}"><small>Pendiente</small><b>${q(p.pendiente)}</b></div></div>
-      <div class="acc" data-id="${p.id}"><button class="pri" data-pago>Registrar pago</button>${p.pendiente > 0 ? `<a href="${wa(p.telefono, `Hola ${p.nombre.split(' ')[0]}, le saluda GEA Drive. Su comisión pendiente es de ${q(p.pendiente)} por ${pl(p.viajes, 'viaje')}. ¡Gracias por manejar con nosotros!`)}" target="_blank" rel="noopener">Recordar por WhatsApp</a>` : ''}${p.estado === 'activo' && p.pendiente > 0 ? '<button class="no" data-sus>Suspender</button>' : ''}</div>
+      <div class="acc" data-id="${p.id}"><button class="pri" data-pago>Registrar pago</button>${p.pendiente > 0 ? `<a href="${wa(p.telefono, `Hola ${p.nombre.split(' ')[0]}, le saluda GEAdrive. Su comisión pendiente es de ${q(p.pendiente)} por ${pl(p.viajes, 'viaje')}. ¡Gracias por manejar con nosotros!`)}" target="_blank" rel="noopener">Recordar por WhatsApp</a>` : ''}${p.estado === 'activo' && p.pendiente > 0 ? '<button class="no" data-sus>Suspender</button>' : ''}</div>
     </div>`).join('') : '<div class="vacio-a">Todavía no hay pilotos.</div>'}</div>
     <div class="caja"><h2>Pagos recibidos</h2><div class="tabla"><table><thead><tr><th>Fecha</th><th>Piloto</th><th>Monto</th><th>Nota</th><th></th></tr></thead><tbody>${C.pagos.length ? C.pagos.map(g => `<tr style="${g.anulado ? 'opacity:.5' : ''}"><td>${fecha(g.creado)}</td><td>${esc(g.nombre)}</td><td><b>${q(g.monto)}</b></td><td>${esc(g.nota || '')}${g.anulado ? ' <span class="est r">Anulado</span>' : ''}</td><td>${g.anulado ? '' : `<div class="acc"><button data-anu="${g.id}">Anular</button></div>`}</td></tr>`).join('') : '<tr><td colspan="5" class="mut">Todavía no hay pagos registrados.</td></tr>'}</tbody></table></div></div>`;
   $$('#lista .acc').forEach(a => {
@@ -469,7 +480,7 @@ VISTAS.ajustes = async function ajustes() {
       ${Object.entries(TIPO).map(([k, n]) => `<b>${n}</b>${['base', 'km', 'minimo'].map(c => `<input class="inp" type="number" inputmode="decimal" step="0.5" min="0" data-t="${k}" data-c="${c}" value="${T[k][c]}" aria-label="${n} ${c}">`).join('')}`).join('')}</div>
     <div class="nota" id="ej"></div>
     <h2 style="margin-top:8px">Comisión y soporte</h2>
-    <div><label for="ac">Comisión de GEA Drive (%)</label><input class="inp" id="ac" type="number" inputmode="decimal" step="0.5" min="0" max="50" value="${A.comision}"><p class="nota" style="margin-top:6px">Se aplica a los viajes que terminen desde ahora. Los viajes anteriores conservan la comisión con que se hicieron.</p></div>
+    <div><label for="ac">Comisión de GEAdrive (%)</label><input class="inp" id="ac" type="number" inputmode="decimal" step="0.5" min="0" max="50" value="${A.comision}"><p class="nota" style="margin-top:6px">Se aplica a los viajes que terminen desde ahora. Los viajes anteriores conservan la comisión con que se hicieron.</p></div>
     <div><label for="as">WhatsApp de soporte (8 números)</label><input class="inp" id="as" inputmode="numeric" maxlength="9" value="${esc(A.soporte)}" placeholder="Ej. 42790000"><p class="nota" style="margin-top:6px">Aparece en la pantalla Cuenta de pasajeros y pilotos. Vacío = no se muestra.</p></div>
     <div id="ae"></div><button class="btn rojo" id="ag">Guardar ajustes</button></form>`;
   const leerT = () => Object.fromEntries(Object.keys(TIPO).map(k => [k, Object.fromEntries(['base', 'km', 'minimo'].map(c => [c, Number($(`[data-t="${k}"][data-c="${c}"]`).value)]))]));

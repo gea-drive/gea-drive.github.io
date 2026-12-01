@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141517">
-<title>Instalar GEA Drive</title>
-<meta name="description" content="Instale GEA Drive en su teléfono: viajes en moto, mototaxi y auto en Retalhuleu. Gratis, menos de 1 MB.">
-<meta property="og:title" content="GEA Drive · Instale la app">
+<title>Instalar GEAdrive</title>
+<meta name="description" content="Instale GEAdrive en su teléfono: viajes en moto, mototaxi y auto en Retalhuleu. Gratis, menos de 1 MB.">
+<meta property="og:title" content="GEAdrive · Instale la app">
 <meta property="og:description" content="Viajes en moto, mototaxi y auto en Retalhuleu. Usted propone el precio. Gratis.">
 <meta property="og:image" content="https://gea-drive.github.io/icon-512.png">
 <meta property="og:url" content="https://gea-drive.github.io/instalar/">
@@ -65,8 +65,8 @@ footer a{color:var(--acero2)}
 <body>
 <main>
   <div class="ficha">
-    <img src="../icon-192.png" alt="Ícono de GEA Drive" width="84" height="84">
-    <div><h1>GEA Drive</h1><div class="dev">GEA Grupo Empresarial Armas</div><div class="lugar">Retalhuleu, Guatemala</div></div>
+    <img src="../icon-192.png" alt="Ícono de GEAdrive" width="84" height="84">
+    <div><h1>GEAdrive</h1><div class="dev">GEA Grupo Empresarial Armas</div><div class="lugar">Retalhuleu, Guatemala</div></div>
   </div>
 
   <div class="datos">
@@ -82,11 +82,11 @@ footer a{color:var(--acero2)}
   <div class="pasos" id="p-android" hidden><b>Instale desde el menú de Chrome</b><ol>
     <li>Toque el menú <strong>⋮</strong> arriba a la derecha.</li>
     <li>Elija <strong>Instalar aplicación</strong> o <strong>Agregar a pantalla principal</strong>.</li>
-    <li>Confirme con <strong>Instalar</strong>. GEA Drive aparecerá entre sus aplicaciones.</li></ol></div>
+    <li>Confirme con <strong>Instalar</strong>. GEAdrive aparecerá entre sus aplicaciones.</li></ol></div>
   <div class="pasos" id="p-iphone" hidden><b>Instale desde Safari</b><ol>
     <li>Toque el botón <strong>Compartir</strong> (el cuadro con la flecha hacia arriba).</li>
     <li>Baje y elija <strong>Agregar a pantalla de inicio</strong>.</li>
-    <li>Toque <strong>Agregar</strong>. GEA Drive aparecerá en su pantalla de inicio.</li></ol></div>
+    <li>Toque <strong>Agregar</strong>. GEAdrive aparecerá en su pantalla de inicio.</li></ol></div>
   <div class="pasos" id="p-safari" hidden><b>Abra este enlace en Safari</b><ol>
     <li>Toque los tres puntos o el ícono de navegador en la esquina.</li>
     <li>Elija <strong>Abrir en Safari</strong>.</li>
@@ -115,14 +115,14 @@ footer a{color:var(--acero2)}
 
   <h2>Seguridad de los datos</h2>
   <div class="func">
-    <div><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><p><b>Su PIN va cifrado</b><span>Nadie puede verlo, ni siquiera GEA Drive.</span></p></div>
+    <div><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><p><b>Su PIN va cifrado</b><span>Nadie puede verlo, ni siquiera GEAdrive.</span></p></div>
     <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><p><b>Ubicación solo durante el viaje</b><span>Los recorridos se borran solos a los 90 días.</span></p></div>
   </div>
 
   <h2>Novedades</h2>
   <div class="nov"><b>Versión 1.1</b> · Seguimiento en vivo del piloto y del pasajero, rutas por calles con tiempo de llegada y recorrido guardado como respaldo de seguridad.</div>
 
-  <footer>GEA Drive es una empresa de GEA Grupo Empresarial Armas · Retalhuleu, Guatemala<br><a href="../">gea-drive.github.io</a></footer>
+  <footer>GEAdrive es una empresa de GEA Grupo Empresarial Armas · Retalhuleu, Guatemala<br><a href="../">gea-drive.github.io</a></footer>
 </main>
 <script>
 (() => {
@@ -139,7 +139,7 @@ footer a{color:var(--acero2)}
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
 
-  if (instalada) { btn.textContent = 'Abrir GEA Drive'; btn.onclick = () => location.href = '../'; $('#abrirWeb').hidden = true; return; }
+  if (instalada) { btn.textContent = 'Abrir GEAdrive'; btn.onclick = () => location.href = '../'; $('#abrirWeb').hidden = true; return; }
 
   if (android && dentroDeApp) {
     // WhatsApp/Facebook abren el enlace en su propio navegador, que no permite instalar: se pasa a Chrome
@@ -150,21 +150,21 @@ footer a{color:var(--acero2)}
   }
   if (ios) {
     btn.onclick = () => mostrar(safari ? 'p-iphone' : 'p-safari');
-    if (!safari) estado.textContent = 'En iPhone, GEA Drive se instala desde Safari.';
+    if (!safari) estado.textContent = 'En iPhone, GEAdrive se instala desde Safari.';
     return;
   }
 
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); aviso = e; estado.textContent = ''; });
   window.addEventListener('appinstalled', () => {
     aviso = null; btn.textContent = 'Instalada ✓'; btn.disabled = true;
-    estado.textContent = 'Listo. Busque GEA Drive entre sus aplicaciones o en su pantalla de inicio.';
+    estado.textContent = 'Listo. Busque GEAdrive entre sus aplicaciones o en su pantalla de inicio.';
   });
   btn.onclick = async () => {
     if (aviso) {
       aviso.prompt();
       let r = null; try { r = await aviso.userChoice; } catch {}
       aviso = null;
-      if (r && r.outcome === 'accepted') { btn.textContent = 'Instalando…'; btn.disabled = true; estado.textContent = 'En unos segundos aparecerá GEA Drive en su pantalla de inicio.'; }
+      if (r && r.outcome === 'accepted') { btn.textContent = 'Instalando…'; btn.disabled = true; estado.textContent = 'En unos segundos aparecerá GEAdrive en su pantalla de inicio.'; }
       else estado.textContent = 'Puede instalarla cuando quiera desde este mismo botón o el menú ⋮ de Chrome.';
       return;
     }

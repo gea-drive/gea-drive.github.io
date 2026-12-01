@@ -1,6 +1,6 @@
 {
-  "name": "GEA Drive",
-  "short_name": "GEA Drive",
+  "name": "GEAdrive",
+  "short_name": "GEAdrive",
   "description": "Viajes en moto, mototaxi y auto en Retalhuleu. Usted propone el precio.",
   "lang": "es-GT",
   "start_url": "./",
@@ -11,17 +11,17 @@
   "theme_color": "#141517",
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "icon-192.png?v=2",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "icon-512.png",
+      "src": "icon-512.png?v=2",
       "sizes": "512x512",
       "type": "image/png"
     },
     {
-      "src": "icon-maskable-512.png",
+      "src": "icon-maskable-512.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
