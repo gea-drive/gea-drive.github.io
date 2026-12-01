@@ -283,7 +283,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pideIn
 window.addEventListener('appinstalled', () => { pideInstalar = null; ocultarBanner(); const b = $('#instalar'); if (b) b.hidden = true; toast('GEAdrive quedó instalada en su teléfono.'); });
 // Si Chrome ofrece instalar, se instala directo; si no (iPhone, WhatsApp, Chrome sin aviso), va a la página de instalación con los pasos
 async function instalar() {
-  if (!pideInstalar) { location.href = 'instalar/'; return; }
+  if (!pideInstalar || /Android/.test(navigator.userAgent)) { location.href = 'instalar/'; return; }   // en Android se ofrece la app oficial (APK)
   pideInstalar.prompt(); let r = null; try { r = await pideInstalar.userChoice; } catch {}
   pideInstalar = null;
   if (r && r.outcome === 'accepted') { ocultarBanner(); const b = $('#instalar'); if (b) b.hidden = true; }

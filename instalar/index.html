@@ -89,6 +89,11 @@ footer a{color:var(--acero2)}
   <button class="btn" id="inst">Instalar</button>
   <p class="estado" id="estado" aria-live="polite"></p>
 
+  <div class="pasos" id="p-apk" hidden><b>Cómo instalar el archivo descargado</b><ol>
+    <li>Cuando termine la descarga, toque <strong>Abrir</strong> en el aviso de abajo, o abra <strong>gea-drive.apk</strong> desde Notificaciones o Descargas.</li>
+    <li>Si Android lo pide, active <strong>Permitir de esta fuente</strong> para Chrome y regrese.</li>
+    <li>Toque <strong>Instalar</strong>. Si Play Protect muestra "App no reconocida", toque <strong>Más detalles → Instalar de todas formas</strong>. Es normal en apps que todavía no están en Play Store.</li>
+    <li>Abra <strong>GEAdrive</strong> desde sus aplicaciones.</li></ol></div>
   <div class="pasos" id="p-android" hidden><b>Instale desde el menú de Chrome</b><ol>
     <li>Toque el menú <strong>⋮</strong> arriba a la derecha.</li>
     <li>Elija <strong>Instalar aplicación</strong> o <strong>Agregar a pantalla principal</strong>.</li>
@@ -104,6 +109,7 @@ footer a{color:var(--acero2)}
   <div class="pasos" id="p-pc" hidden><b>Instálela en su teléfono</b><ol>
     <li>Abra <strong>gea-drive.github.io/instalar</strong> en el navegador de su teléfono.</li>
     <li>Toque <strong>Instalar</strong>.</li></ol></div>
+  <button class="btn borde otro" id="webInst" hidden>Instalar versión web (sin descargar)</button>
   <a class="btn borde otro" href="../" id="abrirWeb">Usar en el navegador sin instalar</a>
 
   <h2>Acerca de esta app</h2>
@@ -144,7 +150,7 @@ footer a{color:var(--acero2)}
   const safari = ios && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua) && !dentroDeApp;
   const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const btn = $('#inst'), estado = $('#estado');
-  const mostrar = id => { ['p-android', 'p-iphone', 'p-safari', 'p-pc'].forEach(x => $('#' + x).hidden = x !== id); const el = $('#' + id); el && el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+  const mostrar = id => { ['p-apk', 'p-android', 'p-iphone', 'p-safari', 'p-pc'].forEach(x => $('#' + x).hidden = x !== id); const el = $('#' + id); el && el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   let aviso = null;
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
@@ -169,7 +175,7 @@ footer a{color:var(--acero2)}
     aviso = null; btn.textContent = 'Instalada ✓'; btn.disabled = true;
     estado.textContent = 'Listo. Busque GEAdrive entre sus aplicaciones o en su pantalla de inicio.';
   });
-  btn.onclick = async () => {
+  const instalarWeb = async () => {
     if (aviso) {
       aviso.prompt();
       let r = null; try { r = await aviso.userChoice; } catch {}
@@ -181,6 +187,14 @@ footer a{color:var(--acero2)}
     if (android) { mostrar('p-android'); estado.textContent = 'Si ya la instaló antes, búsquela entre sus aplicaciones.'; }
     else mostrar('p-pc');
   };
+  if (android) {
+    // En Android se recomienda la app oficial (APK): alarma de solicitudes y conexión con la pantalla apagada
+    const APK = 'https://github.com/gea-drive/gea-drive.github.io/releases/latest/download/gea-drive.apk';
+    btn.textContent = 'Descargar app para Android';
+    estado.textContent = 'Gratis · 1.3 MB · versión oficial';
+    btn.onclick = () => { mostrar('p-apk'); estado.textContent = 'Descargando… siga los pasos de abajo.'; location.href = APK; };
+    const w = $('#webInst'); w.hidden = false; w.onclick = instalarWeb;
+  } else btn.onclick = instalarWeb;
 })();
 </script>
 </body>
