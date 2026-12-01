@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-// GEA Drive para Android: app nativa (Trusted Web Activity) que abre https://gea-drive.github.io a pantalla completa.
+// GEAdrive para Android: app nativa (Trusted Web Activity) que abre https://gea-drive.github.io a pantalla completa.
 // La versión y la firma las pone GitHub Actions al compilar.
 def codigoVersion = (project.findProperty('codigoVersion') ?: '1') as Integer
 def nombreVersion = (project.findProperty('nombreVersion') ?: '1.0') as String
