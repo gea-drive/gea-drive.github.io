@@ -229,6 +229,7 @@ function abrirMenu() {
       : it('#/viajar', 'pin', 'Pedir viaje', r === 'viajar') + it('#/viajes', 'reloj2', 'Historial de viajes', r === 'viajes')}
       ${it('#/notificaciones', 'campana', 'Notificaciones', r === 'notificaciones')}${it('#/seguridad', 'escudo', 'Seguridad', r === 'seguridad')}${it('#/cuenta', 'ajustes', 'Configuración', r === 'cuenta')}
       ${sop ? `<a href="https://wa.me/502${sop}" target="_blank" rel="noopener">${ic('chat')}<span>Soporte</span></a>` : ''}
+      <a href="#" data-compartir>${ic('compartir')}<span>Compartir GEAdrive</span></a>
       ${enApp() ? '' : `<a href="instalar/">${ic('descargar')}<span>Instalar la app</span></a>`}</nav>
     <div class="cajon-pie"><button class="btn rojo" id="modo">${piloto ? 'Modo pasajero' : 'Modo piloto'}</button></div>
   </div>`;
@@ -241,6 +242,14 @@ function abrirMenu() {
   $('#modo', caja).onclick = () => { cerrar(); cambiarModo(piloto ? 'pasajero' : 'piloto'); };
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-menu]')) abrirMenu(); });
+// Invitar: comparte el enlace (WhatsApp, Facebook…); al pegarlo aparece la tarjeta con la imagen de GEAdrive
+document.addEventListener('click', async e => {
+  if (!e.target.closest('[data-compartir]')) return;
+  e.preventDefault();
+  const url = 'https://gea-drive.github.io/instalar/', texto = 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
+  try { if (navigator.share) { await navigator.share({ title: 'GEAdrive', text: texto, url }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
+  location.href = 'https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url);
+});
 async function cambiarModo(modo) {
   try {
     const j = await api('POST', '/api/modo', { modo });
