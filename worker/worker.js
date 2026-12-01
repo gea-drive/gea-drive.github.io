@@ -13,7 +13,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '3.5';
+const VERSION = '3.6';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -101,7 +101,10 @@ function inicioDiaGT(ts) { // medianoche en Guatemala (UTC-6, sin horario de ver
   const off = 6 * HORA; return Math.floor((ts - off) / DIA) * DIA + off;
 }
 // Ajustes editables desde el panel (tabla "ajustes"); si no hay, se usan los valores por defecto o la variable COMISION
-const TARIFAS_BASE = { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
+// Tarifas por tramos: el mínimo cubre los primeros km (viaje dentro de la misma zona); luego sube de Q5 en Q5.
+// Ejemplo mototaxi: hasta 3 km Q10 · hasta 6 km Q15 · hasta 9 km Q20…  Los precios siempre son múltiplos de Q5.
+const TARIFAS_BASE = { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
+const precioSugerido = (t, d) => t.minimo + t.paso * Math.ceil(Math.max(0, (d || 0) - t.incluye_km) / t.cada_km);
 let AJ = {}, AJ_TS = 0;
 async function cargarAjustes(env, forzar) {
   if (!forzar && ahora() - AJ_TS < 30000) return;
@@ -113,7 +116,7 @@ const comisionPct = env => { const n = Number(AJ.comision ?? env.COMISION); retu
 // Vehículos con servicio activo (se cambia en el panel). Arranque: solo mototaxi.
 const tiposActivos = () => { const t = Array.isArray(AJ.tipos_activos) ? AJ.tipos_activos.filter(k => TIPOS.includes(k)) : []; return t.length ? t : ['mototaxi']; };
 const tipoActivo = (t, msj) => { if (!TIPOS.includes(t)) falla(msj); if (!tiposActivos().includes(t)) falla(`Por ahora GEAdrive solo funciona con ${tiposActivos().map(k => ({ moto: 'moto', mototaxi: 'mototaxi', auto: 'auto' })[k]).join(', ')}.`, 400, 'tipo'); return t; };
-const tarifasActuales = () => { const t = AJ.tarifas || {}; return Object.fromEntries(TIPOS.map(k => [k, { ...TARIFAS_BASE[k], ...(t[k] || {}) }])); };
+const tarifasActuales = () => { const t = AJ.tarifas || {}; return Object.fromEntries(TIPOS.map(k => { const g = t[k] || {}; return [k, g.paso ? { minimo: g.minimo, incluye_km: g.incluye_km, paso: g.paso, cada_km: g.cada_km } : { ...TARIFAS_BASE[k] }]; })); };
 // Saldo prepago del piloto: recarga por adelantado y cada viaje completado descuenta la comisión.
 // Puede quedar en negativo solo hasta el límite de crédito; debajo de eso no puede tomar viajes.
 const limiteCredito = () => { const n = Number(AJ.limite_credito); return Number.isFinite(n) && n >= 0 ? n : 25; };
@@ -176,6 +179,58 @@ async function enviarComentario(req, env, u) {
 async function misComentarios(env, u) {
   const r = await env.DB.prepare('SELECT id, tipo, texto, calificacion, estado, respuesta, respondido_ts, creado FROM comentarios WHERE usuario_id IN (SELECT id FROM usuarios WHERE telefono = ?) ORDER BY creado DESC LIMIT 30').bind(u.telefono).all();
   return { cuerpo: { ok: true, comentarios: r.results || [] } };
+}
+
+// ---------- faltas: no dejar plantado al piloto (ni al pasajero) ----------
+// 1.ª falta en 30 días: aviso · 2.ª: no puede pedir ni ofrecer viajes por 24 h · 3.ª: cuenta suspendida hasta que GEAdrive la revise
+const CANCELA_GRATIS_MIN = 3, ESPERA_NO_PRESENTO_MIN = 5, FALTAS_VENTANA_DIAS = 30, BLOQUEO_HORAS = 24;
+const TXT_FALTA = { cancelo_tarde: 'Canceló un viaje cuando ya iban por usted', no_se_presento: 'No se presentó cuando el piloto llegó' };
+async function estadoFaltas(env, uid) {
+  const r = await env.DB.prepare('SELECT tipo, ts FROM faltas WHERE usuario_id = ? AND anulada = 0 AND ts > ? ORDER BY ts DESC').bind(uid, ahora() - FALTAS_VENTANA_DIAS * DIA).all();
+  const l = r.results || [], n = l.length;
+  const hasta = n >= 2 ? l[0].ts + BLOQUEO_HORAS * 3600000 : 0;
+  return { faltas: n, bloqueado_hasta: hasta > ahora() ? hasta : null, ultimas: l.slice(0, 3).map(x => ({ tipo: x.tipo, txt: TXT_FALTA[x.tipo] || x.tipo, ts: x.ts })) };
+}
+async function registrarFalta(env, uid, viajeId, tipo) {
+  await env.DB.prepare('INSERT INTO faltas (id, usuario_id, viaje_id, tipo, ts) VALUES (?,?,?,?,?)').bind(nuevoId(), uid, viajeId, tipo, ahora()).run();
+  const e = await estadoFaltas(env, uid);
+  await bitacora(env, uid, viajeId, 'falta', `${tipo} (${e.faltas})`);
+  let cuerpo;
+  if (e.faltas >= 3) {
+    await env.DB.prepare("UPDATE usuarios SET estado = 'suspendido' WHERE id = ? AND estado = 'activo'").bind(uid).run();
+    cuerpo = 'Acumuló 3 faltas. Su cuenta quedó suspendida. Comuníquese con GEAdrive por WhatsApp para revisarla.';
+  } else if (e.faltas === 2) cuerpo = 'Segunda falta en 30 días: no podrá usar GEAdrive durante 24 horas. A la tercera, su cuenta se suspende.';
+  else cuerpo = 'Primera falta. Es un aviso: a la segunda en 30 días no podrá usar GEAdrive por 24 horas, y a la tercera se suspende su cuenta.';
+  await notificar(env, [uid], { titulo: e.faltas >= 3 ? 'Cuenta suspendida' : 'Recibió una falta en GEAdrive', cuerpo, url: '/', tag: 'falta' });
+  return { ...e, mensaje: cuerpo };
+}
+async function faltasPorUsuario(env) {
+  const r = await env.DB.prepare('SELECT usuario_id, COUNT(*) n FROM faltas WHERE anulada = 0 AND ts > ? GROUP BY usuario_id').bind(ahora() - FALTAS_VENTANA_DIAS * DIA).all();
+  return Object.fromEntries((r.results || []).map(x => [x.usuario_id, x.n]));
+}
+async function revisarBloqueo(env, u) {
+  const e = await estadoFaltas(env, u.id);
+  if (e.bloqueado_hasta) {
+    const h = new Date(e.bloqueado_hasta).toLocaleString('es-GT', { timeZone: 'America/Guatemala', weekday: 'long', hour: 'numeric', minute: '2-digit' });
+    falla(`Por ${e.faltas} faltas recientes no puede usar GEAdrive hasta el ${h}.`, 403, 'bloqueado');
+  }
+}
+// el piloto esperó en el punto de recogida y el pasajero no llegó: se cancela sin falta para el piloto y con falta para el pasajero
+async function noSePresento(env, u, id) {
+  pidePilotoActivo(u);
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ? AND piloto_id = ?').bind(id, u.id).first();
+  if (!v) falla('Viaje no encontrado.', 404, 'viaje');
+  if (v.estado !== 'llego') falla('Primero marque que llegó al punto de recogida.', 409, 'estado');
+  const espera = ahora() - v.llego_ts;
+  if (espera < ESPERA_NO_PRESENTO_MIN * MIN) falla(`Espere al pasajero al menos ${ESPERA_NO_PRESENTO_MIN} minutos. Le faltan ${Math.ceil((ESPERA_NO_PRESENTO_MIN * MIN - espera) / 60000)} min.`, 409, 'espera');
+  await env.DB.batch([
+    env.DB.prepare("UPDATE viajes SET estado = 'cancelado', cancelado_por = 'no_presento', fin_ts = ? WHERE id = ?").bind(ahora(), id),
+    env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE viaje_id = ? AND estado = 'pendiente'").bind(id)
+  ]);
+  await devolverBono(env, v);
+  await bitacora(env, u.id, id, 'no_se_presento', null);
+  await registrarFalta(env, v.pasajero_id, id, 'no_se_presento');
+  return detalleViaje(env, u, id);
 }
 
 // ---------- mensajes y llamadas dentro de la app entre pasajero y piloto ----------
@@ -361,6 +416,8 @@ const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS archivos (usuario_id TEXT NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('perfil','vehiculo','dpi','licencia')), mime TEXT NOT NULL, datos TEXT NOT NULL, creado INTEGER NOT NULL, PRIMARY KEY (usuario_id, tipo))`,
   `CREATE TABLE IF NOT EXISTS llaves (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), alg INTEGER NOT NULL, jwk TEXT NOT NULL, contador INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, usado INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ix_llaves_usr ON llaves(usuario_id)`,
+  `CREATE TABLE IF NOT EXISTS faltas (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), viaje_id TEXT, tipo TEXT NOT NULL, ts INTEGER NOT NULL, anulada INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS ix_faltas_usuario ON faltas(usuario_id, ts)`,
   `CREATE TABLE IF NOT EXISTS mensajes (id INTEGER PRIMARY KEY AUTOINCREMENT, viaje_id TEXT NOT NULL REFERENCES viajes(id), de_id TEXT, rol TEXT NOT NULL, texto TEXT NOT NULL, ts INTEGER NOT NULL, leido_ts INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ix_mensajes_viaje ON mensajes(viaje_id, id)`,
   `CREATE TABLE IF NOT EXISTS llamadas (id TEXT PRIMARY KEY, viaje_id TEXT NOT NULL REFERENCES viajes(id), de_id TEXT NOT NULL, para_id TEXT NOT NULL, estado TEXT NOT NULL, oferta TEXT, respuesta TEXT, creado INTEGER NOT NULL, inicio_ts INTEGER, fin_ts INTEGER)`,
@@ -442,6 +499,7 @@ async function ruta(req, env, url) {
   }
   if (m === 'POST' && p === '/api/modo') return cambiarModo(req, env, u);
   if (m === 'POST' && p === '/api/comentarios') return enviarComentario(req, env, u);
+  if (m === 'GET' && p === '/api/faltas') return { cuerpo: { ok: true, ...(await estadoFaltas(env, u.id)) } };
   if (m === 'GET' && p === '/api/comentarios') return misComentarios(env, u);
   if (m === 'POST' && p === '/api/promo') return canjearPromo(req, env, u);
   if (m === 'POST' && p === '/api/correo/enviar') return correoEnviar(req, env, u);
@@ -471,6 +529,7 @@ async function ruta(req, env, url) {
     if (m === 'POST' && accion === 'ubicacion') return ubicacionPasajero(req, env, u, id);
     if (m === 'POST' && accion === 'compartir') return compartirViaje(env, u, id);
     if (m === 'GET' && accion === 'com') return estadoComunicacion(env, u, id);
+    if (m === 'POST' && accion === 'no_se_presento') return noSePresento(env, u, id);
     if (m === 'GET' && accion === 'mensajes') return leerMensajes(env, u, id, url);
     if (m === 'POST' && accion === 'mensajes') return enviarMensaje(req, env, u, id);
     if (m === 'POST' && accion === 'llamar') return iniciarLlamada(req, env, u, id);
@@ -879,8 +938,11 @@ async function pedirViaje(req, env, u) {
   // distancia por calles calculada en el teléfono; se acepta solo si es razonable frente a la línea recta
   const rk = Number(b.distancia_km);
   const distCalle = Number.isFinite(rk) && rk >= dist * 0.95 && rk <= dist * 3 + 0.5 ? rk : dist * 1.3;
+  const tar = tarifasActuales()[tipo];
   const oferta = Math.round(Number(b.oferta));
-  if (!Number.isFinite(oferta) || oferta < 5 || oferta > 1000) falla('La oferta debe estar entre Q5 y Q1,000.');
+  if (!Number.isFinite(oferta) || oferta < tar.minimo || oferta > 1000) falla(`El viaje cuesta desde Q${tar.minimo}.`, 400, 'precio');
+  if (oferta % tar.paso) falla(`Los precios van de Q${tar.paso} en Q${tar.paso} (Q${tar.minimo}, Q${tar.minimo + tar.paso}, Q${tar.minimo + 2 * tar.paso}…).`, 400, 'precio');
+  await revisarBloqueo(env, u);
   const abierto = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN ('buscando','aceptado','llego','en_viaje')").bind(u.id).first();
   if (abierto) falla('Ya tiene un viaje en curso.', 409, 'en_curso');
   const id = nuevoId();
@@ -984,16 +1046,22 @@ async function cancelar(env, u, id) {
     if (v.piloto_id !== u.id) falla('Viaje no encontrado.', 404, 'viaje');
     if (!['aceptado', 'llego'].includes(v.estado)) falla('Este viaje ya no se puede cancelar.', 409, 'estado');
   } else falla('No permitido.', 403);
+  // cancelar tarde cuenta como falta: el pasajero después de que el piloto llegó o lleva más de 3 min en camino; el piloto después de 3 min
+  const tarde = v.estado === 'llego' || (v.estado === 'aceptado' && ahora() - v.aceptado_ts > CANCELA_GRATIS_MIN * MIN);
   await env.DB.batch([
     env.DB.prepare("UPDATE viajes SET estado = 'cancelado', cancelado_por = ?, fin_ts = ? WHERE id = ?").bind(u.rol, ahora(), id),
     env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE viaje_id = ? AND estado = 'pendiente'").bind(id)
   ]);
   await devolverBono(env, v);
   await bitacora(env, u.id, id, 'viaje_cancelado', u.rol);
+  let falta = null;
+  if (tarde) falta = await registrarFalta(env, u.id, id, 'cancelo_tarde');
   if (v.estado !== 'buscando') await notificar(env, [u.rol === 'pasajero' ? v.piloto_id : v.pasajero_id], u.rol === 'pasajero'
     ? { titulo: 'El pasajero canceló el viaje', cuerpo: `${v.origen_txt} → ${v.destino_txt}. Ya puede recibir otras solicitudes.`, url: '/#/piloto', tag: 'viaje-' + id }
     : { titulo: 'El piloto canceló su viaje', cuerpo: 'Puede pedir otro viaje ahora mismo en GEAdrive.', url: '/#/viajar', tag: 'viaje-' + id });
-  return detalleViaje(env, u, id);
+  const r = await detalleViaje(env, u, id);
+  if (falta) r.cuerpo.falta = falta;
+  return r;
 }
 
 async function calificar(req, env, u, id) {
@@ -1072,8 +1140,11 @@ async function ofertar(req, env, u, id) {
   if (ocupado) falla('Termine su viaje actual antes de ofrecer otro.', 409, 'ocupado');
   const cta = await saldoPiloto(env, u.id);
   if (cta.bloqueado) falla(`Su saldo es Q${cta.saldo}. Recargue para seguir tomando viajes.`, 402, 'saldo');
+  await revisarBloqueo(env, u);
+  const paso = tarifasActuales()[v.tipo].paso;
   const monto = Math.round(Number(b.monto));
   if (!Number.isFinite(monto) || monto < v.oferta || monto > Math.max(v.oferta * 3, v.oferta + 50)) falla(`Ofrezca entre Q${v.oferta} y Q${Math.max(v.oferta * 3, v.oferta + 50)}.`);
+  if ((monto - v.oferta) % paso) falla(`La contraoferta sube de Q${paso} en Q${paso}.`, 400, 'precio');
   const t = ahora();
   await env.DB.prepare("INSERT INTO ofertas (id, viaje_id, piloto_id, monto, estado, creado) VALUES (?,?,?,?, 'pendiente', ?) ON CONFLICT(viaje_id, piloto_id) DO UPDATE SET monto = excluded.monto, estado = 'pendiente', creado = excluded.creado").bind(nuevoId(), id, u.id, monto, t).run();
   await bitacora(env, u.id, id, 'oferta', `Q${monto}`);
@@ -1211,7 +1282,8 @@ async function admin(req, env, u, p, url) {
     const s = Object.fromEntries((sem.results || []).map(x => [x.piloto_id, x]));
     const arch = await env.DB.prepare("SELECT usuario_id, GROUP_CONCAT(tipo) t FROM archivos GROUP BY usuario_id").all();
     const A = Object.fromEntries((arch.results || []).map(x => [x.usuario_id, String(x.t).split(',')]));
-    return { cuerpo: { ok: true, pilotos: (r.results || []).map(x => ({ ...publico(x), creado: x.creado, conectado: !!(x.online && x.ubic_ts > t - UBIC_VIGENTE), docs: x.docs ? JSON.parse(x.docs) : {}, notas: x.notas || '', nacimiento: x.nacimiento || null, archivos: A[x.id] || [],
+    const F = await faltasPorUsuario(env);
+    return { cuerpo: { ok: true, pilotos: (r.results || []).map(x => ({ ...publico(x), faltas: F[x.id] || 0, creado: x.creado, conectado: !!(x.online && x.ubic_ts > t - UBIC_VIGENTE), docs: x.docs ? JSON.parse(x.docs) : {}, notas: x.notas || '', nacimiento: x.nacimiento || null, archivos: A[x.id] || [],
       semana: { viajes: s[x.id]?.n || 0, cobrado: s[x.id]?.total || 0, comision: Math.round((s[x.id]?.total || 0) * pct) / 100 } })) } };
   }
   if (m === 'POST' && p === '/api/admin/piloto') {
@@ -1245,11 +1317,17 @@ async function admin(req, env, u, p, url) {
     const b = await cuerpoJson(req);
     const x = await env.DB.prepare("SELECT * FROM usuarios WHERE id = ? AND rol IN ('piloto','pasajero')").bind(String(b.id || '')).first();
     if (!x) falla('Usuario no encontrado.', 404);
+    if (b.accion === 'perdonar') {
+      await env.DB.prepare('UPDATE faltas SET anulada = 1 WHERE usuario_id = ?').bind(x.id).run();
+      await bitacora(env, 'admin', null, 'faltas_perdonadas', x.id);
+      return { cuerpo: { ok: true } };
+    }
     if (b.accion === 'estado') {
       const ok = x.rol === 'piloto' ? ['activo', 'rechazado', 'suspendido'] : ['activo', 'suspendido'];
       if (!ok.includes(b.estado)) falla('Estado inválido.');
       await env.DB.prepare("UPDATE usuarios SET estado = ?, online = CASE WHEN ? = 'activo' THEN online ELSE 0 END WHERE id = ?").bind(b.estado, b.estado, x.id).run();
       if (b.estado !== 'activo') await env.DB.prepare('DELETE FROM sesiones WHERE usuario_id = ?').bind(x.id).run();
+      if (b.estado === 'activo' && x.estado === 'suspendido') await env.DB.prepare('UPDATE faltas SET anulada = 1 WHERE usuario_id = ?').bind(x.id).run();   // reactivar = empezar de cero
       await bitacora(env, 'admin', null, x.rol + '_' + b.estado, x.id);
       if (x.rol === 'piloto' && b.estado === 'activo' && x.estado === 'pendiente') await notificar(env, [x.id], { titulo: '¡Su cuenta de piloto fue aprobada!', cuerpo: 'Ya puede conectarse en GEAdrive y recibir solicitudes de viaje.', url: '/#/piloto', tag: 'cuenta' });
       return { cuerpo: { ok: true } };
@@ -1283,7 +1361,8 @@ async function admin(req, env, u, p, url) {
   }
   if (m === 'GET' && p === '/api/admin/pasajeros') {
     const r = await env.DB.prepare("SELECT u.id, u.nombre, u.telefono, u.estado, u.creado, u.notas, COUNT(v.id) viajes, SUM(v.estado = 'completado') completados, SUM(v.estado = 'cancelado' AND v.cancelado_por = 'pasajero') cancelados, MAX(v.creado) ultimo FROM usuarios u LEFT JOIN viajes v ON v.pasajero_id = u.id WHERE u.rol = 'pasajero' GROUP BY u.id ORDER BY u.creado DESC").all();
-    return { cuerpo: { ok: true, pasajeros: r.results || [] } };
+    const F = await faltasPorUsuario(env);
+    return { cuerpo: { ok: true, pasajeros: (r.results || []).map(x => ({ ...x, faltas: F[x.id] || 0 })) } };
   }
   // ---- en vivo ----
   if (m === 'GET' && p === '/api/admin/envivo') {
@@ -1343,7 +1422,8 @@ async function admin(req, env, u, p, url) {
     for (const k of TIPOS) {
       const x = (b.tarifas || {})[k] || {};
       const n = (v, max, nom) => { const y = Math.round(Number(v) * 100) / 100; if (!Number.isFinite(y) || y < 0 || y > max) falla(`Revise ${nom} de ${k}.`); return y; };
-      tar[k] = { base: n(x.base, 500, 'la tarifa base'), km: n(x.km, 100, 'el precio por km'), minimo: n(x.minimo, 500, 'el mínimo') };
+      tar[k] = { minimo: n(x.minimo, 500, 'el precio mínimo'), incluye_km: n(x.incluye_km, 50, 'los km del mínimo'), paso: n(x.paso, 100, 'el aumento'), cada_km: n(x.cada_km, 50, 'cada cuántos km sube') };
+      if (tar[k].paso < 1 || tar[k].cada_km < 0.5 || tar[k].minimo < tar[k].paso || tar[k].minimo % tar[k].paso) falla(`En ${k}: el aumento debe ser de al menos Q1, cada al menos 0.5 km, y el mínimo un múltiplo del aumento.`);
     }
     const com = Number(b.comision);
     if (!Number.isFinite(com) || com < 0 || com > 50) falla('La comisión debe estar entre 0 y 50 %.');

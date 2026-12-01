@@ -476,3 +476,15 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .tipo-unico svg{width:40px;height:40px;flex:none}
 .tipo-unico b{font-size:15px}
 .tipo-unico small{color:var(--acero2);font-size:12.5px;margin-left:auto}
+/* compromiso con el piloto y faltas */
+.compromiso{display:flex;gap:10px;align-items:flex-start;background:rgba(241,194,90,.1);border:1px solid rgba(241,194,90,.35);border-radius:14px;padding:10px 12px}
+.compromiso svg{width:20px;height:20px;flex:none;color:#f1c25a;margin-top:2px}
+.compromiso p{font-size:12.5px;line-height:1.4;color:var(--acero3)}
+.compromiso b{color:#fff}
+.hoja-modal.comp{gap:12px}
+.comp-ic svg{width:44px;height:44px;color:#f1c25a}
+.comp-l{list-style:none;display:flex;flex-direction:column;gap:8px}
+.comp-l li{position:relative;padding-left:16px;font-size:14px;line-height:1.4;color:var(--acero3)}
+.comp-l li::before{content:"";position:absolute;left:2px;top:8px;width:6px;height:6px;border-radius:50%;background:#f1c25a}
+.comp-l b{color:#fff}
+.precio button:disabled{opacity:.35}

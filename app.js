@@ -2,10 +2,10 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.5';   // sube 0.1 en cada actualización
+const VERSION_APP = '3.6';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
-let TARIFAS = C.tarifas || { moto: { base: 8, km: 2.5, minimo: 8 }, mototaxi: { base: 8, km: 3, minimo: 10 }, auto: { base: 15, km: 5, minimo: 20 } };
+let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $('#app');
@@ -301,7 +301,9 @@ async function conBoton(btn, fn) {
   if (btn.disabled) return; const html = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="gira"></span>';
   try { await fn(); } finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = html; } }
 }
-function sugerido(tipo, km) { const t = TARIFAS[tipo] || TARIFAS.moto; return Math.max(t.minimo, Math.round(t.base + t.km * (km || 0))); }
+// tarifa por tramos: el mínimo cubre la misma zona; luego sube de Q5 en Q5 (Q10, Q15, Q20…)
+const tarifa = tipo => { const t = TARIFAS[tipo] || TARIFAS.mototaxi || {}; return t.paso ? t : { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }; };
+function sugerido(tipo, km) { const t = tarifa(tipo); return t.minimo + t.paso * Math.ceil(Math.max(0, (km || 0) - t.incluye_km) / t.cada_km); }
 
 /* ---------- instalación como app ---------- */
 let pideInstalar = null;
@@ -692,27 +694,28 @@ function vDetalle() {
   });
   const paso = $('#paso');
   const pinta = () => {
-    const sug = sugerido(P.tipo, dist);
-    if (P.oferta == null) P.oferta = sug;
+    const sug = sugerido(P.tipo, dist), T = tarifa(P.tipo);
+    if (P.oferta == null || P.oferta < T.minimo || (P.oferta - T.minimo) % T.paso) P.oferta = Math.max(sug, P.oferta == null ? 0 : T.minimo + Math.ceil(Math.max(0, P.oferta - T.minimo) / T.paso) * T.paso);
     paso.innerHTML = `
       <div class="ruta-res ruta-btn"><button id="camO"><i class="punto" style="background:#F7F8F9"></i><span>${esc(P.origen.txt)}</span></button><button id="camD"><i class="punto" style="background:var(--rojo2);border-radius:3px"></i><span>${esc(P.destino.txt)}</span></button><span class="mut peq" style="font-weight:500">${rc ? `${dist.toFixed(1)} km por calles · ${minutos(rc)}` : `Aprox. ${dist.toFixed(1)} km`}</span></div>
       ${tabsVehiculo(P.tipo)}
       <div><p class="etq">Ofrezca su tarifa · sugerido ${q(sug)}</p>
-        <div class="precio"><button id="menos" aria-label="Bajar Q1">−</button><div class="monto">${q(P.oferta)}<small>Pago en efectivo</small></div><button id="mas" aria-label="Subir Q1">+</button></div>
-        <p class="mut peq" style="margin-top:8px">${P.oferta < sug * .85 ? 'Oferta baja: puede tardar más en encontrar piloto.' : P.oferta >= sug ? 'Buena oferta: los pilotos cercanos responden más rápido.' : 'Oferta aceptable.'}</p></div>
+        <div class="precio"><button id="menos" aria-label="Bajar Q${T.paso}" ${P.oferta <= T.minimo ? 'disabled' : ''}>−</button><div class="monto">${q(P.oferta)}<small>Pago en efectivo</small></div><button id="mas" aria-label="Subir Q${T.paso}">+</button></div>
+        <p class="mut peq" style="margin-top:8px">${P.oferta < sug ? 'Por debajo de lo sugerido: puede tardar más en encontrar piloto.' : P.oferta > sug ? 'Buena oferta: los pilotos cercanos responden más rápido.' : `Precio justo para ${dist ? dist.toFixed(1) + ' km' : 'esta distancia'}. Dentro de la misma zona ${q(T.minimo)}; cruzar la ciudad desde ${q(T.minimo + T.paso)}.`}</p></div>
+      <div class="compromiso">${ic('alerta')}<p><b>El piloto sale por usted en cuanto acepte.</b> Si cancela cuando ya va en camino o no se presenta, recibe una falta: la 2.ª lo bloquea 24 h y la 3.ª suspende su cuenta.</p></div>
       <div id="err"></div>
       <button class="btn rojo" id="ok">Buscar piloto por ${q(P.oferta)}</button>`;
     $$('.tab-v', paso).forEach(b => b.onclick = () => { P.tipo = b.dataset.t; P.oferta = null; pinta(); });
-    $('#menos').onclick = () => { P.oferta = Math.max(5, P.oferta - 1); pinta(); };
-    $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + 1); pinta(); };
+    $('#menos').onclick = () => { P.oferta = Math.max(T.minimo, P.oferta - T.paso); pinta(); };
+    $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + T.paso); pinta(); };
     $('#camO').onclick = () => { P.paso = 'origen'; vPedir(); };
     $('#camD').onclick = () => { P.paso = 'destino'; vPedir(); };
-    $('#ok').onclick = () => conBoton($('#ok'), async () => {
+    $('#ok').onclick = async () => { if (!(await aceptarCompromiso())) return; conBoton($('#ok'), async () => {
       if (avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
       const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
       try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined }); S.vistos = new Set(); vOfertas(j.viaje); }
       catch (e) { if (e.codigo === 'en_curso') return render(); errorEn($('#err'), e); }
-    });
+    }); };
   };
   pinta();
 }
@@ -781,6 +784,33 @@ async function compartirSeguimiento(v) {
   const texto = `Voy en GEAdrive (${TIPOS[v.tipo].n}) con ${p.nombre || ''}, placa ${p.placa || ''}. Siga mi viaje en vivo aquí:`;
   if (navigator.share) { try { await navigator.share({ title: 'Mi viaje en GEAdrive', text: texto, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
   window.open(`https://wa.me/?text=${encodeURIComponent(texto + ' ' + url)}`, '_blank', 'noopener');
+}
+
+// La primera vez que pide un viaje, el pasajero acepta el compromiso de no dejar plantado al piloto
+function aceptarCompromiso() {
+  if (leer('geadrive.compromiso')) return Promise.resolve(true);
+  return new Promise(ok => {
+    const c = document.createElement('div'); c.className = 'cajon abajo'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Compromiso con su piloto');
+    c.innerHTML = `<div class="hoja-modal comp"><span class="comp-ic">${ic('alerta')}</span><b style="font-size:20px">Respete el tiempo de su piloto</b>
+      <p>Cuando usted acepta una oferta, el piloto deja otros viajes y sale a buscarlo. Por eso:</p>
+      <ul class="comp-l"><li><b>Cancelar es gratis solo en los primeros 3 minutos</b> después de aceptar.</li>
+        <li>Si el piloto llega y <b>usted no aparece en 5 minutos</b>, el viaje se cancela.</li>
+        <li>Cada vez cuenta como <b>una falta</b>: la 1.ª es un aviso, con la 2.ª en 30 días <b>no podrá usar GEAdrive por 24 horas</b> y con la 3.ª <b>su cuenta se suspende</b>.</li></ul>
+      <button class="btn rojo" id="cs">Entendido, me comprometo</button><button class="btn borde peq" id="cn">Ahora no</button></div>`;
+    document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+    const fin = r => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); ok(r); };
+    $('#cs', c).onclick = () => { guardar('geadrive.compromiso', Date.now()); fin(true); };
+    $('#cn', c).onclick = () => fin(false);
+  });
+}
+// ¿cancelar ahora cuenta como falta? (mismas reglas que el servidor)
+const cancelaTarde = v => v.estado === 'llego' || (v.estado === 'aceptado' && v.aceptado_ts && Date.now() - v.aceptado_ts > 3 * 60000);
+function avisoFalta(f) {
+  if (!f) return;
+  const c = document.createElement('div'); c.className = 'cajon abajo'; c.setAttribute('role', 'alertdialog');
+  c.innerHTML = `<div class="hoja-modal comp"><span class="comp-ic">${ic('alerta')}</span><b style="font-size:20px">${f.faltas >= 3 ? 'Cuenta suspendida' : f.faltas === 2 ? 'Segunda falta' : 'Recibió una falta'}</b><p>${esc(f.mensaje)}</p><button class="btn rojo" id="ok">Entendido</button></div>`;
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  $('#ok', c).onclick = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
 }
 
 /* ---------- mensajes y llamadas dentro de la app (pasajero ↔ piloto) ---------- */
@@ -1029,11 +1059,11 @@ function vViajePas(v) {
     e => { if ($('#comp')) $('#comp').textContent = e && e.code === 1 ? 'Permita la ubicación en el navegador para que su piloto lo encuentre más fácil.' : ''; });
   cada(5000, async () => {
     try { const j = await api('GET', '/api/viajes/' + v.id); const x = j.viaje;
-      if (x.estado !== v.estado) { if (x.estado === 'llego') alertar(); if (x.estado === 'cancelado') toast('El piloto canceló el viaje. Puede pedir otro.', 5000); return render(); }
+      if (x.estado !== v.estado) { if (x.estado === 'llego') alertar(); if (x.estado === 'cancelado') { if (x.cancelado_por === 'no_presento') { toast('El piloto lo esperó 5 minutos y canceló el viaje.', 6000); api('GET', '/api/faltas').then(f => f.faltas && avisoFalta({ ...f, mensaje: f.faltas >= 2 ? 'Recibió una falta por no presentarse. Con 2 faltas en 30 días no puede usar GEAdrive por 24 horas; con 3, su cuenta se suspende.' : 'Recibió una falta por no presentarse. Es un aviso: a la 2.ª en 30 días no podrá usar GEAdrive por 24 horas.' })).catch(() => {}); } else toast('El piloto canceló el viaje. Puede pedir otro.', 5000); } return render(); }
       actualizar(x);
     } catch {}
   });
-  $('#can') && ($('#can').onclick = () => { if (!confirmar('¿Cancelar este viaje?')) return; conBoton($('#can'), async () => { try { await api('POST', `/api/viajes/${v.id}/cancelar`); toast('Viaje cancelado.'); render(); } catch (e) { errorEn($('#err'), e); } }); });
+  $('#can') && ($('#can').onclick = () => { if (!confirmar(cancelaTarde(v) ? 'Su piloto ya va en camino (o ya llegó). Si cancela ahora recibirá una FALTA: la 2.ª lo bloquea 24 horas y la 3.ª suspende su cuenta.\n\n¿Cancelar de todos modos?' : '¿Cancelar este viaje? Todavía es gratis (primeros 3 minutos).')) return; conBoton($('#can'), async () => { try { const j = await api('POST', `/api/viajes/${v.id}/cancelar`); toast('Viaje cancelado.'); render(); avisoFalta(j.falta); } catch (e) { errorEn($('#err'), e); } }); });
 }
 function confirmar(m) { try { return window.confirm(m); } catch { return true; } }
 
@@ -1475,7 +1505,7 @@ async function vPiloto() {
         <div class="fila"><div style="flex:1;min-width:0"><b>${esc(s.pasajero)}</b><div class="peq gris">${s.km_a_origen != null ? `A ${s.km_a_origen} km de usted · ` : ''}viaje de ${s.distancia_km} km</div></div><div class="of">${q(s.oferta)}</div></div>
         <div class="ruta-res"><span><i class="punto" style="background:#141517"></i>${esc(s.origen.txt)}</span><span><i class="punto" style="background:#B3201F;border-radius:3px"></i>${esc(s.destino.txt)}</span></div>
         ${ofrecido ? `<div class="buscando" style="background:#E4E7EA;color:#141517"><span class="pulso"></span>Ofreció ${q(s.mi_oferta.monto)}. Esperando al pasajero…</div>` : `
-        <div><div class="peq gris" style="margin-bottom:6px;font-weight:600">Contraoferta</div><div class="contra">${[2, 5, 10].map(x => `<button data-m="${s.oferta + x}">${q(s.oferta + x)}</button>`).join('')}</div></div>
+        <div><div class="peq gris" style="margin-bottom:6px;font-weight:600">Contraoferta</div><div class="contra">${[1, 2, 3].map(x => s.oferta + x * tarifa(s.tipo).paso).map(m => `<button data-m="${m}">${q(m)}</button>`).join('')}</div></div>
         <button class="btn rojo peq" data-m="${s.oferta}">Aceptar ${q(s.oferta)}</button>`}
         <a class="btn borde peq" href="${navegarA(s.origen.lat, s.origen.lng)}" target="_blank" rel="noopener">${ic('navegar')}Ver punto de partida en Google Maps</a>
       </div>`;
@@ -1518,9 +1548,18 @@ function vViajePil(v) {
       ${v.estado === 'en_viaje' ? '<button class="btn verde" id="fin">Terminar viaje</button>' : ''}
       <div id="err"></div>
       ${botonesCom()}
+      ${v.estado === 'llego' ? '<button class="btn borde peq" id="nopres" disabled>El pasajero no se presentó</button>' : ''}
       ${v.estado !== 'en_viaje' ? '<button class="btn borde peq" id="can">Cancelar viaje</button>' : ''}
     </div></div></div>${navC('piloto')}</section>`;
   iniciarCom(v, { nombre: pa.nombre, telefono: pa.telefono }, 'piloto');
+  // tras 5 min de espera en el punto de recogida, el piloto puede liberar el viaje sin falta (la falta es para el pasajero)
+  if ($('#nopres')) {
+    const np = $('#nopres'), lista = () => v.llego_ts + 5 * 60000 - Date.now();
+    const tic = () => { const r = lista(); np.disabled = r > 0; np.textContent = r > 0 ? `El pasajero no se presentó (espere ${Math.floor(r / 60000)}:${String(Math.ceil(r / 1000) % 60).padStart(2, '0')})` : 'El pasajero no se presentó'; };
+    tic(); cada(1000, tic);
+    np.onclick = () => { if (!confirmar('¿Esperó 5 minutos y el pasajero no apareció? El viaje se cancela sin falta para usted y el pasajero recibe una falta. Llámelo antes por la app.')) return;
+      conBoton(np, async () => { try { await api('POST', `/api/viajes/${v.id}/no_se_presento`); toast('Viaje liberado. Ya puede recibir otras solicitudes.', 4500); render(); } catch (e) { errorEn($('#err'), e); } }); };
+  }
   const m = crearMapa($('#mapa'));
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
   if (m) { marcar(m, o, 'pin-o', 18); marcar(m, d, 'pin-d', 18); window._marcaYo = S.ultimaUbic ? marcar(m, S.ultimaUbic, 'pin-p', 22) : null; encuadrar(m, [v.estado === 'en_viaje' ? null : o, d, S.ultimaUbic]); }
@@ -1543,7 +1582,7 @@ function vViajePil(v) {
   $('#llegue') && ($('#llegue').onclick = () => conBoton($('#llegue'), async () => { try { const j = await paso('llego'); vViajePil(j.viaje); } catch (e) { errorEn($('#err'), e); } }));
   $('#ini') && ($('#ini').onclick = () => conBoton($('#ini'), async () => { try { const j = await paso('en_viaje', { codigo: $('#c').value }); vViajePil(j.viaje); } catch (e) { errorEn($('#err'), e); } }));
   $('#fin') && ($('#fin').onclick = () => { if (!confirmar(`¿Terminar el viaje? Cobre ${q(v.precio_final)} en efectivo.`)) return; conBoton($('#fin'), async () => { try { await paso('completado'); toast(`Viaje terminado. Cobre ${q(v.precio_final)} en efectivo.`, 6000); render(); } catch (e) { errorEn($('#err'), e); } }); });
-  $('#can') && ($('#can').onclick = () => { if (!confirmar('¿Cancelar este viaje? Úselo solo si no puede llegar o el pasajero no aparece.')) return; conBoton($('#can'), async () => { try { await api('POST', `/api/viajes/${v.id}/cancelar`); toast('Viaje cancelado.'); render(); } catch (e) { errorEn($('#err'), e); } }); });
+  $('#can') && ($('#can').onclick = () => { if (!confirmar(cancelaTarde(v) ? 'El pasajero ya lo está esperando. Cancelar ahora cuenta como FALTA para usted (2.ª: bloqueo 24 h; 3.ª: cuenta suspendida). Si el pasajero no aparece, espere 5 min y use «El pasajero no se presentó».\n\n¿Cancelar de todos modos?' : '¿Cancelar este viaje? Úselo solo si no puede llegar.')) return; conBoton($('#can'), async () => { try { const jc = await api('POST', `/api/viajes/${v.id}/cancelar`); avisoFalta(jc.falta); toast('Viaje cancelado.'); render(); } catch (e) { errorEn($('#err'), e); } }); });
   cada(6000, async () => { try { const j = await api('GET', '/api/viajes/' + v.id); if (j.viaje.estado !== v.estado && j.viaje.estado === 'cancelado') { toast('El pasajero canceló el viaje.', 5000); alertar(); return render(); } posPas(j.viaje); } catch {} });
 }
 

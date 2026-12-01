@@ -99,7 +99,7 @@ h1{font-size:20px;font-weight:800;line-height:1.2}
       llego: v.llego_ts ? `Llegó al punto de recogida a las ${hora(v.llego_ts)}` : '',
       en_viaje: v.inicio_ts ? `Subió a las ${hora(v.inicio_ts)}` : '',
       completado: v.fin_ts ? `Llegó a las ${hora(v.fin_ts)}` : '',
-      cancelado: v.cancelado_por === 'piloto' ? 'El piloto canceló. El pasajero puede pedir otro viaje.' : 'El pasajero canceló el viaje.'
+      cancelado: v.cancelado_por === 'piloto' ? 'El piloto canceló. El pasajero puede pedir otro viaje.' : v.cancelado_por === 'no_presento' ? 'El pasajero no llegó al punto de recogida.' : 'El pasajero canceló el viaje.'
     }[v.estado] || '';
     $('tit').textContent = tit; $('sub').textContent = sub;
     const k = PASOS.indexOf(v.estado);
