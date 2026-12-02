@@ -175,8 +175,15 @@ public class Principal extends Activity {
 
     /** Regreso de «Continuar con Google»: geadrive://google?credential=... */
     private boolean recibirGoogle(Uri d) {
-        if (d == null || !"geadrive".equals(d.getScheme()) || !"google".equals(d.getHost())) return false;
-        String c = d.getQueryParameter("credential");
+        if (d == null) return false;
+        String c = null;
+        if ("https".equals(d.getScheme()) && HOST.equals(d.getHost()) && d.getPath() != null && d.getPath().startsWith("/google/volver")) {
+            // regreso por enlace verificado: https://gea-drive.github.io/google/volver/#id_token=...
+            String f = d.getFragment();
+            if (f != null) for (String par : f.split("&")) if (par.startsWith("id_token=")) c = par.substring(9);
+        } else if ("geadrive".equals(d.getScheme()) && "google".equals(d.getHost())) {
+            c = d.getQueryParameter("credential");
+        } else return false;
         if (c != null && c.length() > 100 && c.length() < 8000 && c.matches("[A-Za-z0-9._-]+")) credencialPendiente = c;
         return true;
     }

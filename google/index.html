@@ -5,36 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#141517">
 <title>Continuar con Google · GEAdrive</title>
-<style>
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#141517;color:#fff;font:16px/1.4 system-ui,sans-serif;text-align:center;padding:24px}
-img{width:84px;height:84px;border-radius:20px}
-p{margin:0;color:#b9bcc2;max-width:320px}
-#g{min-height:44px}
-</style>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#141517;color:#b9bcc2;font:16px system-ui,sans-serif;text-align:center;padding:24px}</style>
 </head>
 <body>
-<img src="../icon-192.png" alt="GEAdrive">
-<h2 style="margin:0">Ingresar a GEAdrive</h2>
-<p id="msg">Elija su cuenta de Google. Después volverá a la app automáticamente.</p>
-<div id="g"></div>
+<p id="msg">Abriendo Google…</p>
 <script src="../config.js?v=5"></script>
 <script>
 (function(){
   var C = window.GEA_DRIVE || {};
-  var msg = document.getElementById('msg');
-  function volver(cred){
-    msg.textContent = 'Listo. Regresando a GEAdrive…';
-    location.href = 'geadrive://google?credential=' + encodeURIComponent(cred);
-    setTimeout(function(){ msg.textContent = 'Si la app no se abrió, vuelva a GEAdrive y toque «Continuar con Google» otra vez.'; }, 4000);
-  }
-  function pintar(){
-    google.accounts.id.initialize({ client_id: C.google, callback: function(r){ volver(r.credential); }, ux_mode: 'popup' });
-    google.accounts.id.renderButton(document.getElementById('g'), { theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', width: 300, locale: 'es' });
-  }
-  if (!C.google) { msg.textContent = 'El ingreso con Google no está disponible.'; return; }
-  var sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = pintar;
-  sc.onerror = function(){ msg.textContent = 'No se pudo cargar Google. Revise su conexión.'; };
-  document.head.appendChild(sc);
+  if (!C.google) { document.getElementById('msg').textContent = 'El ingreso con Google no está disponible.'; return; }
+  var a = new Uint8Array(16); crypto.getRandomValues(a);
+  var nonce = Array.prototype.map.call(a, function(x){ return x.toString(16).padStart(2,'0'); }).join('');
+  var u = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + encodeURIComponent(C.google)
+    + '&redirect_uri=' + encodeURIComponent('https://gea-drive.github.io/google/volver/')
+    + '&response_type=id_token&scope=' + encodeURIComponent('openid email profile')
+    + '&nonce=' + nonce + '&prompt=select_account&hl=es';
+  location.replace(u);
 })();
 </script>
 </body>

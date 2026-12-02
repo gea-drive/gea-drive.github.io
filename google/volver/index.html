@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141517">
+<title>Volver a GEAdrive</title>
+<style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#141517;color:#b9bcc2;font:16px system-ui,sans-serif;text-align:center;padding:24px}a{background:#D73A2E;color:#fff;padding:14px 26px;border-radius:30px;text-decoration:none;font-weight:600}</style>
+</head>
+<body>
+<p id="msg">Regresando a GEAdrive…</p>
+<a id="ab" href="#" hidden>Abrir GEAdrive</a>
+<script>
+(function(){
+  var h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  var t = h.get('id_token');
+  if (!t) { document.getElementById('msg').textContent = 'No se pudo completar el ingreso con Google. Vuelva a GEAdrive e intente de nuevo.'; return; }
+  var url = 'geadrive://google?credential=' + encodeURIComponent(t);
+  var ab = document.getElementById('ab'); ab.href = url;
+  setTimeout(function(){ document.getElementById('msg').textContent = 'Si la app no se abrió sola, toque el botón.'; ab.hidden = false; }, 2500);
+  location.href = url;
+})();
+</script>
+</body>
+</html>
