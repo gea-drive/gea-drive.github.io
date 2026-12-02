@@ -1,13 +1,13 @@
 {
-  "version": "5.0",
+  "version": "5.1.0.0",
   "fecha": "2026-12-02",
   "apk_minima": "4.4",
   "cambios": [
-    "Diseño nuevo: modo claro y oscuro, botones negros y letras grandes",
-    "Barra inferior flotante: Inicio, Opciones, Actividad y Cuenta",
-    "Menú de cuenta completo: Billetera, Ayuda, Seguridad, Ofertas, Ajustes, Bandeja de entrada, Familia y Contactos",
-    "Configuración con Casa, Trabajo, Apariencia, Accesibilidad, Privacidad y datos de factura",
-    "Centro de seguridad con contactos de emergencia y envío de su ubicación por WhatsApp",
-    "Ayuda con temas y guías comunitarias; GEAdrive para Empresas y Departamento Legal"
+    "Mapa propio de Retalhuleu: más fluido, con modo oscuro y sin depender de servidores de terceros",
+    "Buscador instantáneo de lugares, colonias, aldeas y calles",
+    "Rutas por calles calculadas en el teléfono, en milésimas de segundo",
+    "El vehículo del piloto se desliza en el mapa y mira hacia donde avanza",
+    "App: barra superior del color del tema, portada al abrir y registro de errores",
+    "Pilotos: la alarma de solicitudes llega al instante por Firebase y gasta menos datos"
   ]
 }

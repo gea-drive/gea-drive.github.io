@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.1.0.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -18,6 +18,19 @@ const primerNombre = n => String(n || '').trim().split(/\s+/)[0];
 const leer = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const guardar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const S = { sesion: leer('geadrive.sesion'), pedido: null, online: false, geoWatch: null, ultimaUbic: null, ultimoEnvio: 0, vistos: new Set() };
+
+/* ---------- registro de errores: Firebase Crashlytics (app) y servidor ---------- */
+const erroresVistos = new Set();
+function reportarError(msg, donde) {
+  const t = String(msg || '').slice(0, 300);
+  if (!t || /ResizeObserver|Script error|Failed to fetch|NetworkError|Load failed|AbortError|cancel/i.test(t)) return;
+  if (erroresVistos.size >= 5 || erroresVistos.has(t)) return;
+  erroresVistos.add(t);
+  try { window.GEAnativo && GEAnativo.error && GEAnativo.error(`${t} @ ${donde || ''} · v${VERSION_APP}`); } catch {}
+  try { if (API) fetch(API + '/api/errores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ m: t, d: String(donde || '').slice(0, 200), v: VERSION_APP, r: location.hash.slice(0, 60), a: /GEAdriveApp/.test(navigator.userAgent) ? 'app' : 'web' }) }).catch(() => {}); } catch {}
+}
+window.addEventListener('error', e => reportarError(e.message, `${String(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', e => reportarError(e.reason && (e.reason.message || e.reason), 'promesa'));
 
 /* ---------- íconos ---------- */
 const I = {
@@ -135,7 +148,7 @@ function cerrarSesion(avisar = true) {
   detenerGeo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
   location.hash = '#/'; render();
 }
-function guardarSesion(token, usuario) { S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); }
+function guardarSesion(token, usuario) { S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(usuario.id); } catch {} }
 // App Android nativa: registra este teléfono para recibir avisos y llamadas aunque la app esté cerrada
 async function registrarFcm(intento = 0) {
   try {
@@ -251,28 +264,24 @@ async function quitarAvisos() {
   try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) { await api('POST', '/api/push/quitar', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch {}
 }
 
-/* ---------- ruta por calles (servicio OSRM gratuito; si falla, línea recta) ---------- */
-const RUTEO = String(C.rutas ?? 'https://router.project-osrm.org').replace(/\/+$/, '');
+/* ---------- ruta por calles: calculada en el teléfono con la red propia (mapa.js); si falla, línea recta ---------- */
 const RUTAS = new Map();
 async function rutaCalles(a, b) {
-  if (!RUTEO || !a || !b) return null;
+  if (!a || !b || !window.GEAmapa) return null;
   const k = [a, b].map(p => p[0].toFixed(4) + ',' + p[1].toFixed(4)).join(';');
   if (RUTAS.has(k)) return RUTAS.get(k);
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
   try {
-    const r = await fetch(`${RUTEO}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`, { signal: ctl.signal });
-    const x = (await r.json()).routes?.[0];
-    if (!x || !x.geometry) return null;
-    const res = { km: x.distance / 1000, min: x.duration / 60, linea: x.geometry.coordinates.map(c => [c[1], c[0]]) };
+    const res = await GEAmapa.ruta(a, b);
+    if (!res) return null;
     if (RUTAS.size > 50) RUTAS.clear();
     RUTAS.set(k, res);
     return res;
-  } catch { return null; } finally { clearTimeout(t); }
+  } catch { return null; }
 }
 const enMin = n => n < 2 ? 'menos de 2 min' : `unos ${n} min`;
 const minutos = r => enMin(Math.round(r.min * 1.15)); // margen por tráfico y paradas
 // Dibuja la ruta en el mapa y la vuelve a calcular solo si el punto de salida se movió más de 150 m o pasó 1 minuto
-function trazador(m, color = '#D73A2E') {
+function trazador(m, color) {
   const st = { capa: null, a: null, b: null, ts: 0, r: null };
   return async (a, b) => {
     if (!m || !a || !b) return st.r;
@@ -282,7 +291,7 @@ function trazador(m, color = '#D73A2E') {
     const r = await rutaCalles(a, b);
     if (!mapas.includes(m)) return r;
     if (st.capa) st.capa.remove();
-    st.capa = r ? L.polyline(r.linea, { color, weight: 5, opacity: .85 }).addTo(m) : L.polyline([a, b], { color, weight: 4, dashArray: '6 8' }).addTo(m);
+    st.capa = r ? m.linea(r.linea, { color, ancho: 5 }) : m.linea([a, b], { color, ancho: 4, punteada: true });
     st.r = r;
     return r;
   };
@@ -290,21 +299,21 @@ function trazador(m, color = '#D73A2E') {
 const kmEntre = (a, b) => { const R = 6371, r = Math.PI / 180, da = (b[0] - a[0]) * r, dob = (b[1] - a[1]) * r; const h = Math.sin(da / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dob / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const navegarA = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
 
-/* ---------- mapa (Leaflet + OpenStreetMap) ---------- */
+/* ---------- mapa propio (mapa.js: MapLibre con datos de Retalhuleu; Leaflet si el teléfono no tiene WebGL) ---------- */
 function crearMapa(caja, { centro = CENTRO, zoom = 15, mira = false } = {}) {
-  if (!window.L) { caja.insertAdjacentHTML('beforeend', '<div class="mapa-falla">No se pudo cargar el mapa. Revise su conexión y vuelva a abrir la app.</div>'); return null; }
-  const div = document.createElement('div'); div.style.cssText = 'position:absolute;inset:0'; caja.prepend(div);
-  const m = L.map(div, { zoomControl: false, attributionControl: true }).setView(centro, zoom);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-  m.attributionControl.setPrefix(false);
+  if (!window.GEAmapa) { caja.insertAdjacentHTML('beforeend', '<div class="mapa-falla">No se pudo cargar el mapa. Revise su conexión y vuelva a abrir la app.</div>'); return null; }
+  const m = GEAmapa.crear(caja, { centro, zoom });
   if (mira) caja.insertAdjacentHTML('beforeend', `<div class="mira"><svg viewBox="0 0 24 24">${I.mira}</svg></div>`);
   mapas.push(m);
-  setTimeout(() => m.invalidateSize(), 60);
   return m;
 }
-const icono = (cls, t = 18) => window.L ? L.divIcon({ className: '', html: `<div class="${cls}" style="width:${t}px;height:${t}px"></div>`, iconSize: [t, t], iconAnchor: [t / 2, t / 2] }) : null;
-function marcar(m, latlng, cls, t) { return m ? L.marker(latlng, { icon: icono(cls, t), interactive: false }).addTo(m) : null; }
-function encuadrar(m, puntos) { if (!m) return; const p = puntos.filter(Boolean); if (p.length === 1) m.setView(p[0], 16); else if (p.length) m.fitBounds(L.latLngBounds(p), { padding: [48, 48], maxZoom: 16 }); }
+// pin-p = vehículo del piloto: se desliza suave y mira hacia donde avanza
+function marcar(m, latlng, cls, t = 18, tipo) {
+  if (!m || !latlng) return null;
+  if (cls === 'pin-p') return m.marca(latlng, `<div class="veh">${icV(TIPOS[tipo]?.ic || TIPOS[S.sesion?.usuario?.tipo]?.ic || 'mototaxi')}</div>`, { rotar: true, animar: true, z: 3 });
+  return m.marca(latlng, `<div class="${cls}" style="width:${t}px;height:${t}px"></div>`, { animar: cls === 'pin-yo', z: cls === 'pin-yo' ? 2 : 1 });
+}
+function encuadrar(m, puntos) { if (m) m.encuadrar(puntos.filter(Boolean)); }
 /* ---------- plantillas ---------- */
 const botonMenu = () => `<button class="menu-btn" data-menu aria-label="Abrir menú">${ic('menu')}</button>`;
 const cab = (t, atras) => `<header class="cab">${atras != null ? `<a class="atras" href="#/${atras}" aria-label="Atrás">${ic('atras')}</a>` : S.sesion ? '' : '<img class="logo" src="emblema.webp" alt="" width="34" height="34">'}<h1>${t}</h1></header>`;
@@ -711,26 +720,21 @@ function vFalla(e, nav = '') {
 let geoT, geoCtrl;
 function direccionDe(lat, lng, listo) {
   clearTimeout(geoT);
+  const n = ++direccionDe.n;
   geoT = setTimeout(async () => {
-    try {
-      geoCtrl?.abort(); geoCtrl = new AbortController();
-      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&accept-language=es`, { signal: geoCtrl.signal });
-      const j = await r.json(), a = j.address || {};
-      listo([j.name || [a.road, a.house_number].filter(Boolean).join(' '), a.neighbourhood || a.suburb || a.quarter || a.village || a.town].filter(Boolean).join(', ').slice(0, 110) || 'Punto en el mapa');
-    } catch (e) { if (e.name !== 'AbortError') listo('Punto en el mapa'); }
-  }, 650);
+    let t = '';
+    try { t = await GEAmapa.direccion(lat, lng); } catch {}
+    if (n === direccionDe.n) listo(t || 'Punto en el mapa');
+  }, 250);
 }
+direccionDe.n = 0;
 let busT;
-function buscarLugar(q, listo) {
+function buscarLugar(q, listo, cerca) {
   clearTimeout(busT);
-  if (q.trim().length < 3) return listo(null);
+  if (q.trim().length < 2) return listo(null);
   busT = setTimeout(async () => {
-    try {
-      const c = CENTRO, vb = [c[1] - .35, c[0] + .3, c[1] + .35, c[0] - .3].join(',');
-      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&countrycodes=gt&viewbox=${vb}&bounded=1&limit=6&accept-language=es`);
-      listo((await r.json()).map(x => ({ txt: x.name || x.display_name.split(',')[0], sub: x.display_name.split(',').slice(1, 3).join(',').trim(), lat: +x.lat, lng: +x.lon })));
-    } catch { listo([]); }
-  }, 600);
+    try { listo(await GEAmapa.buscar(q, cerca || CENTRO)); } catch { listo([]); }
+  }, 120);
 }
 const tabsVehiculo = sel => tiposOn().length === 1 ? (([k, t]) => `<div class="tipo-unico">${icV(t.ic)}<b>${t.n}</b><small>${/pasajero/.test(t.d) ? t.d : t.d + ' pasajeros'}</small></div>`)(tiposOn()[0]) : `<div class="tabs-v" role="tablist">${tiposOn().map(([k, t]) => `<button type="button" role="tab" aria-selected="${sel === k}" class="tab-v ${sel === k ? 'on' : ''}" data-t="${k}">${icV(t.ic)}<b>${t.n}</b></button>`).join('')}</div>`;
 function editarReferencia(titulo, valor, guardarTxt) {
@@ -839,7 +843,7 @@ function vPedir() {
     res.hidden = false;
     res.innerHTML = l.length ? l.map((x, i) => `<button data-i="${i}">${ic('pin')}<span><b>${esc(x.txt)}</b><small>${esc(x.sub)}</small></span></button>`).join('') : '<p class="mut peq" style="padding:14px">Sin resultados. Mueva el mapa hasta el lugar.</p>';
     $$('button', res).forEach(b => b.onclick = () => { const x = l[+b.dataset.i]; res.hidden = true; bus.value = ''; bus.blur(); editado = true; ponerTxt(x.txt.slice(0, 110)); m && m.setView([x.lat, x.lng], 17); });
-  });
+  }, m ? [m.getCenter().lat, m.getCenter().lng] : null);
   $('#ok').onclick = () => {
     if (!m) return errorEn($('#err'), 'El mapa no cargó. Revise su conexión.');
     const pt = fijar();
@@ -1217,7 +1221,7 @@ function vViajePas(v) {
   if (m) { marcar(m, o, 'pin-o', 18); marcar(m, d, 'pin-d', 18); }
   const ruta = trazador(m);
   const llPil = x => { const u = x.piloto?.ubicacion; return u ? [u.lat, u.lng] : null; };
-  const posPil = x => { const ll = llPil(x); if (!m || !ll) return; if (mp) mp.setLatLng(ll); else mp = marcar(m, ll, 'pin-p', 22); };
+  const posPil = x => { const ll = llPil(x); if (!m || !ll) return; if (mp) mp.setLatLng(ll); else mp = marcar(m, ll, 'pin-p', 22, v.tipo); };
   // en camino: ruta del piloto al punto de partida; en viaje: desde donde va el pasajero (o el piloto) hasta el destino
   const actualizar = async x => {
     posPil(x);
@@ -1817,9 +1821,12 @@ function aplicarVista() {
   d.dataset.t = osc ? 'oscuro' : 'claro';
   [['grande', 'g'], ['simple', 's'], ['contraste', 'c'], ['quieto', 'm']].forEach(([k, a]) => { if (flag(k)) d.dataset[a] = '1'; else delete d.dataset[a]; });
   const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = osc ? '#1b1b1b' : '#ffffff';
+  // en la app instalada, las barras del sistema toman el mismo color
+  try { window.GEAnativo && GEAnativo.tema && GEAnativo.tema(osc ? 'oscuro' : 'claro'); } catch {}
 }
 aplicarVista();
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', aplicarVista); } catch {}
+if (S.sesion) { setTimeout(() => { try { window.GEAmapa && GEAmapa.precargar(); } catch {} }, 600); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(S.sesion.usuario.id); } catch {} }
 if (S.sesion) fetch('novedades.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(n => { if (n) S.nov = n; }).catch(() => {});
 
 const bandejaNueva = () => { const l = leer('gd.bandeja') || {}, u = S.sesion && S.sesion.usuario; return !!(S.nov && l.nov !== S.nov.version) || !!(C.promo && u && !u.promo && !l.promo); };

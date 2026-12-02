@@ -656,3 +656,14 @@ input[type=date].inp{color-scheme:inherit}
 .av{color:#fff}
 
 .li>.av{flex:none}
+
+/* ===== v5.1: mapa propio (MapLibre) ===== */
+.marca-mapa{line-height:0;pointer-events:none}
+.veh{width:42px;height:42px;border-radius:50%;background:#fff;box-shadow:0 3px 10px rgba(0,0,0,.3);display:grid;place-items:center;border:1px solid rgba(0,0,0,.08)}
+.veh svg{width:30px;height:30px;stroke:#111;fill:none;transition:transform .35s}
+.marca-mapa.izq .veh svg{transform:scaleX(-1)}
+.mapa-caja .maplibregl-map{font-family:inherit}
+.maplibregl-ctrl-attrib{font-size:10px!important}
+.maplibregl-ctrl-bottom-right{bottom:auto!important;top:calc(70px + var(--sat))}
+.pant-mapa .maplibregl-ctrl-bottom-right{top:calc(76px + var(--sat))}
+.tipo-unico svg{stroke:currentColor;fill:none}

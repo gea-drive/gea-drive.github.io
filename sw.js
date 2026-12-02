@@ -1,12 +1,20 @@
 // GEAdrive · service worker: la app abre rápido y funciona aunque la señal sea débil.
 // Nunca guarda respuestas del servidor (viajes, sesiones) ni del mapa.
-const V = 'geadrive-47';
-const BASE = ['./', 'index.html', 'app.css?v=23', 'app.js?v=44', 'config.js?v=5', 'emblema.webp', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'fonts/Montserrat-var.woff', 'manifest.webmanifest', 'sonido-inicio.mp3', 'badge-96.png'];
+const V = 'geadrive-48';
+const VM = 'geadrive-mapa-1';   // librerías y datos del mapa: se conservan entre versiones de la app
+const BASE = ['./', 'index.html', 'app.css?v=24', 'app.js?v=45', 'mapa.js?v=1', 'config.js?v=5', 'emblema.webp', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'fonts/Montserrat-var.woff', 'manifest.webmanifest', 'sonido-inicio.mp3', 'badge-96.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== VM).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/admin')) return;
+  // el mapa se lee por partes (Range): lo atiende el navegador directamente
+  if (u.pathname.endsWith('.pmtiles') || e.request.headers.has('range')) return;
+  // librerías y datos del mapa: no cambian sin cambiar su dirección, se guardan la primera vez
+  if (u.pathname.startsWith('/vendor/') || u.pathname.startsWith('/mapa/')) {
+    e.respondWith(caches.open(VM).then(c => c.match(e.request).then(r => r || fetch(e.request).then(x => { if (x.ok && x.status === 200) c.put(e.request, x.clone()); return x; }))));
+    return;
+  }
   e.respondWith(fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); caches.open(V).then(x => x.put(e.request, c)); } return r; }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html'))));
 });
 

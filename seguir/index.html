@@ -10,14 +10,13 @@
 <meta property="og:description" content="Vea en el mapa, en tiempo real, por dónde va el viaje.">
 <meta property="og:image" content="https://gea-drive.github.io/og.jpg">
 <link rel="icon" href="../icon-192.png">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <style>
 @font-face{font-family:"Montserrat";src:url(../fonts/Montserrat-var.woff) format("woff");font-weight:100 900;font-display:swap}
 :root{--fondo:#141517;--panel:#1E2024;--borde:#2A2D33;--txt:#F7F8F9;--mut:#9AA1A9;--rojo:#B3201F;--rojo2:#D73A2E;--verde:#2FBF71}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:var(--fondo);color:var(--txt);font-family:Montserrat,system-ui,sans-serif}
 body{display:flex;flex-direction:column}
-#mapa{flex:1;min-height:45vh;background:#1b1d21}
+#mapa{flex:1;min-height:45vh;background:#1b1d21;position:relative}
 .sup{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;z-index:500;display:flex;align-items:center;gap:10px;background:rgba(20,21,23,.92);border-radius:16px;padding:10px 14px;box-shadow:0 6px 18px rgba(0,0,0,.4)}
 .sup img{width:34px;height:34px;border-radius:9px;flex:none}
 .sup b{display:block;font-size:15px}.sup span{font-size:12.5px;color:var(--mut)}
@@ -62,7 +61,8 @@ h1{font-size:20px;font-weight:800;line-height:1.2}
   <p class="nota">Este enlace lo compartió el pasajero. Se actualiza solo cada 5 segundos y deja de funcionar 30 minutos después de terminar el viaje.</p>
 </div>
 <div class="fin" id="fin"><div><img src="../icon-192.png" alt=""><h1 id="fint"></h1><p id="finp"></p><a href="../instalar/">Conocer GEAdrive</a></div></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>document.documentElement.dataset.t = "oscuro";</script>
+<script src="../mapa.js?v=1"></script>
 <script src="../config.js?v=5"></script>
 <script>
 (function () {
@@ -78,13 +78,13 @@ h1{font-size:20px;font-weight:800;line-height:1.2}
   if (!token) { terminar('Enlace incompleto', 'Pídale a la persona que le vuelva a enviar el enlace del viaje.'); return; }
 
   let m = null, mp = null, linea = null, guia = null, encuadrado = false;
-  const icono = (cls, t) => L.divIcon({ className: '', html: `<div class="pin ${cls}" style="width:${t}px;height:${t}px"></div>`, iconSize: [t, t], iconAnchor: [t / 2, t / 2] });
+  const pin = (cls, t) => `<div class="pin ${cls}" style="width:${t}px;height:${t}px"></div>`;
+  // mapa propio de GEAdrive (mapa.js): sin servidores de mapas externos
   function mapa(v) {
-    if (m || !window.L) return;
-    m = L.map($('mapa'), { zoomControl: false, attributionControl: true }).setView([v.origen.lat, v.origen.lng], 15);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
-    L.marker([v.origen.lat, v.origen.lng], { icon: icono('pin-o', 18), interactive: false }).addTo(m);
-    L.marker([v.destino.lat, v.destino.lng], { icon: icono('pin-d', 18), interactive: false }).addTo(m);
+    if (m || !window.GEAmapa) return;
+    m = GEAmapa.crear($('mapa'), { centro: [v.origen.lat, v.origen.lng], zoom: 15 });
+    m.marca([v.origen.lat, v.origen.lng], pin('pin-o', 18), { z: 1 });
+    m.marca([v.destino.lat, v.destino.lng], pin('pin-d', 18), { z: 1 });
   }
   function pintar(v) {
     try { mapa(v); } catch (e) { console.error('mapa', e); }
@@ -117,15 +117,15 @@ h1{font-size:20px;font-weight:800;line-height:1.2}
     $('vivo').lastElementChild.textContent = !activo ? 'Terminado' : fresco ? 'En vivo' : p.ubicacion ? `Hace ${Math.round((v.ahora - p.ubicacion.ts) / 60000)} min` : 'Sin señal';
     if (!m) return;
     try {
-    if (ubic) { if (mp) mp.setLatLng(ubic); else mp = L.marker(ubic, { icon: icono('pin-p', 22), interactive: false, zIndexOffset: 500 }).addTo(m); }
-    if (v.recorrido && v.recorrido.length > 1) { if (linea) linea.setLatLngs(v.recorrido); else linea = L.polyline(v.recorrido, { color: '#2FBF71', weight: 5, opacity: .9 }).addTo(m); }
+    if (ubic) { if (mp) mp.setLatLng(ubic); else mp = m.marca(ubic, pin('pin-p', 22), { animar: true, z: 3 }); }
+    if (v.recorrido && v.recorrido.length > 1) { if (linea) linea.setLatLngs(v.recorrido); else linea = m.linea(v.recorrido, { color: '#2FBF71', ancho: 5 }); }
     const meta = v.estado === 'en_viaje' ? [v.destino.lat, v.destino.lng] : [v.origen.lat, v.origen.lng];
-    if (ubic && activo) { if (guia) guia.setLatLngs([ubic, meta]); else guia = L.polyline([ubic, meta], { color: '#fff', weight: 3, dashArray: '6 8', opacity: .7 }).addTo(m); }
-    else if (guia) { m.removeLayer(guia); guia = null; }
+    if (ubic && activo) { if (guia) guia.setLatLngs([ubic, meta]); else guia = m.linea([ubic, meta], { color: '#9aa0a6', ancho: 3, punteada: true }); }
+    else if (guia) { guia.remove(); guia = null; }
     if (!encuadrado) {
       const pts = [[v.origen.lat, v.origen.lng], [v.destino.lat, v.destino.lng]]; if (ubic) pts.push(ubic);
-      m.fitBounds(L.latLngBounds(pts), { padding: [70, 40], maxZoom: 16 }); encuadrado = true;
-    } else if (ubic && activo && !m.getBounds().pad(-.15).contains(ubic)) m.panTo(ubic);
+      m.encuadrar(pts, { arriba: 70, abajo: 70, lados: 40, zmax: 16 }); encuadrado = true;
+    } else if (ubic && activo && !m.contiene(ubic, .15)) m.panTo(ubic);
     } catch (e) { console.error('mapa', e); }
   }
   async function cargar() {
