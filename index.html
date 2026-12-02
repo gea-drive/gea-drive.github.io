@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#141517">
+<meta name="theme-color" content="#ffffff">
+<script>(function(){try{var d=document.documentElement,g=function(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},t=g("gd.tema")||"sistema",o=t==="oscuro"||(t==="sistema"&&matchMedia("(prefers-color-scheme: dark)").matches);d.dataset.t=o?"oscuro":"claro";if(g("gd.grande"))d.dataset.g="1";if(g("gd.simple"))d.dataset.s="1";if(g("gd.contraste"))d.dataset.c="1";if(g("gd.quieto"))d.dataset.m="1";var m=document.querySelector("meta[name=theme-color]");m&&m.setAttribute("content",o?"#1b1b1b":"#ffffff")}catch(e){}})()</script>
 <meta name="description" content="GEAdrive: viajes en mototaxi en Retalhuleu. Usted propone el precio.">
 <title>GEAdrive</title>
 <meta property="og:type" content="website">
@@ -26,7 +27,7 @@
 <link rel="preload" href="sonido-inicio.mp3" as="audio">
 <link rel="preload" href="fonts/Montserrat-var.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="app.css?v=22">
+<link rel="stylesheet" href="app.css?v=23">
 </head>
 <body>
 <div class="intro" id="intro" aria-hidden="true">
@@ -51,6 +52,6 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>try{if(sessionStorage.getItem("gd.intro")||matchMedia("(prefers-reduced-motion: reduce)").matches){document.getElementById("intro").remove()}else{sessionStorage.setItem("gd.intro","1");try{if(localStorage.getItem("gd.sonido")!=="0"){var so=new Audio("sonido-inicio.mp3");so.volume=.8;var pr=so.play();pr&&pr.catch(function(){})}}catch(e){}setTimeout(function(){var i=document.getElementById("intro");i&&i.classList.add("frase")},1450);setTimeout(function(){var i=document.getElementById("intro");if(i){i.classList.add("fuera");setTimeout(function(){i.remove()},500)}},3300);document.getElementById("intro").onclick=function(){this.remove()}}}catch(e){var i=document.getElementById("intro");i&&i.remove()}</script>
 <script src="config.js?v=5"></script>
-<script src="app.js?v=43"></script>
+<script src="app.js?v=44"></script>
 </body>
 </html>

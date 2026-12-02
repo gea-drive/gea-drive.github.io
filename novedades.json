@@ -1,12 +1,13 @@
 {
-  "version": "4.9",
+  "version": "5.0",
   "fecha": "2026-12-02",
   "apk_minima": "4.4",
   "cambios": [
-    "Íconos de moto, mototaxi y auto en línea, de un solo color y más sobrios",
-    "Avisos y llamadas con la app cerrada (notificaciones de Firebase)",
-    "Permiso de notificaciones al abrir la app por primera vez",
-    "App nativa con ventana propia: ya no depende de Google Chrome",
-    "Continuar con Google: elige su cuenta y vuelve a la app automáticamente"
+    "Diseño nuevo: modo claro y oscuro, botones negros y letras grandes",
+    "Barra inferior flotante: Inicio, Opciones, Actividad y Cuenta",
+    "Menú de cuenta completo: Billetera, Ayuda, Seguridad, Ofertas, Ajustes, Bandeja de entrada, Familia y Contactos",
+    "Configuración con Casa, Trabajo, Apariencia, Accesibilidad, Privacidad y datos de factura",
+    "Centro de seguridad con contactos de emergencia y envío de su ubicación por WhatsApp",
+    "Ayuda con temas y guías comunitarias; GEAdrive para Empresas y Departamento Legal"
   ]
 }
