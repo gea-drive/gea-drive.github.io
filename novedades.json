@@ -1,13 +1,13 @@
 {
-  "version": "5.1.0.0",
+  "version": "5.1.1.0",
   "fecha": "2026-12-02",
-  "apk_minima": "4.4",
+  "apk_minima": "5.1.0.0",
   "cambios": [
-    "Mapa propio de Retalhuleu: más fluido, con modo oscuro y sin depender de servidores de terceros",
-    "Buscador instantáneo de lugares, colonias, aldeas y calles",
-    "Rutas por calles calculadas en el teléfono, en milésimas de segundo",
-    "El vehículo del piloto se desliza en el mapa y mira hacia donde avanza",
-    "App: barra superior del color del tema, portada al abrir y registro de errores",
-    "Pilotos: la alarma de solicitudes llega al instante por Firebase y gasta menos datos"
+    "Tiempo real: ofertas, mensajes, llamadas y cambios del viaje llegan al instante",
+    "El pasajero ve moverse al piloto en el mapa en vivo, sin esperar",
+    "Seguridad: si el vehículo se detiene mucho o se aleja del destino, la app pregunta «¿Todo bien?» y ofrece ayuda",
+    "Mapa propio de Retalhuleu con modo oscuro, buscador instantáneo y rutas calculadas en el teléfono",
+    "App: barra superior del color del tema, portada al abrir y registro de errores para corregir fallas rápido",
+    "Pilotos: la alarma de solicitudes suena al instante y la app gasta menos datos"
   ]
 }

@@ -11,9 +11,11 @@
 //   CORREO_URL, CORREO_CLAVE → (opcionales) Apps Script de Gmail para enviar el código por correo (si no hay WhatsApp)
 
 import { notificar, vapid, endpointValido } from './push.js';
+import { Vivo, vivoEnviar, conectarVivo } from './vivo.js';
+export { Vivo };
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '3.9';
+const VERSION = '4.0';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -37,6 +39,8 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
       const url = new URL(req.url);
+      // tiempo real: la respuesta del WebSocket se devuelve tal cual (sin tocar sus encabezados)
+      if (url.pathname === '/api/vivo') return await conectarVivo(req, env, t => sesionVivo(env, t));
       const r = await ruta(req, env, url);
       if (r.crudo) { for (const [k, v] of Object.entries(cors)) r.crudo.headers.set(k, v); return r.crudo; }
       return responder(r.cuerpo, r.estado || 200, cors);
@@ -153,6 +157,13 @@ async function usuarioDe(req, env) {
   if (!s || s.expira < ahora()) falla('Su sesión terminó. Entre de nuevo.', 401, 'sesion');
   if (s.estado === 'suspendido' || s.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEAdrive.', 403, 'cuenta');
   s.token = token;
+  return s;
+}
+async function sesionVivo(env, token) {
+  if (!token || token.length < 30 || !env.DB) return null;
+  await asegurarEsquema(env);
+  const s = await env.DB.prepare('SELECT u.id, u.rol, u.estado, s.expira FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id WHERE s.token = ?').bind(token).first();
+  if (!s || s.expira < ahora() || s.estado === 'suspendido' || s.estado === 'rechazado') return null;
   return s;
 }
 async function crearSesion(env, uid) {
@@ -328,6 +339,7 @@ async function contestarLlamada(req, env, u, cid) {
   if (l.estado !== 'sonando') falla(l.estado === 'perdida' ? 'La llamada ya se cortó.' : 'La llamada ya terminó.', 409, 'estado');
   const b = await cuerpoJson(req);
   await env.DB.prepare("UPDATE llamadas SET estado = 'en_curso', respuesta = ?, inicio_ts = ? WHERE id = ? AND estado = 'sonando'").bind(sdp(b.respuesta), ahora(), cid).run();
+  await vivoEnviar(env, [l.de_id], { t: 'llamada', id: cid, estado: 'en_curso' });
   return { cuerpo: { ok: true } };
 }
 async function colgarLlamada(env, u, cid) {
@@ -339,6 +351,7 @@ async function colgarLlamada(env, u, cid) {
   const dur = l.inicio_ts ? Math.max(1, Math.round((ahora() - l.inicio_ts) / 1000)) : 0;
   const txt = est === 'terminada' ? `Llamada de ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')} min` : est === 'cancelada' ? `Llamada perdida de ${nombreCorto(de?.nombre)}` : `${nombreCorto(de?.nombre)} llamó; no se contestó`;
   await env.DB.prepare("INSERT INTO mensajes (viaje_id, de_id, rol, texto, ts) VALUES (?,?, 'sistema', ?, ?)").bind(l.viaje_id, l.de_id, txt, ahora()).run();
+  await vivoEnviar(env, [l.de_id === u.id ? l.para_id : l.de_id], { t: 'llamada', id: cid, estado: est });
   return { cuerpo: { ok: true, estado: est } };
 }
 // Servidores para conectar la llamada: STUN gratuito y, si está configurado, TURN de Cloudflare (atraviesa las redes móviles)
@@ -411,6 +424,7 @@ async function limpiezaPeriodica(env) {
   await env.DB.prepare('DELETE FROM recorrido WHERE ts < ?').bind(ahora() - RECORRIDO_DIAS * DIA).run();
   await env.DB.prepare('DELETE FROM sesiones WHERE expira < ?').bind(ahora()).run();
   await env.DB.prepare('DELETE FROM retos WHERE creado < ?').bind(ahora() - HORA).run();
+  await env.DB.prepare('DELETE FROM errores WHERE ultimo < ?').bind(ahora() - 30 * DIA).run();
 }
 async function vencerBusquedas(env) {
   await limpiezaPeriodica(env);
@@ -454,14 +468,15 @@ const ESQUEMA = [
   `CREATE INDEX IF NOT EXISTS ix_viajes_pas ON viajes(pasajero_id, creado)`,
   `CREATE INDEX IF NOT EXISTS ix_viajes_pil ON viajes(piloto_id, creado)`,
   `CREATE INDEX IF NOT EXISTS ix_ofertas_viaje ON ofertas(viaje_id)`,
-  `CREATE INDEX IF NOT EXISTS ix_sesiones_usr ON sesiones(usuario_id)`
+  `CREATE INDEX IF NOT EXISTS ix_sesiones_usr ON sesiones(usuario_id)`,
+  `CREATE TABLE IF NOT EXISTS errores (clave TEXT PRIMARY KEY, mensaje TEXT NOT NULL, donde TEXT, version TEXT, ruta TEXT, origen TEXT, veces INTEGER NOT NULL DEFAULT 1, primero INTEGER NOT NULL, ultimo INTEGER NOT NULL)`
 ];
 let esquemaListo = false;
 async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT', 'ALTER TABLE viajes ADD COLUMN radio_aviso REAL']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT', 'ALTER TABLE viajes ADD COLUMN radio_aviso REAL', 'ALTER TABLE viajes ADD COLUMN rev_min_km REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lat REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lng REAL', 'ALTER TABLE viajes ADD COLUMN rev_alerta_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_motivo TEXT', 'ALTER TABLE viajes ADD COLUMN rev_resp TEXT']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS ix_viajes_seguir ON viajes(seguir)').run();
@@ -481,6 +496,7 @@ async function ruta(req, env, url) {
   await cargarAjustes(env);
   if (m === 'GET' && p === '/api/ajustes') return { cuerpo: { ok: true, ...ajustesPublicos(env) } };
   if (m === 'GET' && p === '/api/push/clave') return { cuerpo: { ok: true, clave: (await vapid(env)).publica } };
+  if (m === 'POST' && p === '/api/errores') return registrarError(req, env);
 
   if (m === 'POST' && p === '/api/registro') return registro(req, env);
   if (m === 'POST' && p === '/api/entrar') return entrar(req, env);
@@ -573,6 +589,7 @@ async function ruta(req, env, url) {
     if (m === 'POST' && accion === 'ofertar') return ofertar(req, env, u, id);
     if (m === 'POST' && accion === 'estado') return cambiarEstado(req, env, u, id);
     if (m === 'POST' && accion === 'ubicacion') return ubicacionPasajero(req, env, u, id);
+    if (m === 'POST' && accion === 'revision') return responderRevision(req, env, u, id);
     if (m === 'POST' && accion === 'compartir') return compartirViaje(env, u, id);
     if (m === 'GET' && accion === 'com') return estadoComunicacion(env, u, id);
     if (m === 'POST' && accion === 'no_se_presento') return noSePresento(env, u, id);
@@ -1160,6 +1177,7 @@ async function detalleViaje(env, u, id, estado = 200) {
     cancelado_por: v.cancelado_por, vence: v.estado === 'buscando' ? v.creado + BUSQUEDA_MIN * MIN : null
   };
   if (esPas || u.rol === 'admin') out.codigo = v.codigo;
+  if (esPas && v.estado === 'en_viaje' && v.rev_alerta_ts && !v.rev_resp) out.revision = { motivo: v.rev_motivo, ts: v.rev_alerta_ts };
   if (v.piloto_id && (esPas || esPil || u.rol === 'admin')) {
     const pl = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(v.piloto_id).first();
     out.piloto = publico(pl);
@@ -1213,6 +1231,9 @@ async function aceptarOferta(req, env, u, id) {
   }
   await bitacora(env, u.id, id, 'oferta_aceptada', `Q${o.monto}`);
   await notificar(env, [o.piloto_id], { titulo: `¡Viaje asignado! Q${o.monto}`, cuerpo: `${String(u.nombre).split(' ')[0]} lo espera en ${v.origen_txt}.`, url: '/#/piloto', tag: 'viaje-' + id });
+  // los demás pilotos que ofertaron ven al momento que el viaje ya se tomó
+  const ofs = await env.DB.prepare('SELECT piloto_id FROM ofertas WHERE viaje_id = ?').bind(id).all();
+  await vivoEnviar(env, (ofs.results || []).map(x => x.piloto_id), { t: 'viaje', v: id, estado: 'aceptado' });
   return detalleViaje(env, u, id);
 }
 
@@ -1239,6 +1260,8 @@ async function cancelar(env, u, id) {
   if (v.estado !== 'buscando') await notificar(env, [u.rol === 'pasajero' ? v.piloto_id : v.pasajero_id], u.rol === 'pasajero'
     ? { titulo: 'El pasajero canceló el viaje', cuerpo: `${v.origen_txt} → ${v.destino_txt}. Ya puede recibir otras solicitudes.`, url: '/#/piloto', tag: 'viaje-' + id }
     : { titulo: 'El piloto canceló su viaje', cuerpo: 'Puede pedir otro viaje ahora mismo en GEAdrive.', url: '/#/viajar', tag: 'viaje-' + id });
+  const ofs = await env.DB.prepare('SELECT piloto_id FROM ofertas WHERE viaje_id = ?').bind(id).all();
+  await vivoEnviar(env, [v.pasajero_id, v.piloto_id, ...(ofs.results || []).map(x => x.piloto_id)], { t: 'viaje', v: id, estado: 'cancelado' });
   const r = await detalleViaje(env, u, id);
   if (falta) r.cuerpo.falta = falta;
   return r;
@@ -1285,6 +1308,7 @@ async function pilotoEstado(req, env, u) {
   if (b.lat != null && b.lng != null) {
     const va = await env.DB.prepare("SELECT id, estado FROM viajes WHERE piloto_id = ? AND estado IN ('aceptado','llego','en_viaje') LIMIT 1").bind(u.id).first();
     if (va) await guardarPunto(env, va.id, 'piloto', va.estado, vals[vals.length - 3], vals[vals.length - 2]);
+    if (va && va.estado === 'en_viaje') await revisarViaje(env, va.id, vals[vals.length - 3], vals[vals.length - 2]);
   }
   if (typeof b.online === 'boolean') await bitacora(env, u.id, null, b.online ? 'conectado' : 'desconectado', null);
   const x = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(u.id).first();
@@ -1358,7 +1382,40 @@ async function cambiarEstado(req, env, u, id) {
     if (cta.disponible < 10) await notificar(env, [u.id], { titulo: cta.bloqueado ? 'Recargue su saldo para seguir trabajando' : `Saldo bajo: Q${cta.saldo}`, cuerpo: cta.bloqueado ? 'Ya no puede tomar viajes hasta recargar. Abra Ganancias → Recargar saldo.' : 'Recargue pronto para no quedarse sin poder tomar viajes.', url: '/#/saldo', tag: 'saldo' });
   }
   if (b.estado === 'completado') await notificar(env, [v.pasajero_id], { titulo: 'Llegó a su destino', cuerpo: `Pague Q${v.precio_final} en efectivo y califique su viaje.`, url: '/#/viajar', tag: 'viaje-' + id });
+  await vivoEnviar(env, [v.pasajero_id], { t: 'viaje', v: id, estado: b.estado });
   return detalleViaje(env, u, id);
+}
+
+// Revisión de seguridad (como RideCheck): si el vehículo se detiene mucho tiempo lejos del destino o se aleja
+// claramente de él, se le pregunta al pasajero «¿Todo bien?» una sola vez por viaje.
+const REV_PARADA_MIN = 6, REV_DESVIO_KM = 1.5, REV_QUIETO_KM = 0.06, REV_CERCA_KM = 0.3;
+async function revisarViaje(env, id, lat, lng) {
+  const v = await env.DB.prepare('SELECT pasajero_id, destino_lat, destino_lng, rev_min_km, rev_quieto_ts, rev_quieto_lat, rev_quieto_lng, rev_alerta_ts FROM viajes WHERE id = ?').bind(id).first();
+  if (!v || v.rev_alerta_ts) return;
+  const t = ahora(), d = km(lat, lng, v.destino_lat, v.destino_lng);
+  const min = v.rev_min_km == null ? d : Math.min(v.rev_min_km, d);
+  let qts = v.rev_quieto_ts, qlat = v.rev_quieto_lat, qlng = v.rev_quieto_lng;
+  if (qlat == null || km(lat, lng, qlat, qlng) > REV_QUIETO_KM) { qts = t; qlat = lat; qlng = lng; }
+  let motivo = null;
+  if (d > REV_CERCA_KM && t - qts > REV_PARADA_MIN * MIN) motivo = 'parada';
+  else if (d > min + REV_DESVIO_KM) motivo = 'desvio';
+  await env.DB.prepare('UPDATE viajes SET rev_min_km = ?, rev_quieto_ts = ?, rev_quieto_lat = ?, rev_quieto_lng = ?, rev_alerta_ts = ?, rev_motivo = ? WHERE id = ?')
+    .bind(min, qts, qlat, qlng, motivo ? t : null, motivo, id).run();
+  if (!motivo) return;
+  await bitacora(env, v.pasajero_id, id, 'revision', motivo);
+  await notificar(env, [v.pasajero_id], { titulo: '¿Todo bien con su viaje?', cuerpo: motivo === 'parada' ? 'El vehículo lleva varios minutos detenido. Toque para confirmar que está bien o pedir ayuda.' : 'El vehículo se está alejando de su destino. Toque para confirmar que está bien o pedir ayuda.', url: '/#/viajar', tag: 'revision-' + id });
+  await vivoEnviar(env, [v.pasajero_id], { t: 'viaje', v: id, estado: 'revision' });
+}
+async function responderRevision(req, env, u, id) {
+  pide(u, 'pasajero');
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare('SELECT id, piloto_id, estado, rev_alerta_ts FROM viajes WHERE id = ? AND pasajero_id = ?').bind(id, u.id).first();
+  if (!v) falla('Viaje no encontrado.', 404, 'viaje');
+  const resp = b.ayuda ? 'ayuda' : 'bien';
+  await env.DB.prepare('UPDATE viajes SET rev_resp = ?, rev_alerta_ts = COALESCE(rev_alerta_ts, ?) WHERE id = ?').bind(resp, ahora(), id).run();
+  await bitacora(env, u.id, id, 'revision_respuesta', resp);
+  if (resp === 'ayuda') await notificar(env, ['admin'], { titulo: 'Un pasajero pidió ayuda', cuerpo: `${u.nombre} (tel. ${u.telefono}) pidió ayuda durante su viaje. Revise el viaje en vivo.`, url: '/admin/#envivo', tag: 'ayuda-' + id });
+  return { cuerpo: { ok: true, respuesta: resp } };
 }
 
 async function guardarPunto(env, viajeId, quien, estado, lat, lng) {
@@ -1410,7 +1467,23 @@ async function movimientosPiloto(env, u) {
 }
 
 // ---------- administración ----------
+async function registrarError(req, env) {
+  const b = await cuerpoJson(req, 3000);
+  const msj = String(b.m || '').slice(0, 300);
+  if (msj.length < 3) return { cuerpo: { ok: true } };
+  const donde = String(b.d || '').slice(0, 200), ver = String(b.v || '').slice(0, 20), rt = String(b.r || '').slice(0, 60), orig = b.a === 'app' ? 'app' : 'web';
+  const clave = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(msj + '|' + donde + '|' + ver))).slice(0, 32);
+  const t = ahora();
+  await env.DB.prepare('INSERT INTO errores (clave, mensaje, donde, version, ruta, origen, veces, primero, ultimo) VALUES (?,?,?,?,?,?,1,?,?) ON CONFLICT(clave) DO UPDATE SET veces = veces + 1, ultimo = excluded.ultimo')
+    .bind(clave, msj, donde, ver, rt, orig, t, t).run();
+  return { cuerpo: { ok: true } };
+}
+
 async function admin(req, env, u, p, url) {
+  if (req.method === 'GET' && p === '/api/admin/errores') {
+    const r = await env.DB.prepare('SELECT mensaje, donde, version, ruta, origen, veces, primero, ultimo FROM errores ORDER BY ultimo DESC LIMIT 100').all();
+    return { cuerpo: { ok: true, errores: r.results || [] } };
+  }
   const m = req.method, pct = comisionPct(env), t = ahora(), hoy = inicioDiaGT(t);
   if (m === 'GET' && p === '/api/admin/comentarios') {
     const r = await env.DB.prepare('SELECT c.*, u.nombre, u.telefono, u.placa FROM comentarios c JOIN usuarios u ON u.id = c.usuario_id ORDER BY CASE c.estado WHEN \'nuevo\' THEN 0 ELSE 1 END, c.creado DESC LIMIT 200').all();

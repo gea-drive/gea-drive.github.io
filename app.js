@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.1.0.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.1.1.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -145,10 +145,10 @@ function senal(bien) {
 addEventListener('online', () => senal(true)); addEventListener('offline', () => senal(false));
 function cerrarSesion(avisar = true) {
   if (avisar && S.sesion) { const ses = S.sesion; quitarAvisos().finally(() => { if (S.sesion === ses || !S.sesion) fetch(API + '/api/salir', { method: 'POST', headers: { Authorization: 'Bearer ' + ses.token } }).catch(() => {}); }); }
-  detenerGeo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
+  detenerGeo(); cerrarVivo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
   location.hash = '#/'; render();
 }
-function guardarSesion(token, usuario) { S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(usuario.id); } catch {} }
+function guardarSesion(token, usuario) { const otro = !S.sesion || S.sesion.token !== token; S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(usuario.id); } catch {} if (otro) { cerrarVivo(); setTimeout(conectarVivo, 300); } }
 // App Android nativa: registra este teléfono para recibir avisos y llamadas aunque la app esté cerrada
 async function registrarFcm(intento = 0) {
   try {
@@ -161,8 +161,36 @@ async function registrarFcm(intento = 0) {
 
 /* ---------- temporizadores por pantalla ---------- */
 let tareas = [], mapas = [];
-function limpiar() { tareas.forEach(t => clearInterval(t)); tareas = []; detenerCompartir(); S.alMover = null; mapas.forEach(m => { try { m.remove(); } catch {} }); mapas = []; }
-function cada(ms, fn) { const id = setInterval(() => { if (!document.hidden) fn(); }, ms); tareas.push(id); return id; }
+function limpiar() { tareas.forEach(t => clearInterval(t)); tareas = []; oyentesPantalla.forEach(f => VIVO.oyentes.delete(f)); oyentesPantalla = []; detenerCompartir(); S.alMover = null; mapas.forEach(m => { try { m.remove(); } catch {} }); mapas = []; }
+// cada(ms, fn, lento): repite fn cada ms; si hay conexión en vivo, solo cada «lento» ms (los avisos llegan al instante)
+function cada(ms, fn, lento) { let ult = Date.now(); const id = setInterval(() => { if (document.hidden) return; if (lento && enVivo() && Date.now() - ult < lento) return; ult = Date.now(); fn(); }, ms); tareas.push(id); return id; }
+
+/* ---------- tiempo real (WebSocket con el servidor): avisos al instante; si se corta, siguen las consultas normales ---------- */
+const VIVO = { ws: null, abierto: false, intentos: 0, t: 0, ping: 0, oyentes: new Set() };
+let oyentesPantalla = [];
+const enVivo = () => VIVO.abierto;
+function conectarVivo() {
+  if (!API || !S.sesion || VIVO.ws || document.hidden || typeof WebSocket !== 'function') return;
+  let ws;
+  try { ws = new WebSocket(API.replace(/^http/, 'ws') + '/api/vivo?token=' + encodeURIComponent(S.sesion.token)); } catch { return; }
+  VIVO.ws = ws;
+  ws.onopen = () => { if (VIVO.ws !== ws) return; VIVO.abierto = true; VIVO.intentos = 0; clearInterval(VIVO.ping); VIVO.ping = setInterval(() => { try { ws.send('ping'); } catch {} }, 25000); avisarVivo({ t: 'conectado' }); };
+  ws.onmessage = e => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; } avisarVivo(m); };
+  ws.onclose = () => {
+    if (VIVO.ws !== ws) return;
+    clearInterval(VIVO.ping); VIVO.ws = null; VIVO.abierto = false;
+    if (!S.sesion) return;
+    clearTimeout(VIVO.t); VIVO.t = setTimeout(conectarVivo, Math.min(30000, 1500 * 2 ** VIVO.intentos++));
+  };
+  ws.onerror = () => {};
+}
+function cerrarVivo() { clearTimeout(VIVO.t); clearInterval(VIVO.ping); const ws = VIVO.ws; VIVO.ws = null; VIVO.abierto = false; try { ws && ws.close(1000); } catch {} }
+function avisarVivo(m) { VIVO.oyentes.forEach(f => { try { f(m); } catch {} }); }
+function alVivo(f) { VIVO.oyentes.add(f); oyentesPantalla.push(f); }
+function enviarVivo(m) { if (!VIVO.abierto) return false; try { VIVO.ws.send(JSON.stringify(m)); return true; } catch { return false; } }
+// ubicación propia durante el viaje: va directo a la otra persona (si se movió o cada 20 s)
+function ubicVivo(viajeId) { let u = null, t = 0; return ll => { if (!ll) return; const now = Date.now(); if (u && kmEntre(u, ll) < .005 && now - t < 20000) return; if (enviarVivo({ t: 'ubic', v: viajeId, lat: ll[0], lng: ll[1] })) { u = ll; t = now; } }; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conectarVivo(); });
 
 /* ---------- ubicación ---------- */
 // Con poca señal el teléfono da primero una ubicación aproximada (antenas o wifi, a veces a cientos de metros)
@@ -942,7 +970,8 @@ function vOfertas(v) {
     } catch (e) { if (e.codigo !== 'red') errorEn($('#err'), e); }
   };
   pintaOfertas(v.ofertas || []); reloj();
-  cada(1000, reloj); cada(4000, actualizar);
+  cada(1000, reloj); cada(4000, actualizar, 15000);
+  alVivo(m => { if (m.t === 'conectado' || m.t === 'aviso' || (m.t === 'viaje' && m.v === v.id)) actualizar(); });
   $('#can').onclick = () => conBoton($('#can'), async () => { try { await api('POST', `/api/viajes/${v.id}/cancelar`); toast('Solicitud cancelada.'); if (S.pedido) S.pedido.paso = 'detalle'; render(); } catch (e) { errorEn($('#err'), e); } });
 }
 
@@ -958,6 +987,24 @@ function vSinPiloto(v) {
 }
 
 // Enlace para que un familiar vea el viaje en vivo, sin descargar la app
+// «Necesito ayuda»: PNC, contacto de emergencia con el viaje en vivo, o compartirlo con quien quiera
+function ayudaUrgente(v) {
+  const L = contactos(), c = document.createElement('div'); c.className = 'cajon abajo';
+  c.innerHTML = `<div class="hoja-modal"><b>Pida ayuda</b><p class="mut peq">GEAdrive ya recibió su aviso. Si está en peligro, llame a la PNC.</p>
+    <a class="btn rojo" href="tel:110">${ic('tel')}Llamar a la PNC (110)</a>
+    ${L.length ? `<button class="btn gris" id="ay-c">${ic('chat')}Enviar mi viaje en vivo a ${esc(L[0].n)}</button>` : ''}
+    <button class="btn gris" id="ay-s">${ic('compartir')}Compartir mi viaje en vivo</button></div>`;
+  const cerrar = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  c.onclick = e => { if (e.target === c) cerrar(); };
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  $('#ay-s', c).onclick = () => { cerrar(); compartirSeguimiento(v); };
+  $('#ay-c', c) && ($('#ay-c', c).onclick = () => conBoton($('#ay-c', c), async () => {
+    let token; try { token = (await api('POST', `/api/viajes/${v.id}/compartir`)).token; } catch (e) { toast(e.message); return; }
+    const p = v.piloto || {};
+    const texto = `Necesito ayuda. Voy en GEAdrive con ${p.nombre || 'un piloto'}, placa ${p.placa || ''}. Vea mi viaje en vivo: ${location.origin}/seguir/#${token}`;
+    cerrar(); location.href = `https://wa.me/${waTel(L[0].t)}?text=${encodeURIComponent(texto)}`;
+  }));
+}
 async function compartirSeguimiento(v) {
   const p = v.piloto || {};
   let token;
@@ -1015,7 +1062,8 @@ function iniciarCom(v, otro, rol) {
       if (l && l.entrante && l.estado === 'sonando' && !COM.llamada) llamadaEntrante(l);
     } catch {}
   };
-  revisar(); cada(3000, revisar);
+  revisar(); cada(3000, revisar, 15000);
+  alVivo(m => { if (m.t === 'conectado' || m.t === 'llamada' || (m.t === 'aviso' && /^(chat|llamada)-/.test(m.tag || ''))) revisar(); });
 }
 
 // ----- chat -----
@@ -1205,6 +1253,7 @@ function vViajePas(v) {
     <div class="mapa-caja mapa-medio" id="mapa"><div class="mapa-sup">${botonMenu()}<div class="estado-viaje">${ic('reloj')}<div><b id="tit">${titulo}</b><span class="peq" style="color:#5C5F63" id="sub">${sub}</span></div></div></div></div>
     <div class="hoja"><div class="asa"></div><div class="scroll"><div class="sec col">
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
+      <div id="rev"></div>
       <div class="fila">${avatar(p)}<div style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><div class="mut peq">${calif(p)} · ${esc(p.vehiculo || '')}${p.color ? ' ' + esc(p.color.toLowerCase()) : ''}</div></div><span class="placa">${esc(p.placa || '')}</span></div>
       <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">${v.descuento ? 'Usted paga' : 'Precio acordado'}</div><b style="font-size:22px">${q(v.precio_final - (v.descuento || 0))}</b><div class="mut peq">${v.descuento ? `en efectivo · bono −${q(v.descuento)}` : 'en efectivo'}</div></div></div>
       ${botonesCom()}
@@ -1215,6 +1264,18 @@ function vViajePas(v) {
     </div></div></div>${navP('')}</section>`;
   $('#seg').onclick = e => { e.preventDefault(); compartirSeguimiento(v); };
   iniciarCom(v, { nombre: p.nombre, telefono: p.telefono }, 'pasajero');
+  // revisión de seguridad: si el vehículo se detuvo mucho o se aleja del destino, preguntamos «¿Todo bien?»
+  const pintarRevision = x => {
+    const caja = $('#rev'); if (!caja) return;
+    if (!x.revision) { caja.innerHTML = ''; delete caja.dataset.ts; return; }
+    if (caja.dataset.ts === String(x.revision.ts)) return;
+    caja.dataset.ts = x.revision.ts; alertar();
+    caja.innerHTML = `<div class="revision">${ic('escudo')}<div><b>¿Todo bien con su viaje?</b><span>${x.revision.motivo === 'parada' ? 'El vehículo lleva varios minutos detenido.' : 'El vehículo se está alejando de su destino.'}</span>
+      <div class="fila"><button class="btn rojo peq" id="rev-ok">Estoy bien</button><button class="btn borde peq" id="rev-ayuda">Necesito ayuda</button></div></div></div>`;
+    $('#rev-ok').onclick = () => conBoton($('#rev-ok'), async () => { try { await api('POST', `/api/viajes/${v.id}/revision`, { ayuda: false }); caja.innerHTML = ''; toast('Gracias. Seguimos pendientes de su viaje.'); } catch (e) { toast(e.message, 4500); } });
+    $('#rev-ayuda').onclick = () => { api('POST', `/api/viajes/${v.id}/revision`, { ayuda: true }).catch(() => {}); caja.innerHTML = ''; ayudaUrgente(v); };
+  };
+  pintarRevision(v);
   const m = crearMapa($('#mapa'));
   let mp = null, my = null, yo = null;
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
@@ -1238,13 +1299,19 @@ function vViajePas(v) {
   };
   encuadrar(m, [v.estado === 'en_viaje' ? null : o, d, llPil(v)]);
   actualizar(v);
-  compartirUbicacion(v.id, ll => { yo = ll; if (!m) return; if (my) my.setLatLng(ll); else my = marcar(m, ll, 'pin-yo', 16); },
+  const miUbicVivo = ubicVivo(v.id);
+  compartirUbicacion(v.id, ll => { yo = ll; miUbicVivo(ll); if (!m) return; if (my) my.setLatLng(ll); else my = marcar(m, ll, 'pin-yo', 16); },
     e => { if ($('#comp')) $('#comp').textContent = e && e.code === 1 ? 'Permita la ubicación en el navegador para que su piloto lo encuentre más fácil.' : ''; });
-  cada(5000, async () => {
-    try { const j = await api('GET', '/api/viajes/' + v.id); const x = j.viaje;
+  const refrescar = async () => {
+    try { const j = await api('GET', '/api/viajes/' + v.id); const x = j.viaje; pintarRevision(x);
       if (x.estado !== v.estado) { if (x.estado === 'llego') alertar(); if (x.estado === 'cancelado') { if (x.cancelado_por === 'no_presento') { toast('El piloto lo esperó 5 minutos y canceló el viaje.', 6000); api('GET', '/api/faltas').then(f => f.faltas && avisoFalta({ ...f, mensaje: f.faltas >= 2 ? 'Recibió una falta por no presentarse. Con 2 faltas en 30 días no puede usar GEAdrive por 24 horas; con 3, su cuenta se suspende.' : 'Recibió una falta por no presentarse. Es un aviso: a la 2.ª en 30 días no podrá usar GEAdrive por 24 horas.' })).catch(() => {}); } else toast('El piloto canceló el viaje. Puede pedir otro.', 5000); } return render(); }
       actualizar(x);
     } catch {}
+  };
+  cada(5000, refrescar, 15000);
+  alVivo(m => {
+    if (m.t === 'ubic' && m.v === v.id && m.de === 'piloto') return posPil({ piloto: { ubicacion: { lat: m.lat, lng: m.lng } } });
+    if (m.t === 'conectado' || m.t === 'aviso' || (m.t === 'viaje' && m.v === v.id)) refrescar();
   });
   $('#can') && ($('#can').onclick = () => { if (!confirmar(cancelaTarde(v) ? 'Su piloto ya va en camino (o ya llegó). Si cancela ahora recibirá una FALTA: la 2.ª lo bloquea 24 horas y la 3.ª suspende su cuenta.\n\n¿Cancelar de todos modos?' : '¿Cancelar este viaje? Todavía es gratis (primeros 3 minutos).')) return; conBoton($('#can'), async () => { try { const j = await api('POST', `/api/viajes/${v.id}/cancelar`); toast('Viaje cancelado.'); render(); avisoFalta(j.falta); } catch (e) { errorEn($('#err'), e); } }); });
 }
@@ -1704,7 +1771,8 @@ async function vPiloto() {
     }));
   };
   pintar();
-  cada(5000, async () => { await pintar(); });
+  cada(5000, pintar, 20000);
+  alVivo(m => { if (m.t === 'conectado' || m.t === 'aviso' || m.t === 'viaje') pintar(); });
   $('#fondo') && ($('#fondo').onclick = () => guardar('geadrive.fondo', true));
   $('#sw').onclick = () => conBoton($('#sw'), async () => {
     const quiere = !S.online, b = { online: quiere };
@@ -1768,7 +1836,14 @@ function vViajePil(v) {
   $('#ini') && ($('#ini').onclick = () => conBoton($('#ini'), async () => { try { const j = await paso('en_viaje', { codigo: $('#c').value }); vViajePil(j.viaje); } catch (e) { errorEn($('#err'), e); } }));
   $('#fin') && ($('#fin').onclick = () => { if (!confirmar(`¿Terminar el viaje? Cobre ${q(v.precio_final)} en efectivo.`)) return; conBoton($('#fin'), async () => { try { await paso('completado'); toast(`Viaje terminado. Cobre ${q(v.precio_final)} en efectivo.`, 6000); render(); } catch (e) { errorEn($('#err'), e); } }); });
   $('#can') && ($('#can').onclick = () => { if (!confirmar(cancelaTarde(v) ? 'El pasajero ya lo está esperando. Cancelar ahora cuenta como FALTA para usted (2.ª: bloqueo 24 h; 3.ª: cuenta suspendida). Si el pasajero no aparece, espere 5 min y use «El pasajero no se presentó».\n\n¿Cancelar de todos modos?' : '¿Cancelar este viaje? Úselo solo si no puede llegar.')) return; conBoton($('#can'), async () => { try { const jc = await api('POST', `/api/viajes/${v.id}/cancelar`); avisoFalta(jc.falta); toast('Viaje cancelado.'); render(); } catch (e) { errorEn($('#err'), e); } }); });
-  cada(6000, async () => { try { const j = await api('GET', '/api/viajes/' + v.id); if (j.viaje.estado !== v.estado && j.viaje.estado === 'cancelado') { toast('El pasajero canceló el viaje.', 5000); alertar(); return render(); } posPas(j.viaje); } catch {} });
+  const refrescarPil = async () => { try { const j = await api('GET', '/api/viajes/' + v.id); if (j.viaje.estado !== v.estado && j.viaje.estado === 'cancelado') { toast('El pasajero canceló el viaje.', 5000); alertar(); return render(); } posPas(j.viaje); } catch {} };
+  cada(6000, refrescarPil, 20000);
+  const miUbicVivo = ubicVivo(v.id);
+  cada(4000, () => miUbicVivo(S.ultimaUbic));
+  alVivo(m => {
+    if (m.t === 'ubic' && m.v === v.id && m.de === 'pasajero') return posPas({ pasajero: { ubicacion: { lat: m.lat, lng: m.lng } } });
+    if (m.t === 'conectado' || m.t === 'aviso' || (m.t === 'viaje' && m.v === v.id)) refrescarPil();
+  });
 }
 
 async function vSaldo() {
@@ -2166,6 +2241,7 @@ function render() {
   return vViajar();
 }
 window.addEventListener('hashchange', render);
+if (S.sesion) setTimeout(conectarVivo, 500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos

@@ -165,7 +165,7 @@ function login() {
 }
 
 /* ---------- estructura y pestañas ---------- */
-const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['comentarios', 'Comentarios'], ['ajustes', 'Ajustes']];
+const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['comentarios', 'Comentarios'], ['errores', 'Errores'], ['ajustes', 'Ajustes']];
 const VISTAS = {};
 let pendientes = 0, comNuevos = 0;
 function panel() {
@@ -378,6 +378,15 @@ VISTAS.pasajeros = async function pasajeros() {
   $('#bus').oninput = pinta; pinta();
 };
 
+/* ---------- errores de la app (pantallas de la app y de la web) ---------- */
+VISTAS.errores = async function errores() {
+  let E; try { E = await api('GET', '/api/admin/errores'); } catch (e) { return falloEn(e); }
+  if (actual() !== 'errores') return;
+  $('#m').innerHTML = `<div class="caja"><h2>Errores recientes</h2><p class="nota">Fallas que ocurrieron en los teléfonos de pasajeros y pilotos (últimos 30 días). En la app instalada también quedan en Firebase Crashlytics.</p>
+    ${E.errores.length ? `<div class="tabla"><table><thead><tr><th>Último</th><th>Veces</th><th>Error</th><th>Dónde</th><th>Versión</th><th>Pantalla</th></tr></thead><tbody>
+    ${E.errores.map(x => `<tr><td>${fecha(x.ultimo)}</td><td>${x.veces}</td><td>${esc(x.mensaje)}</td><td>${esc(x.donde || '')}</td><td>${esc(x.version || '')} · ${esc(x.origen || '')}</td><td>${esc(x.ruta || '')}</td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="nota">Sin errores registrados. 👍</p>'}</div>`;
+};
 /* ---------- comentarios y sugerencias ---------- */
 const TC = { sugerencia: ['Sugerencia', 'a'], comentario: ['Comentario', 'g'], problema: ['Problema', 'r'], felicitacion: ['Felicitación', 'v'] };
 const ECOM = { nuevo: ['Nuevo', 'a'], leido: ['Leído', 'g'], respondido: ['Respondido', 'v'], archivado: ['Archivado', 'g'] };

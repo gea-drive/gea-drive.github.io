@@ -8,6 +8,15 @@ compatibility_date = "2025-11-01"
 binding = "DB"
 database_name = "gea-drive"
 
+# Tiempo real: conexiones permanentes (WebSocket) de la app, en un Durable Object con SQLite (disponible en el plan gratis)
+[[durable_objects.bindings]]
+name = "VIVO"
+class_name = "Vivo"
+
+[[migrations]]
+tag = "vivo-1"
+new_sqlite_classes = ["Vivo"]
+
 # Cada minuto revisa los viajes que siguen sin piloto y amplía el radio de aviso (ver ampliarAvisos en worker.js)
 [triggers]
 crons = ["* * * * *"]

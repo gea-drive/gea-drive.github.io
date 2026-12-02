@@ -1,3 +1,4 @@
+import { vivoEnviar } from './vivo.js';
 // GEAdrive · notificaciones push (Web Push estándar: VAPID + cifrado aes128gcm, RFC 8291/8292)
 // Sin Firebase ni servicios de pago: el servidor firma y cifra cada aviso con WebCrypto.
 // Las llaves VAPID se crean solas la primera vez y quedan guardadas en la tabla "ajustes".
@@ -72,6 +73,8 @@ async function enviarUno(env, v, s, aviso) {
 export function notificar(env, usuarios, aviso) {
   const ids = [...new Set(usuarios.filter(Boolean))];
   if (!ids.length) return Promise.resolve([]);
+  // con la app abierta, el aviso también llega al instante por la conexión en vivo (la pantalla se actualiza sola)
+  vivoEnviar(env, ids, { t: 'aviso', tag: String(aviso.tag || ''), url: String(aviso.url || '') });
   const tarea = (async () => {
     // el aviso llega al teléfono aunque esté en el otro modo (pasajero/piloto) de la misma cuenta
     const q = ids.map(() => '?').join(',');
