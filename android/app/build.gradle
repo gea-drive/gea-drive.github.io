@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-// GEAdrive para Android: app nativa (Trusted Web Activity) que abre https://gea-drive.github.io a pantalla completa.
+// GEAdrive para Android: app nativa con su propia ventana (WebView), sin Google Chrome.
 // La versión y la firma las pone GitHub Actions al compilar.
 def codigoVersion = (project.findProperty('codigoVersion') ?: '1') as Integer
 def nombreVersion = (project.findProperty('nombreVersion') ?: '1.0') as String
@@ -20,6 +20,7 @@ android {
         versionName nombreVersion
         // la app abre la web indicando su versión, para avisar cuando haya que descargar una nueva
         resValue 'string', 'url_inicio', "https://gea-drive.github.io/?app=android&v=${nombreVersion}"
+        resValue 'string', 'version_app', nombreVersion
     }
 
     signingConfigs {
@@ -52,7 +53,5 @@ android {
 }
 
 dependencies {
-    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
     implementation 'androidx.core:core:1.12.0'
-    implementation 'com.google.androidbrowserhelper:locationdelegation:1.1.1'
 }
