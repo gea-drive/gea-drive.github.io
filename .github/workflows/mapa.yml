@@ -1,0 +1,84 @@
+# Prepara los datos del mapa propio de GEA Drive (Retalhuleu y alrededores):
+# - mapa vectorial (Protomaps, datos de OpenStreetMap) en un solo archivo .pmtiles
+# - calles, lugares y zonas (OpenStreetMap vía Geofabrik) para el buscador y las rutas
+# - librerías del mapa (MapLibre) y sus letras e íconos
+# Todo se publica como un paquete en la versión "mapa-datos" (no reemplaza a la app).
+name: Datos del mapa
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  BBOX: "-92.05,14.15,-91.40,14.78"
+
+jobs:
+  datos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Herramientas
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool jq >/dev/null
+          mkdir -p "$HOME/bin" salida/mapa salida/vendor/fonts salida/vendor/sprites
+          URL=$(curl -s https://api.github.com/repos/protomaps/go-pmtiles/releases/latest | jq -r '.assets[] | select(.name | test("Linux_x86_64.tar.gz$")) | .browser_download_url' | head -1)
+          echo "pmtiles: $URL"
+          curl -sL "$URL" | tar xz -C "$HOME/bin" pmtiles
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Mapa vectorial (Protomaps)
+        run: |
+          set -euo pipefail
+          B=""
+          for d in $(seq 0 20); do
+            F=$(date -u -d "-$d day" +%Y%m%d).pmtiles
+            if curl -sfI "https://build.protomaps.com/$F" >/dev/null; then B=$F; break; fi
+          done
+          [ -n "$B" ] || { echo "::error::No se encontró una versión reciente del mapa de Protomaps"; exit 1; }
+          echo "Mapa base: $B"
+          pmtiles extract "https://build.protomaps.com/$B" salida/mapa/retalhuleu.pmtiles --bbox="$BBOX" --maxzoom=15
+          pmtiles show salida/mapa/retalhuleu.pmtiles | head -30
+          echo "$B" > salida/mapa/fuente.txt
+
+      - name: Calles y lugares (OpenStreetMap)
+        run: |
+          set -euo pipefail
+          curl -sL -o gt.osm.pbf https://download.geofabrik.de/central-america/guatemala-latest.osm.pbf
+          osmium extract -b "$BBOX" gt.osm.pbf -o reg.osm.pbf --overwrite
+          osmium tags-filter reg.osm.pbf w/highway nwr/name nwr/place nwr/addr:street r/boundary -o filt.osm.pbf --overwrite
+          osmium export filt.osm.pbf -f geojsonseq -a type,id -o salida/osm.geojsonseq --overwrite
+          gzip -9 salida/osm.geojsonseq
+          date -u +%Y-%m-%d > salida/mapa/fecha.txt
+
+      - name: Librerías del mapa
+        run: |
+          set -euo pipefail
+          cd salida/vendor
+          for p in maplibre-gl pmtiles @protomaps/basemaps; do npm pack "$p@latest" --silent >/dev/null; done
+          ls
+          for f in *.tgz; do d="${f%.tgz}"; mkdir -p "$d"; tar xzf "$f" -C "$d"; rm "$f"; done
+          A="https://raw.githubusercontent.com/protomaps/basemaps-assets/main"
+          for fuente in "Noto Sans Regular" "Noto Sans Medium" "Noto Sans Italic"; do
+            mkdir -p "fonts/$fuente"
+            for r in 0-255 256-511 8192-8447; do
+              curl -sfL -o "fonts/$fuente/$r.pbf" "$A/fonts/${fuente// /%20}/$r.pbf" || echo "falta $fuente $r"
+            done
+          done
+          for s in light dark; do
+            for x in "$s.json" "$s.png" "$s@2x.json" "$s@2x.png"; do curl -sfL -o "sprites/$x" "$A/sprites/v4/$x" || echo "falta $x"; done
+          done
+          cd ../..
+          du -sh salida/* salida/vendor/* | sort -h
+
+      - name: Publicar paquete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tar czf datos-mapa.tar.gz -C salida .
+          ls -la datos-mapa.tar.gz
+          gh release delete mapa-datos --cleanup-tag -y 2>/dev/null || true
+          gh release create mapa-datos datos-mapa.tar.gz --title "Datos del mapa" --notes "Datos del mapa propio de GEA Drive. No es una versión de la app." --prerelease --latest=false
