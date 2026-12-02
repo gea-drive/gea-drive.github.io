@@ -26,6 +26,10 @@ import android.widget.FrameLayout;
 import androidx.core.content.FileProvider;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 
 /**
@@ -45,6 +49,7 @@ public class Principal extends Activity {
     private Uri fotoUri;
     private String credencialPendiente;
     private boolean paginaLista = false;
+    private File apkListo;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -193,12 +198,61 @@ public class Principal extends Activity {
         String c = credencialPendiente; credencialPendiente = null;
         web.evaluateJavascript("window.conGoogleNativo&&window.conGoogleNativo('" + c + "')", null);
     }
-    @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); }
+    @Override protected void onResume() {
+        super.onResume(); web.onResume(); web.resumeTimers();
+        // si el usuario acababa de permitir instalar desde GEAdrive, continuamos con la actualización
+        if (apkListo != null && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) abrirInstalador();
+    }
+
+    private void progreso(int p) { runOnUiThread(() -> web.evaluateJavascript("window.__apkProg&&window.__apkProg(" + p + ")", null)); }
+
+    private void abrirInstalador() {
+        File f = apkListo;
+        if (f == null || !f.exists()) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            android.widget.Toast.makeText(this, "Permita instalar desde GEAdrive y regrese a la app.", android.widget.Toast.LENGTH_LONG).show();
+            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        apkListo = null;
+        Uri u = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", f);
+        startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private void descargarApk(String direccion) {
+        new Thread(() -> {
+            try {
+                File dir = new File(getCacheDir(), "actualizar"); dir.mkdirs();
+                File f = new File(dir, "gea-drive.apk");
+                HttpURLConnection c = (HttpURLConnection) new URL(direccion).openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(30000); c.setInstanceFollowRedirects(true);
+                int total = c.getContentLength(), leido = 0, ultimo = -1;
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(f)) {
+                    byte[] buf = new byte[16384]; int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n); leido += n;
+                        if (total > 0) { int p = (int) (leido * 100L / total); if (p != ultimo && p < 100) { ultimo = p; progreso(p); } }
+                    }
+                }
+                c.disconnect();
+                if (f.length() < 100000) { progreso(-1); return; }
+                progreso(100);
+                apkListo = f;
+                runOnUiThread(this::abrirInstalador);
+            } catch (Exception e) { progreso(-1); }
+        }).start();
+    }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
     @Override protected void onDestroy() { ViewGroup p = (ViewGroup) web.getParent(); if (p != null) p.removeView(web); web.destroy(); super.onDestroy(); }
 
     private class Puente {
+        @JavascriptInterface
+        public void instalarApk(String url) {
+            if (url == null || !url.startsWith("https://github.com/gea-drive/gea-drive.github.io/releases/")) return;
+            descargarApk(url);
+        }
         @JavascriptInterface
         public void abrirGoogle() {
             try {

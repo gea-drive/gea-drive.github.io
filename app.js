@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '4.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '4.3';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -1434,7 +1434,15 @@ async function actualizarContenido() {
   try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
   location.reload();
 }
-function descargarApk() { location.href = APK_URL; }
+function descargarApk() {
+  // En la app Android la actualización se descarga e instala sin salir de la app
+  if (window.GEAnativo && GEAnativo.instalarApk) {
+    window.__apkProg = p => { const b = $('#apk'); if (b) b.textContent = p < 0 ? 'No se pudo descargar. Toque para reintentar' : p < 100 ? `Descargando ${p}%…` : 'Abriendo el instalador…'; };
+    window.__apkProg(0);
+    try { GEAnativo.instalarApk(APK_URL); return; } catch {}
+  }
+  location.href = APK_URL;
+}
 async function vActualizar() {
   app.innerHTML = `<section class="pant">${cab('Actualizar app')}<div class="scroll"><div class="sec col" id="g"><div class="cargando" style="padding:40px"><i></i></div></div></div></section>`;
   let x; try { x = await buscarVersion(); } catch (e) { return errorEn($('#g'), e); }

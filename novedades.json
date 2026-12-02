@@ -1,12 +1,11 @@
 {
-  "version": "3.9",
-  "fecha": "2026-12-01",
-  "apk_minima": "3.0",
+  "version": "4.3",
+  "fecha": "2026-12-02",
+  "apk_minima": "4.2",
   "cambios": [
-    "Código de verificación por correo al crear la cuenta y para recuperar el PIN",
-    "Con Google: primero se confirma el correo con un código y después se pide el número de teléfono",
-    "Continuar con Google: entre con su cuenta de Gmail y solo confirme su número",
-    "Ubicación más precisa con poca señal: la app espera la mejor lectura del GPS y le avisa si la señal es débil",
-    "Aviso de «Sin internet» y reintentos automáticos cuando la señal es mala"
+    "App nativa con ventana propia: ya no depende de Google Chrome",
+    "Continuar con Google: elige su cuenta y vuelve a la app automáticamente",
+    "Las actualizaciones de la app se descargan e instalan sin salir de GEAdrive",
+    "Los pilotos conectados reciben solicitudes con sonido aunque la pantalla esté apagada"
   ]
 }
