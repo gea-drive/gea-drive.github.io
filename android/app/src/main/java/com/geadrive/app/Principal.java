@@ -43,6 +43,8 @@ public class Principal extends Activity {
     private PermissionRequest permWeb;
     private ValueCallback<Uri[]> archivoCb;
     private Uri fotoUri;
+    private String credencialPendiente;
+    private boolean paginaLista = false;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -72,6 +74,8 @@ public class Principal extends Activity {
                 return manejar(r.getUrl());
             }
             @Override public void onPageFinished(WebView v, String url) {
+                paginaLista = true;
+                v.postDelayed(Principal.this::entregarCredencial, 900);
                 // navigator.share no existe en WebView: lo conectamos con el menú de compartir de Android
                 v.evaluateJavascript("(function(){if(window.__geaShare)return;window.__geaShare=1;"
                     + "navigator.share=function(d){try{GEAnativo.compartir((d&&d.title)||'',(d&&d.text)||'',(d&&d.url)||'')}catch(e){return Promise.reject(e)}return Promise.resolve()};"
@@ -115,11 +119,10 @@ public class Principal extends Activity {
             }
         });
 
+        Uri datos = getIntent() != null ? getIntent().getData() : null;
+        recibirGoogle(datos);
         if (b != null) web.restoreState(b);
-        else {
-            Uri datos = getIntent() != null ? getIntent().getData() : null;
-            web.loadUrl(datos != null && HOST.equals(datos.getHost()) ? datos.toString() : getString(R.string.url_inicio));
-        }
+        else web.loadUrl(datos != null && HOST.equals(datos.getHost()) ? datos.toString() : getString(R.string.url_inicio));
     }
 
     private boolean manejar(Uri u) {
@@ -162,13 +165,39 @@ public class Principal extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); Uri d = i.getData(); if (d != null && HOST.equals(d.getHost())) web.loadUrl(d.toString()); }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        Uri d = i.getData();
+        if (d == null) return;
+        if (recibirGoogle(d)) { if (paginaLista) entregarCredencial(); return; }
+        if (HOST.equals(d.getHost())) web.loadUrl(d.toString());
+    }
+
+    /** Regreso de «Continuar con Google»: geadrive://google?credential=... */
+    private boolean recibirGoogle(Uri d) {
+        if (d == null || !"geadrive".equals(d.getScheme()) || !"google".equals(d.getHost())) return false;
+        String c = d.getQueryParameter("credential");
+        if (c != null && c.length() > 100 && c.length() < 8000 && c.matches("[A-Za-z0-9._-]+")) credencialPendiente = c;
+        return true;
+    }
+
+    private void entregarCredencial() {
+        if (credencialPendiente == null) return;
+        String c = credencialPendiente; credencialPendiente = null;
+        web.evaluateJavascript("window.conGoogleNativo&&window.conGoogleNativo('" + c + "')", null);
+    }
     @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
     @Override protected void onDestroy() { ViewGroup p = (ViewGroup) web.getParent(); if (p != null) p.removeView(web); web.destroy(); super.onDestroy(); }
 
     private class Puente {
+        @JavascriptInterface
+        public void abrirGoogle() {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://" + HOST + "/google/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException ignored) {}
+        }
         @JavascriptInterface
         public void compartir(String titulo, String texto, String url) {
             String t = (texto == null ? "" : texto);

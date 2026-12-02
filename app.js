@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '3.9';   // sube 0.1 en cada actualización
+const VERSION_APP = '4.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -447,6 +447,12 @@ function vBienvenida() {
   if (C.google) botonGoogle($('#gBtn'));
 }
 function botonGoogle(caja) {
+  // En la app Android (ventana propia) Google bloquea el ingreso: se hace en el navegador y regresa a la app
+  if (/GEAdriveApp/.test(navigator.userAgent) && window.GEAnativo && GEAnativo.abrirGoogle) {
+    caja.innerHTML = '<button type="button" class="btn gris" id="gNat" style="width:100%">Continuar con Google</button>';
+    $('#gNat').onclick = () => { try { GEAnativo.abrirGoogle(); } catch { toast('No se pudo abrir Google.', 4000); } };
+    return;
+  }
   const pintar = () => {
     google.accounts.id.initialize({ client_id: C.google, callback: r => conGoogle(r.credential), ux_mode: 'popup', use_fedcm_for_button: true });
     google.accounts.id.renderButton(caja, { theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(400, caja.clientWidth || 320), locale: 'es' });
@@ -454,6 +460,7 @@ function botonGoogle(caja) {
   if (window.google && google.accounts) return pintar();
   const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = pintar; sc.onerror = () => { caja.hidden = true; }; document.head.append(sc);
 }
+window.conGoogleNativo = c => conGoogle(c);
 async function conGoogle(credential) {
   try {
     const j = await api('POST', '/api/google', { credential });
