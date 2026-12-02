@@ -77,10 +77,48 @@ export function notificar(env, usuarios, aviso) {
     const q = ids.map(() => '?').join(',');
     const r = await env.DB.prepare(`SELECT endpoint, p256dh, auth FROM suscripciones WHERE usuario_id IN (${q}) OR usuario_id IN (SELECT id FROM usuarios WHERE telefono IN (SELECT telefono FROM usuarios WHERE id IN (${q})))`).bind(...ids, ...ids).all();
     const subs = r.results || [];
-    if (!subs.length) return [];
-    const v = await vapid(env);
-    return Promise.all(subs.map(s => enviarUno(env, v, s, aviso)));
+    // app Android nativa: avisos por Firebase (FCM), si el servidor tiene la clave FIREBASE_SA
+    const fcm = env.FIREBASE_SA ? ((await env.DB.prepare(`SELECT token FROM fcm WHERE usuario_id IN (${q}) OR usuario_id IN (SELECT id FROM usuarios WHERE telefono IN (SELECT telefono FROM usuarios WHERE id IN (${q})))`).bind(...ids, ...ids).all()).results || []) : [];
+    if (!subs.length && !fcm.length) return [];
+    const v = subs.length ? await vapid(env) : null;
+    return Promise.all([...subs.map(s => enviarUno(env, v, s, aviso)), ...fcm.map(f => enviarFcm(env, f.token, aviso))]);
   })().catch(e => { console.error('notificar', e && e.message); return []; });
   if (env.ctx && env.ctx.waitUntil) { env.ctx.waitUntil(tarea); return Promise.resolve([]); }
   return tarea;
+}
+
+
+// ---------- Firebase Cloud Messaging (app Android nativa) ----------
+// Secreto FIREBASE_SA = JSON de la cuenta de servicio de Firebase. Sin él, solo funciona el aviso web.
+let FCM_TOKEN = null;
+async function tokenFcm(env) {
+  if (FCM_TOKEN && FCM_TOKEN.exp > Date.now() + 60000) return FCM_TOKEN;
+  const sa = JSON.parse(env.FIREBASE_SA);
+  const ahora = Math.floor(Date.now() / 1000);
+  const cab = b64u(te.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+  const dat = b64u(te.encode(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: ahora, exp: ahora + 3600 })));
+  const pem = sa.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const llave = await crypto.subtle.importKey('pkcs8', Uint8Array.from(atob(pem), c => c.charCodeAt(0)), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const firma = b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', llave, te.encode(cab + '.' + dat)));
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + cab + '.' + dat + '.' + firma });
+  const j = await r.json();
+  if (!j.access_token) throw new Error('FCM sin token: ' + JSON.stringify(j).slice(0, 120));
+  return (FCM_TOKEN = { t: j.access_token, exp: Date.now() + (j.expires_in || 3000) * 1000, proyecto: sa.project_id });
+}
+
+async function enviarFcm(env, token, aviso) {
+  try {
+    const a = await tokenFcm(env);
+    const ttl = Math.max(30, Math.min(aviso.ttl || 900, 3600));
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${a.proyecto}/messages:send`, { method: 'POST',
+      headers: { authorization: 'Bearer ' + a.t, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: { token, data: { titulo: String(aviso.titulo || 'GEAdrive'), cuerpo: String(aviso.cuerpo || ''), url: String(aviso.url || '/'), tag: String(aviso.tag || ''), llamada: aviso.llamada ? '1' : '0' },
+        android: { priority: 'HIGH', ttl: ttl + 's' } } }) });
+    if (r.status === 404 || r.status === 400 || r.status === 410) {
+      const t = await r.text();
+      if (/UNREGISTERED|NOT_FOUND|INVALID_ARGUMENT/.test(t)) await env.DB.prepare('DELETE FROM fcm WHERE token = ?').bind(token).run();
+    }
+    return r.status;
+  } catch (e) { console.error('fcm', e && e.message); return 0; }
 }

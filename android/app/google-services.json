@@ -1,0 +1,19 @@
+{
+  "project_info": {
+    "project_number": "280669761785",
+    "project_id": "geadrive-5e38e",
+    "storage_bucket": "geadrive-5e38e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:280669761785:android:f76b826ea36969088c7228",
+        "android_client_info": { "package_name": "com.geadrive.app" }
+      },
+      "oauth_client": [],
+      "api_key": [ { "current_key": "AIzaSyAtcx2N0DMH5GEP7gLgMIcuK7pdohYF0ns" } ],
+      "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+    }
+  ],
+  "configuration_version": "1"
+}

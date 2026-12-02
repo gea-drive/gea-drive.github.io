@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '4.3';   // sube 0.1 en cada actualización
+const VERSION_APP = '4.4';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -121,7 +121,16 @@ function cerrarSesion(avisar = true) {
   detenerGeo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
   location.hash = '#/'; render();
 }
-function guardarSesion(token, usuario) { S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); }
+function guardarSesion(token, usuario) { S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); }
+// App Android nativa: registra este teléfono para recibir avisos y llamadas aunque la app esté cerrada
+async function registrarFcm(intento = 0) {
+  try {
+    if (!S.sesion || !window.GEAnativo || !GEAnativo.fcmToken) return;
+    const t = GEAnativo.fcmToken();
+    if (!t) { if (intento < 6) setTimeout(() => registrarFcm(intento + 1), 5000); return; }
+    await api('POST', '/api/fcm/registrar', { token: t });
+  } catch {}
+}
 
 /* ---------- temporizadores por pantalla ---------- */
 let tareas = [], mapas = [];
@@ -1554,7 +1563,7 @@ function vNotificaciones() {
     app.innerHTML = `<section class="pant">${cab('Notificaciones')}<div class="scroll"><div class="sec col">
       <div class="avi-estado ${on ? 'on' : ''}">${on ? CAMPANA_OK : `<svg class="campana-ok" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 44V30a14 14 0 0 1 28 0v14l5 5H13z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 53a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>${e === 'denied' ? '<path d="M12 12l40 40" stroke="#ff8a80" stroke-width="4" stroke-linecap="round"/>' : ''}</svg>`}
         <b>${on ? 'Notificaciones activadas' : falla ? 'Su navegador bloquea los avisos' : e === 'denied' ? 'Notificaciones bloqueadas' : 'Notificaciones desactivadas'}</b>
-        <span>${on ? 'Le avisaremos aunque la app esté cerrada o el teléfono bloqueado.' : falla ? AYUDA_PUSH() : e === 'denied' ? 'Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.' : e === 'no' ? (/GEAdriveApp/.test(navigator.userAgent) ? 'En la app, los pilotos reciben las solicitudes con sonido mientras estén conectados.' : 'Instale GEAdrive como app para recibirlas.') : 'Actívelas para enterarse al momento de sus viajes.'}</span></div>
+        <span>${on ? 'Le avisaremos aunque la app esté cerrada o el teléfono bloqueado.' : falla ? AYUDA_PUSH() : e === 'denied' ? 'Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.' : e === 'no' ? (/GEAdriveApp/.test(navigator.userAgent) ? 'En la app, las llamadas y avisos de viajes le llegan aunque la tenga cerrada.' : 'Instale GEAdrive como app para recibirlas.') : 'Actívelas para enterarse al momento de sus viajes.'}</span></div>
       ${on ? '<button class="btn borde" id="pru">Enviar notificación de prueba</button>' : e === 'no' ? (/GEAdriveApp/.test(navigator.userAgent) ? '' : '<a class="btn rojo" href="instalar/">Instalar GEAdrive</a>') : e === 'denied' ? '' : `<button class="btn rojo" id="act">${falla ? 'Intentar de nuevo' : 'Activar notificaciones'}</button>`}
       <p class="etq" style="margin-top:8px">Le avisamos cuando</p>
       <div>${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada', 'Su saldo está bajo o recibe una recarga'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
@@ -1877,6 +1886,7 @@ function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas;
 aplicarAjustes(leer('geadrive.ajustes'));
 if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
+registrarFcm();
 render();
 setTimeout(revisarActualizacion, 4000);
 })();

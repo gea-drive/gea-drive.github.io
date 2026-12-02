@@ -25,6 +25,8 @@ import android.widget.FrameLayout;
 
 import androidx.core.content.FileProvider;
 
+import com.google.firebase.messaging.FirebaseMessaging;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -124,6 +126,13 @@ public class Principal extends Activity {
             }
         });
 
+        // avisos con la app cerrada: permiso de notificaciones (Android 13+) y llave de Firebase de este teléfono
+        if (Build.VERSION.SDK_INT >= 33 && !tiene("android.permission.POST_NOTIFICATIONS")) pedir("android.permission.POST_NOTIFICATIONS");
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnSuccessListener(t -> {
+                if (t != null) getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE).edit().putString("fcm", t).apply();
+            });
+        } catch (Exception ignored) {}
         Uri datos = getIntent() != null ? getIntent().getData() : null;
         recibirGoogle(datos);
         if (b != null) web.restoreState(b);
@@ -248,6 +257,8 @@ public class Principal extends Activity {
     @Override protected void onDestroy() { ViewGroup p = (ViewGroup) web.getParent(); if (p != null) p.removeView(web); web.destroy(); super.onDestroy(); }
 
     private class Puente {
+        @JavascriptInterface
+        public String fcmToken() { return getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE).getString("fcm", ""); }
         @JavascriptInterface
         public void instalarApk(String url) {
             if (url == null || !url.startsWith("https://github.com/gea-drive/gea-drive.github.io/releases/")) return;

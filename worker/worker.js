@@ -433,6 +433,8 @@ const ESQUEMA = [
   `CREATE INDEX IF NOT EXISTS ix_prog_estado ON programados(estado, hora)`,
   `CREATE TABLE IF NOT EXISTS suscripciones (endpoint TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_susc_usr ON suscripciones(usuario_id)`,
+  `CREATE TABLE IF NOT EXISTS fcm (token TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, creado INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ix_fcm_usr ON fcm(usuario_id)`,
   `CREATE TABLE IF NOT EXISTS archivos (usuario_id TEXT NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('perfil','vehiculo','dpi','licencia')), mime TEXT NOT NULL, datos TEXT NOT NULL, creado INTEGER NOT NULL, PRIMARY KEY (usuario_id, tipo))`,
   `CREATE TABLE IF NOT EXISTS llaves (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), alg INTEGER NOT NULL, jwk TEXT NOT NULL, contador INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, usado INTEGER)`,
   `CREATE INDEX IF NOT EXISTS ix_llaves_usr ON llaves(usuario_id)`,
@@ -505,6 +507,19 @@ async function ruta(req, env, url) {
     if (!endpointValido(e) || !/^[\w-]{80,100}$/.test(k.p256dh || '') || !/^[\w-]{20,24}$/.test(k.auth || '')) falla('Suscripción inválida.');
     await env.DB.prepare('INSERT INTO suscripciones (endpoint, usuario_id, p256dh, auth, creado) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET usuario_id = excluded.usuario_id, p256dh = excluded.p256dh, auth = excluded.auth, creado = excluded.creado').bind(e, u.id, k.p256dh, k.auth, ahora()).run();
     await env.DB.prepare('DELETE FROM suscripciones WHERE usuario_id = ? AND endpoint NOT IN (SELECT endpoint FROM suscripciones WHERE usuario_id = ? ORDER BY creado DESC LIMIT 5)').bind(u.id, u.id).run();
+    return { cuerpo: { ok: true } };
+  }
+  if (m === 'POST' && p === '/api/fcm/registrar') {
+    const b = await cuerpoJson(req);
+    const t = String(b.token || '');
+    if (!/^[\w:.-]{100,400}$/.test(t)) falla('Token inválido.');
+    await env.DB.prepare('INSERT INTO fcm (token, usuario_id, creado) VALUES (?,?,?) ON CONFLICT(token) DO UPDATE SET usuario_id = excluded.usuario_id, creado = excluded.creado').bind(t, u.id, Date.now()).run();
+    await env.DB.prepare('DELETE FROM fcm WHERE usuario_id = ? AND token NOT IN (SELECT token FROM fcm WHERE usuario_id = ? ORDER BY creado DESC LIMIT 5)').bind(u.id, u.id).run();
+    return { cuerpo: { ok: true } };
+  }
+  if (m === 'POST' && p === '/api/fcm/quitar') {
+    const b = await cuerpoJson(req);
+    await env.DB.prepare('DELETE FROM fcm WHERE token = ? AND usuario_id = ?').bind(String(b.token || ''), u.id).run();
     return { cuerpo: { ok: true } };
   }
   if (m === 'POST' && p === '/api/push/quitar') {

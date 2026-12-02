@@ -47,6 +47,7 @@ public class ServicioPiloto extends Service implements LocationListener {
     private static final int ID_FIJA = 7001;
     private static final long CADA_MS = 8000, ENVIO_UBIC_MS = 15000;
 
+    static volatile boolean activo = false;
     private HandlerThread hilo;
     private Handler h;
     private LocationManager lm;
@@ -62,6 +63,7 @@ public class ServicioPiloto extends Service implements LocationListener {
     @Override
     public void onCreate() {
         super.onCreate();
+        activo = true;
         api = getString(R.string.url_api);
         crearCanales();
         hilo = new HandlerThread("geadrive-piloto");
@@ -103,6 +105,7 @@ public class ServicioPiloto extends Service implements LocationListener {
 
     @Override
     public void onDestroy() {
+        activo = false;
         if (lm != null) try { lm.removeUpdates(this); } catch (Exception ignored) {}
         if (h != null) h.removeCallbacksAndMessages(null);
         if (hilo != null) hilo.quitSafely();
