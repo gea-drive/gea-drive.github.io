@@ -1,12 +1,12 @@
 {
-  "version": "4.4",
+  "version": "4.5",
   "fecha": "2026-12-02",
   "apk_minima": "4.4",
   "cambios": [
+    "«Compartir app» ahora envía el enlace de descarga directa de la app Android",
     "Avisos y llamadas con la app cerrada (notificaciones de Firebase)",
     "Permiso de notificaciones al abrir la app por primera vez",
     "App nativa con ventana propia: ya no depende de Google Chrome",
-    "Continuar con Google: elige su cuenta y vuelve a la app automáticamente",
-    "Las actualizaciones de la app se descargan e instalan sin salir de GEAdrive"
+    "Continuar con Google: elige su cuenta y vuelve a la app automáticamente"
   ]
 }

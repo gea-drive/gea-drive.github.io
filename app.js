@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '4.4';   // sube 0.1 en cada actualización
+const VERSION_APP = '4.5';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -332,7 +332,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-menu]')) a
 document.addEventListener('click', async e => {
   if (!e.target.closest('[data-compartir]')) return;
   e.preventDefault();
-  const url = 'https://gea-drive.github.io/instalar/', texto = C.promo ? `Pida su ${tiposOn().map(([, t]) => t.n.toLowerCase()).join(' o ')} en Retalhuleu con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
+  const url = 'https://github.com/gea-drive/gea-drive.github.io/releases/latest/download/gea-drive.apk', texto = C.promo ? `Pida su ${tiposOn().map(([, t]) => t.n.toLowerCase()).join(' o ')} en Retalhuleu con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
   try { if (navigator.share) { await navigator.share({ title: 'GEAdrive', text: texto, url }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url);
 });
