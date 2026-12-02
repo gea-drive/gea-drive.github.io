@@ -1,8 +1,9 @@
 {
-  "version": "4.6",
+  "version": "4.7",
   "fecha": "2026-12-02",
   "apk_minima": "4.4",
   "cambios": [
+    "Íconos de moto, mototaxi y auto rediseñados: más limpios y profesionales",
     "Avisos y llamadas con la app cerrada (notificaciones de Firebase)",
     "Permiso de notificaciones al abrir la app por primera vez",
     "App nativa con ventana propia: ya no depende de Google Chrome",
