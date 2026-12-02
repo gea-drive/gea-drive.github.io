@@ -45,9 +45,11 @@ public class ServicioPiloto extends Service implements LocationListener {
     private static final String CANAL_ACTIVO = "piloto_activo";
     private static final String CANAL_SOLICITUDES = "solicitudes_v1";
     private static final int ID_FIJA = 7001;
-    private static final long CADA_MS = 8000, ENVIO_UBIC_MS = 15000;
+    // las solicitudes nuevas llegan al instante por Firebase (revisarYa); esta consulta es solo de respaldo
+    private static final long CADA_MS = 20000, ENVIO_UBIC_MS = 20000;
 
     static volatile boolean activo = false;
+    private static volatile ServicioPiloto instancia;
     private HandlerThread hilo;
     private Handler h;
     private LocationManager lm;
@@ -64,6 +66,7 @@ public class ServicioPiloto extends Service implements LocationListener {
     public void onCreate() {
         super.onCreate();
         activo = true;
+        instancia = this;
         api = getString(R.string.url_api);
         crearCanales();
         hilo = new HandlerThread("geadrive-piloto");
@@ -106,6 +109,7 @@ public class ServicioPiloto extends Service implements LocationListener {
     @Override
     public void onDestroy() {
         activo = false;
+        instancia = null;
         if (lm != null) try { lm.removeUpdates(this); } catch (Exception ignored) {}
         if (h != null) h.removeCallbacksAndMessages(null);
         if (hilo != null) hilo.quitSafely();
@@ -135,6 +139,14 @@ public class ServicioPiloto extends Service implements LocationListener {
             Respuesta r = pedir("POST", "/api/piloto/estado", b.toString());
             if (r.codigo == 401 || r.codigo == 403) detener();
         } catch (Exception ignored) {}
+    }
+
+    /** Aviso de Firebase de una solicitud nueva: revisa ya mismo en lugar de esperar la siguiente consulta. */
+    static void revisarYa() {
+        ServicioPiloto s = instancia;
+        if (s == null || s.h == null) return;
+        s.h.removeCallbacksAndMessages(null);
+        s.h.post(s::ciclo);
     }
 
     // ---- solicitudes nuevas ----
@@ -203,7 +215,7 @@ public class ServicioPiloto extends Service implements LocationListener {
 
     private PendingIntent abrirApp(String url) {
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-        i.setClassName(this, "com.geadrive.app.Lanzador");
+        i.setClassName(this, "com.geadrive.app.Principal");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         return PendingIntent.getActivity(this, 0, i, f);

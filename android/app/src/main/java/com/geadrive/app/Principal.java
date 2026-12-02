@@ -22,9 +22,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.content.res.Configuration;
+import android.view.Gravity;
 
 import androidx.core.content.FileProvider;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
+import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.google.firebase.messaging.FirebaseMessaging;
 
 import java.io.File;
@@ -52,19 +58,33 @@ public class Principal extends Activity {
     private String credencialPendiente;
     private boolean paginaLista = false;
     private File apkListo;
+    private View portada;
+    private static final int FONDO_CLARO = 0xFFFFFFFF, FONDO_OSCURO = 0xFF1B1B1B;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        int carbon = getResources().getColor(R.color.carbon);
-        getWindow().setStatusBarColor(carbon);
-        getWindow().setNavigationBarColor(carbon);
+        try { FirebaseCrashlytics.getInstance().setCustomKey("version_app", getString(R.string.version_app)); } catch (Exception ignored) {}
+        boolean osc = temaOscuro();
+        int fondo = osc ? FONDO_OSCURO : FONDO_CLARO;
+        aplicarBarras(osc);
         FrameLayout raiz = new FrameLayout(this);
-        raiz.setBackgroundColor(carbon);
+        raiz.setBackgroundColor(fondo);
         web = new WebView(this);
-        web.setBackgroundColor(carbon);
+        web.setBackgroundColor(fondo);
         raiz.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // portada nativa (ícono al centro) mientras carga la pantalla: sin destellos en blanco o negro
+        FrameLayout capa = new FrameLayout(this);
+        capa.setBackgroundColor(fondo);
+        capa.setClickable(true);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.splash);
+        int lado = (int) (96 * getResources().getDisplayMetrics().density);
+        capa.addView(logo, new FrameLayout.LayoutParams(lado, lado, Gravity.CENTER));
+        raiz.addView(capa, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        portada = capa;
         setContentView(raiz);
+        raiz.postDelayed(this::quitarPortada, 6000);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -82,6 +102,7 @@ public class Principal extends Activity {
             }
             @Override public void onPageFinished(WebView v, String url) {
                 paginaLista = true;
+                v.postDelayed(Principal.this::quitarPortada, 150);
                 v.postDelayed(Principal.this::entregarCredencial, 900);
                 // navigator.share no existe en WebView: lo conectamos con el menú de compartir de Android
                 v.evaluateJavascript("(function(){if(window.__geaShare)return;window.__geaShare=1;"
@@ -146,6 +167,38 @@ public class Principal extends Activity {
             startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException ignored) {}
         return true;
+    }
+
+    /** Tema guardado por la app web ("claro"/"oscuro"); si no hay, el del teléfono. */
+    private boolean temaOscuro() {
+        String t = getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE).getString("tema", "");
+        if ("oscuro".equals(t)) return true;
+        if ("claro".equals(t)) return false;
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Barra de estado y de navegación del mismo color que la pantalla, con íconos legibles. */
+    private void aplicarBarras(boolean osc) {
+        int c = osc ? FONDO_OSCURO : FONDO_CLARO;
+        // Android 5 no permite íconos oscuros en la barra de estado; Android 5-7 tampoco en la de navegación
+        getWindow().setStatusBarColor(!osc && Build.VERSION.SDK_INT < 23 ? 0xFF000000 : c);
+        getWindow().setNavigationBarColor(!osc && Build.VERSION.SDK_INT < 26 ? 0xFF000000 : c);
+        getWindow().getDecorView().setBackgroundColor(c);
+        try {
+            WindowInsetsControllerCompat w = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+            w.setAppearanceLightStatusBars(!osc);
+            w.setAppearanceLightNavigationBars(!osc);
+        } catch (Exception ignored) {}
+    }
+
+    private void quitarPortada() {
+        View p = portada;
+        if (p == null) return;
+        portada = null;
+        p.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+            ViewGroup g = (ViewGroup) p.getParent();
+            if (g != null) g.removeView(p);
+        }).start();
     }
 
     private boolean tiene(String p) { return Build.VERSION.SDK_INT < 23 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
@@ -259,6 +312,27 @@ public class Principal extends Activity {
     private class Puente {
         @JavascriptInterface
         public String fcmToken() { return getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE).getString("fcm", ""); }
+        /** La pantalla avisa su tema para pintar las barras del sistema igual. */
+        @JavascriptInterface
+        public void tema(String t) {
+            boolean osc = "oscuro".equals(t);
+            getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE).edit().putString("tema", osc ? "oscuro" : "claro").apply();
+            runOnUiThread(() -> { aplicarBarras(osc); web.setBackgroundColor(osc ? FONDO_OSCURO : FONDO_CLARO); });
+        }
+        /** Errores de la pantalla: quedan registrados en Firebase Crashlytics. */
+        @JavascriptInterface
+        public void error(String m) {
+            try {
+                String t = m == null ? "Error en pantalla" : m.length() > 900 ? m.substring(0, 900) : m;
+                FirebaseCrashlytics.getInstance().recordException(new RuntimeException("Pantalla: " + t));
+            } catch (Exception ignored) {}
+        }
+        @JavascriptInterface
+        public void usuario(String id) {
+            try { FirebaseCrashlytics.getInstance().setUserId(id == null ? "" : id); } catch (Exception ignored) {}
+        }
+        @JavascriptInterface
+        public String version() { return getString(R.string.version_app); }
         @JavascriptInterface
         public void instalarApk(String url) {
             if (url == null || !url.startsWith("https://github.com/gea-drive/gea-drive.github.io/releases/")) return;

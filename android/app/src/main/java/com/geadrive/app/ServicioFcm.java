@@ -35,8 +35,8 @@ public class ServicioFcm extends FirebaseMessagingService {
         if (d == null || d.isEmpty()) return;
         String tag = d.get("tag") == null ? "" : d.get("tag");
         boolean llamada = "1".equals(d.get("llamada"));
-        // el servicio del piloto conectado ya avisa de las solicitudes nuevas con su propio sonido
-        if (ServicioPiloto.activo && "solicitudes".equals(tag)) return;
+        // con el piloto conectado, su servicio revisa ya mismo y suena con su propia alarma
+        if (ServicioPiloto.activo && "solicitudes".equals(tag)) { ServicioPiloto.revisarYa(); return; }
         crearCanales();
 
         String url = d.get("url") == null ? "/" : d.get("url");
