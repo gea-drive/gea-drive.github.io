@@ -1,13 +1,12 @@
 {
-  "version": "5.1.1.2",
-  "fecha": "2026-12-02",
-  "apk_minima": "5.1.1.2",
+  "version": "5.1.2.0",
+  "fecha": "2026-12-03",
+  "apk_minima": "5.1.2.0",
   "cambios": [
-    "Notificaciones: el botón «Activar notificaciones» funciona dentro de la app y muestra el estado real del teléfono",
-    "Prueba de notificaciones también para la app instalada",
-    "Pilotos: recarga de saldo por transferencia a GEA Grupo Empresarial Armas (Banco Industrial), con código QR y número Zigi para copiar",
-    "Tiempo real: ofertas, mensajes, llamadas y cambios del viaje llegan al instante",
-    "El pasajero ve moverse al piloto en el mapa en vivo, sin esperar",
-    "Seguridad: si el vehículo se detiene mucho o se aleja del destino, la app pregunta «¿Todo bien?» y ofrece ayuda"
+    "Registro facial: una selfie en vivo para pasajeros y pilotos, que queda en el archivo interno de seguridad de GEAdrive",
+    "Entre a GEAdrive con su rostro o con su huella, sin escribir su número ni su PIN",
+    "Al pedir un viaje elija dónde lo recogen: en la calle o lugar público, o en la puerta de su casa (+Q5 al precio sugerido)",
+    "Los pilotos ven cuándo hay que recoger al pasajero en la puerta de su casa",
+    "Arreglo: «Intentar de nuevo» después de una búsqueda sin piloto ya no da error de precio"
   ]
 }

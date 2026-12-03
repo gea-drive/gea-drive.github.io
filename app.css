@@ -168,7 +168,8 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .solicitud .of{font-size:28px;font-weight:800;flex:none}
 .solicitud .gris{color:#5C5F63}
 .contra{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.contra button{height:46px;border-radius:12px;background:#E4E7EA;font-weight:700;color:var(--carbon)}
+.contra button{height:46px;border-radius:12px;background:#EEF0F2;font-weight:700;font-size:16px;color:#000}
+.contra button:active{background:#DDE1E5}
 .solicitud .btn.borde{border-color:#C9CED3;color:var(--carbon)}
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .kpi{background:var(--carbon2);border-radius:14px;padding:12px}
@@ -486,7 +487,7 @@ body.con-banner .mapa-sup2,body.con-banner .mapa-sup{top:14px}
 .compromiso{display:flex;gap:10px;align-items:flex-start;background:rgba(241,194,90,.1);border:1px solid rgba(241,194,90,.35);border-radius:14px;padding:10px 12px}
 .compromiso svg{width:20px;height:20px;flex:none;color:#f1c25a;margin-top:2px}
 .compromiso p{font-size:12.5px;line-height:1.4;color:var(--acero3)}
-.compromiso b{color:#fff}
+.compromiso b{color:var(--blanco)}
 .hoja-modal.comp{gap:12px}
 .comp-ic svg{width:44px;height:44px;color:#f1c25a}
 .comp-l{list-style:none;display:flex;flex-direction:column;gap:8px}
@@ -681,3 +682,43 @@ input[type=date].inp{color-scheme:inherit}
 .cobro span{font-size:12.5px;color:#555}
 .cobro b{font-size:22px;font-weight:800;letter-spacing:.02em;color:#111}
 .cobro .btn.borde{color:#111;border-color:#cfcfcf;margin-top:6px}
+
+/* ¿Dónde lo recogemos? (calle o puerta de la casa) */
+.recoger{display:flex;flex-direction:column;gap:8px}
+.rec{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;border-radius:14px;background:var(--carbon2);color:var(--blanco);box-shadow:inset 0 0 0 1.5px transparent;transition:box-shadow .15s}
+.rec svg{width:24px;height:24px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rec span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rec b{font-size:15px;font-weight:600}
+.rec small{font-size:12.5px;color:var(--acero)}
+.rec.on{background:var(--carbon);box-shadow:inset 0 0 0 2px var(--blanco)}
+#recoger.falta .rec{box-shadow:inset 0 0 0 2px var(--rojo2)}
+.chip-casa{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:12px;background:#FFF1CC;color:#5A4100;font-weight:700;font-size:14px}
+.chip-casa svg{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+/* registro facial y entrar con rostro o huella */
+.rostro-ilus{width:92px;height:92px;border-radius:28px;background:var(--carbon2);display:grid;place-items:center}
+.rostro-ilus .ico{width:54px;height:54px;stroke-width:1.5;color:var(--blanco)}
+.seg-ilus{display:flex;gap:22px;justify-content:center;align-items:center;margin:7vh auto 4vh}
+.seg-ilus .ico{width:68px;height:68px;stroke-width:1.4;color:var(--blanco)}
+.acepto{display:flex;gap:12px;align-items:flex-start;font-size:13.5px;line-height:1.45;color:var(--acero3)}
+.acepto input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:#000}
+:root[data-t="oscuro"] .acepto input{accent-color:#fff}
+.acepto a{text-decoration:underline;color:inherit}
+.rf{position:fixed;inset:0;z-index:400;background:#0b0b0c;color:#fff;display:flex;flex-direction:column;align-items:center;gap:14px;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 18px);opacity:0;transition:opacity .2s;overflow-y:auto}
+.rf.on{opacity:1}
+.rf-cab{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rf-cab b{font-size:17px}
+.rf-cab span{width:40px}
+.rf-x{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:26px;line-height:1;display:grid;place-items:center}
+.rf-cam{position:relative;width:min(84vw,360px,52vh);aspect-ratio:3/4;border-radius:28px;overflow:hidden;background:#000;flex:none}
+.rf-cam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
+.rf-ovalo{position:absolute;left:50%;top:47%;width:68%;height:74%;transform:translate(-50%,-50%);border-radius:50%;border:3px solid rgba(255,255,255,.92);box-shadow:0 0 0 999px rgba(0,0,0,.42);pointer-events:none}
+.rf-carga{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.74);padding:24px;text-align:center;font-size:14px;line-height:1.4}
+.rf-carga[hidden]{display:none}
+.rf-barra{width:80%;height:6px;border-radius:3px;background:rgba(255,255,255,.2);overflow:hidden}
+.rf-barra i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
+.rf-msg{font-size:19px;font-weight:700;text-align:center;min-height:2.7em;display:flex;align-items:center;justify-content:center;line-height:1.3}
+.rf-pasos{display:flex;gap:8px}
+.rf-pasos i{width:34px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);transition:background .2s}
+.rf-pasos i.on{background:#2FA36B}
+.rf-nota{font-size:12.5px;color:rgba(255,255,255,.66);text-align:center;max-width:340px;line-height:1.45}

@@ -1,8 +1,8 @@
 // GEAdrive · service worker: la app abre rápido y funciona aunque la señal sea débil.
 // Nunca guarda respuestas del servidor (viajes, sesiones) ni del mapa.
-const V = 'geadrive-52';
+const V = 'geadrive-53';
 const VM = 'geadrive-mapa-1';   // librerías y datos del mapa: se conservan entre versiones de la app
-const BASE = ['./', 'index.html', 'app.css?v=26', 'app.js?v=49', 'mapa.js?v=1', 'config.js?v=5', 'emblema.webp', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'fonts/Montserrat-var.woff', 'manifest.webmanifest', 'sonido-inicio.mp3', 'badge-96.png'];
+const BASE = ['./', 'index.html', 'app.css?v=27', 'app.js?v=50', 'mapa.js?v=1', 'config.js?v=5', 'emblema.webp', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'fonts/Montserrat-var.woff', 'manifest.webmanifest', 'sonido-inicio.mp3', 'badge-96.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== VM).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

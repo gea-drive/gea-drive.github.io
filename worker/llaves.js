@@ -58,7 +58,7 @@ function coseAJwk(c) {
 }
 
 // Firma ECDSA en formato DER → r||s de 64 bytes (lo que pide WebCrypto)
-function derARaw(der) {
+export function derARaw(der) {
   let i = 2; if (der[0] !== 0x30) mal('Firma inválida');
   if (der[1] & 0x80) i = 2 + (der[1] & 0x7f);
   const entero = () => { if (der[i++] !== 0x02) mal('Firma inválida'); const n = der[i++]; let x = der.slice(i, i + n); i += n; while (x.length > 32 && x[0] === 0) x = x.slice(1); if (x.length > 32) mal('Firma inválida'); const o = new Uint8Array(32); o.set(x, 32 - x.length); return o; };

@@ -26,7 +26,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preload" href="sonido-inicio.mp3" as="audio">
 <link rel="preload" href="fonts/Montserrat-var.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="app.css?v=26">
+<link rel="stylesheet" href="app.css?v=27">
 </head>
 <body>
 <div class="intro" id="intro" aria-hidden="true">
@@ -51,6 +51,6 @@
 <script>try{if(sessionStorage.getItem("gd.intro")||matchMedia("(prefers-reduced-motion: reduce)").matches){document.getElementById("intro").remove()}else{sessionStorage.setItem("gd.intro","1");try{if(localStorage.getItem("gd.sonido")!=="0"){var so=new Audio("sonido-inicio.mp3");so.volume=.8;var pr=so.play();pr&&pr.catch(function(){})}}catch(e){}setTimeout(function(){var i=document.getElementById("intro");i&&i.classList.add("frase")},1450);setTimeout(function(){var i=document.getElementById("intro");if(i){i.classList.add("fuera");setTimeout(function(){i.remove()},500)}},3300);document.getElementById("intro").onclick=function(){this.remove()}}}catch(e){var i=document.getElementById("intro");i&&i.remove()}</script>
 <script src="config.js?v=5"></script>
 <script src="mapa.js?v=1"></script>
-<script src="app.js?v=49"></script>
+<script src="app.js?v=50"></script>
 </body>
 </html>

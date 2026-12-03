@@ -13,9 +13,9 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { Vivo, vivoEnviar, conectarVivo } from './vivo.js';
 export { Vivo };
-import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
+import { b64u, verificarRegistro, verificarEntrada, verificarGoogle, derARaw } from './llaves.js';
 
-const VERSION = '4.2';
+const VERSION = '4.3';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -147,7 +147,11 @@ const ZIGI_BASE = '55876303';   // Zigi (Banco Industrial) de la misma cuenta
 const TITULAR_BANCO = 'ARMAS MARROQUIN MANOLO ESAU';   // nombre que muestra el banco al confirmar (viene en el código QR)
 const zigiActual = () => AJ.recarga && typeof AJ.recarga.zigi === 'string' ? AJ.recarga.zigi : ZIGI_BASE;
 const transferenciaActual = () => AJ.recarga && typeof AJ.recarga.transferencia === 'string' ? AJ.recarga.transferencia : ENLACE_TRANSFERENCIA;
-const ajustesPublicos = env => ({ tarifas: tarifasActuales(), tipos: tiposActivos(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
+// Recoger en la puerta de la casa: se suma al precio sugerido (el pasajero puede ofrecer menos y el piloto contraofertar).
+const RECARGO_CASA_BASE = 5;
+const recargoCasa = () => { const r = Number(AJ.recargo_casa); return AJ.recargo_casa != null && Number.isFinite(r) && r >= 0 && r <= 100 ? r : RECARGO_CASA_BASE; };
+const rostroObligatorio = () => AJ.rostro_obligatorio !== false;
+const ajustesPublicos = env => ({ recargo_casa: recargoCasa(), rostro_obligatorio: rostroObligatorio(), tarifas: tarifasActuales(), tipos: tiposActivos(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
   promo: (p => promoVigente(p) ? { codigo: p.codigo, pasajero: p.pasajero, por_viaje: p.por_viaje, piloto: p.piloto, vence: p.vence } : null)(promoConfig()),
   recarga: { instrucciones: (AJ.recarga && AJ.recarga.instrucciones) || '', enlace: (AJ.recarga && AJ.recarga.enlace) || '', transferencia: transferenciaActual(), zigi: zigiActual(), titular: 'GEA Grupo Empresarial Armas', banco: 'Banco Industrial',
     ...(transferenciaActual() === ENLACE_TRANSFERENCIA ? { qr: '/pagos/qr-gea.png', titular_banco: TITULAR_BANCO } : {}) } });
@@ -184,7 +188,7 @@ const pide = (u, rol) => { if (u.rol !== rol) falla('Esta acción no corresponde
 
 function publico(u) {
   if (!u) return null;
-  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, verificado: !!u.verificado, correo: u.correo || null, bono: Math.round((u.bono || 0) * 100) / 100, promo: u.promo || null, online: !!u.online,
+  return { id: u.id, rol: u.rol, nombre: u.nombre, telefono: u.telefono, estado: u.estado, tipo: u.tipo, vehiculo: u.vehiculo, placa: u.placa, color: u.color || null, foto: !!u.foto, rostro: !!u.rostro_ts, verificado: !!u.verificado, correo: u.correo || null, bono: Math.round((u.bono || 0) * 100) / 100, promo: u.promo || null, online: !!u.online,
     calificacion: u.calif_n ? Math.round(u.calif_suma / u.calif_n * 10) / 10 : null, viajes_calificados: u.calif_n };
 }
 
@@ -477,14 +481,18 @@ const ESQUEMA = [
   `CREATE INDEX IF NOT EXISTS ix_viajes_pil ON viajes(piloto_id, creado)`,
   `CREATE INDEX IF NOT EXISTS ix_ofertas_viaje ON ofertas(viaje_id)`,
   `CREATE INDEX IF NOT EXISTS ix_sesiones_usr ON sesiones(usuario_id)`,
-  `CREATE TABLE IF NOT EXISTS errores (clave TEXT PRIMARY KEY, mensaje TEXT NOT NULL, donde TEXT, version TEXT, ruta TEXT, origen TEXT, veces INTEGER NOT NULL DEFAULT 1, primero INTEGER NOT NULL, ultimo INTEGER NOT NULL)`
+  `CREATE TABLE IF NOT EXISTS errores (clave TEXT PRIMARY KEY, mensaje TEXT NOT NULL, donde TEXT, version TEXT, ruta TEXT, origen TEXT, veces INTEGER NOT NULL DEFAULT 1, primero INTEGER NOT NULL, ultimo INTEGER NOT NULL)`,
+  // registro facial: archivo interno de seguridad (solo lo ve la administración)
+  `CREATE TABLE IF NOT EXISTS rostros (usuario_id TEXT PRIMARY KEY REFERENCES usuarios(id), foto TEXT NOT NULL, rasgos TEXT NOT NULL, vivo TEXT, perfil REAL, parecidos TEXT, dispositivo TEXT, creado INTEGER NOT NULL, actualizado INTEGER NOT NULL)`,
+  // llaves de un teléfono para entrar con la huella (Android Keystore) o con el rostro (WebCrypto, no exportable)
+  `CREATE TABLE IF NOT EXISTS llaves_disp (id TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('huella','rostro')), publica TEXT NOT NULL, nombre TEXT, creado INTEGER NOT NULL, usado INTEGER)`
 ];
 let esquemaListo = false;
 async function asegurarEsquema(env) {
   if (esquemaListo) return;
   await env.DB.batch(ESQUEMA.map(sql => env.DB.prepare(sql)));
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
-  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT', 'ALTER TABLE viajes ADD COLUMN radio_aviso REAL', 'ALTER TABLE viajes ADD COLUMN rev_min_km REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lat REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lng REAL', 'ALTER TABLE viajes ADD COLUMN rev_alerta_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_motivo TEXT', 'ALTER TABLE viajes ADD COLUMN rev_resp TEXT']) {
+  for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT', 'ALTER TABLE viajes ADD COLUMN radio_aviso REAL', 'ALTER TABLE viajes ADD COLUMN rev_min_km REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lat REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lng REAL', 'ALTER TABLE viajes ADD COLUMN rev_alerta_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_motivo TEXT', 'ALTER TABLE viajes ADD COLUMN rev_resp TEXT', 'ALTER TABLE viajes ADD COLUMN recoger TEXT', 'ALTER TABLE programados ADD COLUMN recoger TEXT', 'ALTER TABLE usuarios ADD COLUMN rostro_ts INTEGER']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS ix_viajes_seguir ON viajes(seguir)').run();
@@ -514,6 +522,8 @@ async function ruta(req, env, url) {
   if (m === 'POST' && p === '/api/pin/nuevo') return nuevoPinConCodigo(req, env);
   if (m === 'GET' && p === '/api/llave/opciones-entrar') return opcionesEntrarLlave(env);
   if (m === 'POST' && p === '/api/llave/entrar') return entrarConLlave(req, env);
+  if (m === 'POST' && p === '/api/disp/reto-entrar') return retoEntrarDisp(req, env);
+  if (m === 'POST' && p === '/api/disp/entrar') return entrarDisp(req, env);
   if (m === 'POST' && p === '/api/google') return entrarGoogle(req, env);
   if (m === 'POST' && p === '/api/google/codigo') return enviarCodigoGoogle(req, env);
   if (m === 'POST' && p === '/api/google/verificar') return verificarCodigoGoogle(req, env);
@@ -569,6 +579,11 @@ async function ruta(req, env, url) {
   if (m === 'POST' && p === '/api/piloto/registro') return registroPiloto(req, env, u);
   if (m === 'GET' && p === '/api/llave/opciones-registro') return opcionesRegistroLlave(env, u);
   if (m === 'POST' && p === '/api/llave/registrar') return registrarLlave(req, env, u);
+  if (m === 'GET' && p === '/api/rostro') return estadoRostro(env, u);
+  if (m === 'POST' && p === '/api/rostro') return guardarRostro(req, env, u);
+  if (m === 'POST' && p === '/api/disp/reto') return { cuerpo: { ok: true, reto: await nuevoReto(env, 'disp_reg', u.id) } };
+  if (m === 'POST' && p === '/api/disp/registrar') return registrarDisp(req, env, u);
+  if (m === 'POST' && p === '/api/disp/quitar') return quitarDisp(req, env, u);
   if (m === 'POST' && p === '/api/salir') { await env.DB.prepare('DELETE FROM sesiones WHERE token = ?').bind(u.token).run(); return { cuerpo: { ok: true } }; }
 
   await vencerBusquedas(env);
@@ -968,6 +983,131 @@ async function entrarConLlave(req, env) {
   return { cuerpo: { ok: true, token, usuario: publico(u) } };
 }
 
+// ---------- registro facial (archivo interno) y llaves de este teléfono: huella o rostro ----------
+const RASGOS_N = 128;
+const UMBRAL_MISMA = 0.5;       // distancia entre rasgos: por debajo es la misma persona (entrar con el rostro)
+const UMBRAL_PARECIDO = 0.45;   // al registrar: aviso al panel si la cara se parece mucho a la de otra cuenta
+function rasgosValidos(x) {
+  const malo = () => falla('No se pudieron leer los rasgos del rostro. Intente de nuevo con buena luz.', 400, 'rostro');
+  if (!Array.isArray(x) || x.length !== RASGOS_N) malo();
+  const r = x.map(Number);
+  if (r.some(n => !Number.isFinite(n) || Math.abs(n) > 2)) malo();
+  // rasgos sin variación (todo ceros o todos iguales) no vienen de una cara
+  const media = r.reduce((a, n) => a + n, 0) / RASGOS_N;
+  if (r.reduce((a, n) => a + (n - media) ** 2, 0) / RASGOS_N < 1e-4) malo();
+  return r.map(n => Math.round(n * 1e5) / 1e5);
+}
+const distanciaRasgos = (a, b) => { let s = 0; for (let i = 0; i < RASGOS_N; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); };
+const b64aBytes = s => Uint8Array.from(atob(String(s || '')), c => c.charCodeAt(0));
+// firma ECDSA P-256 con SHA-256: Android la manda en DER y el navegador (WebCrypto) en r||s
+async function firmaValida(publica, texto, firma) {
+  try {
+    let f = b64aBytes(firma);
+    if (f.length !== 64) f = derARaw(f);
+    const k = await crypto.subtle.importKey('spki', b64aBytes(publica), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, f, new TextEncoder().encode(String(texto)));
+  } catch { return false; }
+}
+async function estadoRostro(env, u) {
+  const r = await env.DB.prepare('SELECT creado FROM rostros WHERE usuario_id = ?').bind(u.id).first();
+  return { cuerpo: { ok: true, registrado: !!r, creado: r ? r.creado : null, obligatorio: rostroObligatorio() } };
+}
+async function guardarRostro(req, env, u) {
+  if (!['pasajero', 'piloto'].includes(u.rol)) falla('Solo pasajeros y pilotos.', 403);
+  const b = await cuerpoJson(req, 600000);
+  const mf = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.foto || ''));
+  if (!mf || !mf[1].startsWith('/9j/') || mf[1].length > 400000) falla('La foto del rostro no es válida. Intente de nuevo.', 400, 'rostro');
+  const rasgos = rasgosValidos(b.rasgos);
+  const v = b.vivo && typeof b.vivo === 'object' ? b.vivo : {};
+  // prueba en vivo: al menos cerrar los ojos o girar la cabeza (el panel marca los registros a los que les faltó un paso)
+  if (!v.ojos && !v.giro) falla('Falta la prueba en vivo. Intente de nuevo.', 400, 'rostro');
+  const num = x => Number.isFinite(Number(x)) ? Math.round(Number(x) * 1000) / 1000 : null;
+  const vivo = { ojos: !!v.ojos, giro: !!v.giro, ms: Math.round(Number(v.ms) || 0), motor: String(v.motor || '').slice(0, 10), consistencia: num(v.consistencia), min_ojos: num(v.min_ojos), max_giro: num(v.max_giro), cps: num(v.cps) };
+  const perfil = u.rol === 'piloto' && b.perfil != null && Number.isFinite(Number(b.perfil)) ? Math.round(Number(b.perfil) * 1000) / 1000 : null;
+  const t = ahora();
+  const previo = await env.DB.prepare('SELECT rasgos, creado FROM rostros WHERE usuario_id = ?').bind(u.id).first();
+  // actualizar el registro solo si es la misma persona: así nadie le cambia la cara a una cuenta ajena
+  if (previo && distanciaRasgos(JSON.parse(previo.rasgos), rasgos) > UMBRAL_MISMA + 0.05) {
+    await bitacora(env, u.id, null, 'rostro_rechazado', 'no coincide con el registro');
+    falla('Este rostro no coincide con el registro facial de la cuenta. Si necesita cambiarlo, comuníquese con soporte de GEAdrive.', 403, 'rostro_distinto');
+  }
+  // ¿la misma cara ya está en otra cuenta?
+  const otros = await env.DB.prepare('SELECT r.usuario_id, r.rasgos, us.nombre, us.rol FROM rostros r JOIN usuarios us ON us.id = r.usuario_id WHERE r.usuario_id <> ?').bind(u.id).all();
+  const parecidos = (otros.results || []).map(o => ({ id: o.usuario_id, nombre: o.nombre, rol: o.rol, d: Math.round(distanciaRasgos(JSON.parse(o.rasgos), rasgos) * 1000) / 1000 }))
+    .filter(o => o.d < UMBRAL_PARECIDO).sort((a, c) => a.d - c.d).slice(0, 5);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO rostros (usuario_id, foto, rasgos, vivo, perfil, parecidos, dispositivo, creado, actualizado) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(usuario_id) DO UPDATE SET foto = excluded.foto, rasgos = excluded.rasgos, vivo = excluded.vivo, perfil = excluded.perfil, parecidos = excluded.parecidos, dispositivo = excluded.dispositivo, actualizado = excluded.actualizado')
+      .bind(u.id, mf[1], JSON.stringify(rasgos), JSON.stringify(vivo), perfil, parecidos.length ? JSON.stringify(parecidos) : null, String(req.headers.get('User-Agent') || '').slice(0, 160), t, t),
+    env.DB.prepare('UPDATE usuarios SET rostro_ts = ? WHERE id = ?').bind(previo ? previo.creado : t, u.id)
+  ]);
+  await bitacora(env, u.id, null, previo ? 'rostro_actualizado' : 'rostro_registrado', parecidos.length ? 'parecido a ' + parecidos.map(x => x.id).join(',') : null);
+  if (parecidos.length) await notificar(env, ['admin'], { titulo: 'Registro facial: cara repetida', cuerpo: `${u.nombre} (${u.rol}) se parece a ${parecidos[0].nombre} (${parecidos[0].rol}). Revise en el panel.`, url: '/admin/#seguridad', tag: 'rostros' });
+  else if (perfil != null && perfil > 0.6) await notificar(env, ['admin'], { titulo: 'Registro facial: no coincide con la foto', cuerpo: `El rostro de ${u.nombre} no se parece a su foto de perfil. Revise en el panel.`, url: '/admin/#seguridad', tag: 'rostros' });
+  const nu = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(u.id).first();
+  return { cuerpo: { ok: true, usuario: publico(nu) } };
+}
+async function registrarDisp(req, env, u) {
+  if (!['pasajero', 'piloto'].includes(u.rol)) falla('Solo pasajeros y pilotos.', 403);
+  const b = await cuerpoJson(req);
+  const tipo = b.tipo === 'huella' || b.tipo === 'rostro' ? b.tipo : falla('Tipo de llave inválido.');
+  const rt = await usarReto(env, b.reto, 'disp_reg');
+  if (rt.usuario_id !== u.id) falla('La operación no corresponde a su cuenta.', 403);
+  if (tipo === 'rostro' && !u.rostro_ts) falla('Primero haga su registro facial.', 400, 'rostro');
+  const publica = String(b.publica || '');
+  if (!/^[A-Za-z0-9+/=]{80,200}$/.test(publica)) falla('La llave de este teléfono no es válida.', 400, 'llave');
+  // prueba de que el teléfono tiene la llave privada: firmó el reto
+  if (!(await firmaValida(publica, b.reto, b.firma))) falla('No se pudo verificar la llave de este teléfono.', 400, 'llave');
+  if (b.reemplaza) await env.DB.prepare('DELETE FROM llaves_disp WHERE id = ? AND usuario_id = ?').bind(String(b.reemplaza), u.id).run();
+  // hasta 5 teléfonos por tipo: se quitan los más viejos
+  const ya = await env.DB.prepare('SELECT id FROM llaves_disp WHERE usuario_id = ? AND tipo = ? ORDER BY creado DESC').bind(u.id, tipo).all();
+  for (const x of (ya.results || []).slice(4)) await env.DB.prepare('DELETE FROM llaves_disp WHERE id = ?').bind(x.id).run();
+  const id = nuevoId();
+  await env.DB.prepare('INSERT INTO llaves_disp (id, usuario_id, tipo, publica, nombre, creado) VALUES (?,?,?,?,?,?)').bind(id, u.id, tipo, publica, String(req.headers.get('User-Agent') || '').slice(0, 160), ahora()).run();
+  await bitacora(env, u.id, null, 'llave_' + tipo, null);
+  return { cuerpo: { ok: true, id } };
+}
+async function quitarDisp(req, env, u) {
+  const b = await cuerpoJson(req);
+  await env.DB.prepare('DELETE FROM llaves_disp WHERE id = ? AND usuario_id = ?').bind(String(b.id || ''), u.id).run();
+  return { cuerpo: { ok: true } };
+}
+async function retoEntrarDisp(req, env) {
+  const b = await cuerpoJson(req);
+  const k = await env.DB.prepare('SELECT id, usuario_id FROM llaves_disp WHERE id = ?').bind(String(b.id || '')).first();
+  if (!k) falla('Esta opción ya no está activa en este teléfono. Entre con su número y PIN.', 401, 'llave');
+  return { cuerpo: { ok: true, reto: await nuevoReto(env, 'disp_ent', k.usuario_id, { id: k.id }) } };
+}
+async function entrarDisp(req, env) {
+  const b = await cuerpoJson(req);
+  const id = String(b.id || '');
+  const intentos = await env.DB.prepare("SELECT COUNT(*) n FROM eventos WHERE tipo = 'disp_fallo' AND detalle = ? AND ts > ?").bind(id, ahora() - 15 * MIN).first();
+  if (intentos.n >= 5) falla('Demasiados intentos. Espere 15 minutos o entre con su número y PIN.', 429, 'intentos');
+  const rt = await usarReto(env, b.reto, 'disp_ent');
+  let d = {}; try { d = JSON.parse(rt.datos || '{}'); } catch { /* reto sin datos */ }
+  if (d.id !== id) falla('La operación no corresponde a este teléfono. Intente de nuevo.', 400, 'reto');
+  const k = await env.DB.prepare('SELECT * FROM llaves_disp WHERE id = ?').bind(id).first();
+  if (!k) falla('Esta opción ya no está activa en este teléfono. Entre con su número y PIN.', 401, 'llave');
+  if (!(await firmaValida(k.publica, b.reto, b.firma))) {
+    await bitacora(env, k.usuario_id, null, 'disp_fallo', id);
+    falla('No se pudo verificar este teléfono. Entre con su número y PIN.', 401, 'llave');
+  }
+  if (k.tipo === 'rostro') {
+    const r = await env.DB.prepare('SELECT rasgos FROM rostros WHERE usuario_id = ?').bind(k.usuario_id).first();
+    if (!r) falla('Su cuenta ya no tiene registro facial. Entre con su número y PIN.', 401, 'llave');
+    if (distanciaRasgos(JSON.parse(r.rasgos), rasgosValidos(b.rasgos)) > UMBRAL_MISMA) {
+      await bitacora(env, k.usuario_id, null, 'disp_fallo', id);
+      falla('El rostro no coincide con el registro de esta cuenta. Intente de nuevo con buena luz o entre con su PIN.', 401, 'rostro_no');
+    }
+  }
+  const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(k.usuario_id).first();
+  if (!u) falla('Cuenta no encontrada.', 401, 'llave');
+  if (u.estado === 'suspendido' || u.estado === 'rechazado') falla('Su cuenta no está habilitada. Comuníquese con GEAdrive.', 403, 'cuenta');
+  await env.DB.prepare('UPDATE llaves_disp SET usado = ? WHERE id = ?').bind(ahora(), id).run();
+  const token = await crearSesion(env, u.id);
+  await bitacora(env, u.id, null, 'entrar', k.tipo);
+  return { cuerpo: { ok: true, token, usuario: publico(u) } };
+}
+
 // ---------- Continuar con Google ----------
 async function entrarGoogle(req, env) {
   if (!env.GOOGLE_CLIENT_ID) falla('El ingreso con Google todavía no está activado.', 503, 'config');
@@ -1060,11 +1200,16 @@ function validarPedido(b) {
   const oferta = Math.round(Number(b.oferta));
   if (!Number.isFinite(oferta) || oferta < tar.minimo || oferta > 1000) falla(`El viaje cuesta desde Q${tar.minimo}.`, 400, 'precio');
   if (oferta % tar.paso) falla(`Los precios van de Q${tar.paso} en Q${tar.paso} (Q${tar.minimo}, Q${tar.minimo + tar.paso}, Q${tar.minimo + 2 * tar.paso}…).`, 400, 'precio');
-  return { tipo, o, d, distCalle, oferta };
+  // 'casa' = el piloto lo recoge en la puerta de su casa; 'calle' = en la calle o un lugar público (las versiones anteriores no lo mandan)
+  const recoger = b.recoger === 'casa' ? 'casa' : 'calle';
+  return { tipo, o, d, distCalle, oferta, recoger };
 }
 
+// registro facial: obligatorio (si el panel no lo apagó) antes de pedir o programar un viaje y antes de conectarse
+const pideRostro = (u, msg) => { if (rostroObligatorio() && !u.rostro_ts) falla(msg, 403, 'rostro'); };
 async function pedirViaje(req, env, u) {
   pide(u, 'pasajero');
+  pideRostro(u, 'Antes de pedir un viaje haga su registro facial. Toma menos de un minuto.');
   const x = validarPedido(await cuerpoJson(req));
   await revisarBloqueo(env, u);
   const abierto = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN ('buscando','aceptado','llego','en_viaje')").bind(u.id).first();
@@ -1075,15 +1220,15 @@ async function pedirViaje(req, env, u) {
 
 // crea el viaje y avisa a los pilotos libres de ese tipo de vehículo que estén a 1 km o menos del punto de recogida;
 // los pilotos favoritos del pasajero reciben el aviso aunque estén un poco más lejos (hasta RADIO_MAX_KM)
-async function lanzarViaje(env, u, { tipo, o, d, distCalle, oferta }) {
-  const id = nuevoId();
-  await env.DB.prepare('INSERT INTO viajes (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, codigo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(distCalle * 100) / 100, oferta, codigo4(), ahora()).run();
-  await bitacora(env, u.id, id, 'viaje_pedido', `${tipo} Q${oferta}`);
+async function lanzarViaje(env, u, { tipo, o, d, distCalle, oferta, recoger }) {
+  const id = nuevoId(), casa = recoger === 'casa';
+  await env.DB.prepare('INSERT INTO viajes (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, codigo, creado, recoger) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, u.id, tipo, o.txt, o.lat, o.lng, d.txt, d.lat, d.lng, Math.round(distCalle * 100) / 100, oferta, codigo4(), ahora(), casa ? 'casa' : 'calle').run();
+  await bitacora(env, u.id, id, 'viaje_pedido', `${tipo} Q${oferta}${casa ? ' · recoger en casa' : ''}`);
   const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND (fondo_ts IS NULL OR fondo_ts < ?) AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje'))").bind(ahora() - 60000, tipo, ahora() - UBIC_VIGENTE).all();
   const fav = new Set(((await env.DB.prepare('SELECT piloto_id FROM favoritos WHERE pasajero_id = ?').bind(u.id).all()).results || []).map(f => f.piloto_id));
   const ids = (cerca.results || []).filter(x => { const dd = km(x.lat, x.lng, o.lat, o.lng); return dd <= RADIO_AVISO_KM || (fav.has(x.id) && dd <= RADIO_MAX_KM); }).map(x => x.id);
-  await notificar(env, ids, { titulo: `Nueva solicitud · Q${oferta}`, cuerpo: `${o.txt} → ${d.txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: BUSQUEDA_MIN * 60 });
+  await notificar(env, ids, { titulo: `Nueva solicitud · Q${oferta}${casa ? ' · en casa' : ''}`, cuerpo: `${casa ? 'Recoger en la puerta de la casa. ' : ''}${o.txt} → ${d.txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: BUSQUEDA_MIN * 60 });
   return id;
 }
 
@@ -1098,11 +1243,12 @@ async function listarFavoritos(env, u) {
 const PROG_MIN_ANTES = 20 * MIN, PROG_MAX_ANTES = 48 * 60 * MIN, PROG_LANZA_ANTES = 10 * MIN, PROG_ESPERA = 30 * MIN;
 async function listarProgramados(env, u) {
   pide(u, 'pasajero');
-  const r = await env.DB.prepare("SELECT id, tipo, origen_txt, destino_txt, oferta, hora FROM programados WHERE pasajero_id = ? AND estado = 'pendiente' ORDER BY hora ASC").bind(u.id).all();
+  const r = await env.DB.prepare("SELECT id, tipo, origen_txt, destino_txt, oferta, hora, recoger FROM programados WHERE pasajero_id = ? AND estado = 'pendiente' ORDER BY hora ASC").bind(u.id).all();
   return { cuerpo: { ok: true, programados: r.results || [] } };
 }
 async function crearProgramado(req, env, u) {
   pide(u, 'pasajero');
+  pideRostro(u, 'Antes de programar un viaje haga su registro facial. Toma menos de un minuto.');
   const b = await cuerpoJson(req);
   const x = validarPedido(b), hora = Math.round(Number(b.hora)), t = ahora();
   if (!Number.isFinite(hora) || hora < t + PROG_MIN_ANTES) falla('Elija una hora al menos 20 minutos desde ahora.', 400, 'hora');
@@ -1111,8 +1257,8 @@ async function crearProgramado(req, env, u) {
   const n = await env.DB.prepare("SELECT COUNT(*) n FROM programados WHERE pasajero_id = ? AND estado = 'pendiente'").bind(u.id).first();
   if (n.n >= 3) falla('Puede tener hasta 3 viajes programados. Cancele uno para agregar otro.', 409, 'limite');
   const id = nuevoId();
-  await env.DB.prepare('INSERT INTO programados (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, hora, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, u.id, x.tipo, x.o.txt, x.o.lat, x.o.lng, x.d.txt, x.d.lat, x.d.lng, Math.round(x.distCalle * 100) / 100, x.oferta, hora, t).run();
+  await env.DB.prepare('INSERT INTO programados (id, pasajero_id, tipo, origen_txt, origen_lat, origen_lng, destino_txt, destino_lat, destino_lng, distancia_km, oferta, hora, creado, recoger) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, u.id, x.tipo, x.o.txt, x.o.lat, x.o.lng, x.d.txt, x.d.lat, x.d.lng, Math.round(x.distCalle * 100) / 100, x.oferta, hora, t, x.recoger).run();
   await bitacora(env, u.id, null, 'viaje_programado', `${x.tipo} Q${x.oferta}`);
   return listarProgramados(env, u);
 }
@@ -1135,7 +1281,7 @@ async function activarProgramados(env) {
       const u = await env.DB.prepare("SELECT * FROM usuarios WHERE id = ? AND rol = 'pasajero'").bind(p.pasajero_id).first();
       if (!u) throw new Error('sin usuario');
       await revisarBloqueo(env, u);
-      const id = await lanzarViaje(env, u, { tipo: p.tipo, o: { txt: p.origen_txt, lat: p.origen_lat, lng: p.origen_lng }, d: { txt: p.destino_txt, lat: p.destino_lat, lng: p.destino_lng }, distCalle: p.distancia_km || km(p.origen_lat, p.origen_lng, p.destino_lat, p.destino_lng) * 1.3, oferta: p.oferta });
+      const id = await lanzarViaje(env, u, { tipo: p.tipo, o: { txt: p.origen_txt, lat: p.origen_lat, lng: p.origen_lng }, d: { txt: p.destino_txt, lat: p.destino_lat, lng: p.destino_lng }, distCalle: p.distancia_km || km(p.origen_lat, p.origen_lng, p.destino_lat, p.destino_lng) * 1.3, oferta: p.oferta, recoger: p.recoger });
       await env.DB.prepare('UPDATE programados SET viaje_id = ? WHERE id = ?').bind(id, p.id).run();
       await notificar(env, [p.pasajero_id], { titulo: 'Buscando piloto para su viaje programado', cuerpo: `Viaje de las ${hh} a ${p.destino_txt}. Abra la app para elegir su piloto.`, url: '/#/viajar', tag: 'programado-' + p.id });
     } catch (e) {
@@ -1180,7 +1326,7 @@ async function detalleViaje(env, u, id, estado = 200) {
     if (!(u.rol === 'piloto' && v.estado === 'buscando')) falla('Viaje no encontrado.', 404, 'viaje');
   }
   const out = {
-    id: v.id, estado: v.estado, tipo: v.tipo, oferta: v.oferta, precio_final: v.precio_final, descuento: v.descuento || 0, distancia_km: v.distancia_km,
+    id: v.id, estado: v.estado, tipo: v.tipo, oferta: v.oferta, precio_final: v.precio_final, descuento: v.descuento || 0, distancia_km: v.distancia_km, recoger: v.recoger || 'calle',
     origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
     creado: v.creado, aceptado_ts: v.aceptado_ts, llego_ts: v.llego_ts, inicio_ts: v.inicio_ts, fin_ts: v.fin_ts, calificacion: v.calificacion,
     cancelado_por: v.cancelado_por, vence: v.estado === 'buscando' ? v.creado + BUSQUEDA_MIN * MIN : null
@@ -1310,6 +1456,7 @@ async function pilotoEstado(req, env, u) {
   pidePilotoActivo(u);
   const b = await cuerpoJson(req);
   const sets = [], vals = [];
+  if (b.online === true) pideRostro(u, 'Antes de conectarse haga su registro facial. Toma menos de un minuto.');
   if (typeof b.online === 'boolean') { sets.push('online = ?'); vals.push(b.online ? 1 : 0); }
   if (b.lat != null && b.lng != null) { sets.push('lat = ?', 'lng = ?', 'ubic_ts = ?'); vals.push(coord(b.lat, 90, 'latitud'), coord(b.lng, 180, 'longitud'), ahora()); }
   if (!sets.length) falla('Nada que actualizar.');
@@ -1333,7 +1480,7 @@ async function solicitudes(env, u) {
   const mapa = Object.fromEntries((mias.results || []).map(o => [o.viaje_id, o]));
   const conUbic = u.lat != null && u.ubic_ts > ahora() - UBIC_VIGENTE;
   const lista = (r.results || []).map(v => ({
-    id: v.id, tipo: v.tipo, oferta: v.oferta, distancia_km: v.distancia_km, creado: v.creado, vence: v.creado + BUSQUEDA_MIN * MIN,
+    id: v.id, tipo: v.tipo, oferta: v.oferta, distancia_km: v.distancia_km, creado: v.creado, vence: v.creado + BUSQUEDA_MIN * MIN, recoger: v.recoger || 'calle',
     pasajero: String(v.pasajero).split(' ')[0],
     origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
     km_a_origen: conUbic ? Math.round(km(u.lat, u.lng, v.origen_lat, v.origen_lng) * 10) / 10 : null,
@@ -1569,9 +1716,31 @@ async function admin(req, env, u, p, url) {
       origen: { txt: v.origen_txt, lat: v.origen_lat, lng: v.origen_lng }, destino: { txt: v.destino_txt, lat: v.destino_lat, lng: v.destino_lng },
       creado: v.creado, aceptado_ts: v.aceptado_ts, llego_ts: v.llego_ts, inicio_ts: v.inicio_ts, fin_ts: v.fin_ts }, puntos: r.results || [] } };
   }
+  // ---- registro facial (archivo interno) ----
+  if (m === 'GET' && p === '/api/admin/rostros') {
+    const r = await env.DB.prepare('SELECT r.usuario_id id, r.perfil, r.parecidos, r.vivo, r.creado, r.actualizado, us.nombre, us.rol, us.telefono, us.estado FROM rostros r JOIN usuarios us ON us.id = r.usuario_id ORDER BY r.actualizado DESC LIMIT 500').all();
+    const sin = await env.DB.prepare("SELECT rol, COUNT(*) n FROM usuarios WHERE rol IN ('pasajero','piloto') AND rostro_ts IS NULL GROUP BY rol").all();
+    const lista = (r.results || []).map(x => ({ ...x, parecidos: x.parecidos ? JSON.parse(x.parecidos) : [], vivo: x.vivo ? JSON.parse(x.vivo) : null }));
+    return { cuerpo: { ok: true, rostros: lista, sin_registro: Object.fromEntries((sin.results || []).map(x => [x.rol, x.n])), obligatorio: rostroObligatorio() } };
+  }
+  const mrf = p.match(/^\/api\/admin\/rostro\/([0-9a-f-]{36})(\/foto|\/borrar)?$/);
+  if (mrf && m === 'GET' && mrf[2] === '/foto') {
+    const r = await env.DB.prepare('SELECT foto FROM rostros WHERE usuario_id = ?').bind(mrf[1]).first();
+    if (!r) return { crudo: new Response('', { status: 404, headers: { 'Cache-Control': 'no-store' } }) };
+    return { crudo: new Response(b64aBytes(r.foto), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' } }) };
+  }
+  if (mrf && m === 'POST' && mrf[2] === '/borrar') {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM rostros WHERE usuario_id = ?').bind(mrf[1]),
+      env.DB.prepare("DELETE FROM llaves_disp WHERE usuario_id = ? AND tipo = 'rostro'").bind(mrf[1]),
+      env.DB.prepare('UPDATE usuarios SET rostro_ts = NULL WHERE id = ?').bind(mrf[1])
+    ]);
+    await bitacora(env, 'admin', null, 'rostro_borrado', mrf[1]);
+    return { cuerpo: { ok: true } };
+  }
   if (m === 'GET' && p === '/api/admin/viajes') {
     const lim = Math.min(100, Math.max(1, Number(url.searchParams.get('limite')) || 50));
-    const r = await env.DB.prepare('SELECT v.id, v.estado, v.tipo, v.origen_txt, v.destino_txt, v.oferta, v.precio_final, v.distancia_km, v.creado, v.fin_ts, v.calificacion, v.cancelado_por, pa.nombre pasajero, pi.nombre piloto FROM viajes v JOIN usuarios pa ON pa.id = v.pasajero_id LEFT JOIN usuarios pi ON pi.id = v.piloto_id ORDER BY v.creado DESC LIMIT ?').bind(lim).all();
+    const r = await env.DB.prepare('SELECT v.id, v.estado, v.tipo, v.recoger, v.origen_txt, v.destino_txt, v.oferta, v.precio_final, v.distancia_km, v.creado, v.fin_ts, v.calificacion, v.cancelado_por, pa.nombre pasajero, pi.nombre piloto FROM viajes v JOIN usuarios pa ON pa.id = v.pasajero_id LEFT JOIN usuarios pi ON pi.id = v.piloto_id ORDER BY v.creado DESC LIMIT ?').bind(lim).all();
     return { cuerpo: { ok: true, viajes: r.results || [] } };
   }
 
@@ -1704,13 +1873,16 @@ async function admin(req, env, u, p, url) {
     const zigi = rc.zigi === undefined ? zigiActual() : String(rc.zigi || '').replace(/\D/g, '');
     if (zigi && zigi.length !== 8) falla('El número Zigi debe tener 8 números.');
     const recarga = { instrucciones: String(rc.instrucciones || '').trim().slice(0, 600), enlace, transferencia, zigi };
+    const rostroOb = typeof b.rostro_obligatorio === 'boolean' ? b.rostro_obligatorio : rostroObligatorio();
+    const rcasa = b.recargo_casa == null || b.recargo_casa === '' ? recargoCasa() : Math.round(Number(b.recargo_casa));
+    if (!Number.isFinite(rcasa) || rcasa < 0 || rcasa > 100) falla('El recargo por recoger en casa debe estar entre Q0 y Q100.');
     const pb = b.promo || promoConfig(), num = (x, max, nom) => { const y = Math.round(Number(x) * 100) / 100; if (!Number.isFinite(y) || y < 0 || y > max) falla(`Revise ${nom} de la promoción.`); return y; };
     const codigoP = String(pb.codigo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (pb.activa && codigoP.length < 4) falla('El código de la promoción debe tener al menos 4 letras o números.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pb.vence || ''))) falla('Revise la fecha de vencimiento de la promoción.');
     const promo = { activa: !!pb.activa, codigo: codigoP, pasajero: num(pb.pasajero, 500, 'el bono del pasajero'), por_viaje: num(pb.por_viaje, 500, 'el máximo por viaje'), piloto: num(pb.piloto, 500, 'el bono del piloto'), vence: pb.vence, usos_max: Math.round(num(pb.usos_max, 100000, 'el límite de usos')) };
     const put = (k, v) => env.DB.prepare('INSERT INTO ajustes (clave, valor, ts) VALUES (?,?,?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, ts = excluded.ts').bind(k, JSON.stringify(v), t);
-    await env.DB.batch([put('tipos_activos', tiposOn), put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga), put('promo', promo)]);
+    await env.DB.batch([put('tipos_activos', tiposOn), put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga), put('promo', promo), put('recargo_casa', rcasa), put('rostro_obligatorio', rostroOb)]);
     await cargarAjustes(env, true);
     await bitacora(env, 'admin', null, 'ajustes', JSON.stringify(ajustesPublicos(env)));
     return { cuerpo: { ok: true, ...ajustesPublicos(env) } };
@@ -1726,7 +1898,7 @@ async function admin(req, env, u, p, url) {
   // ---- exportar ----
   if (m === 'GET' && p === '/api/admin/exportar') {
     const desde = Number(url.searchParams.get('desde')) || 0, hasta = Number(url.searchParams.get('hasta')) || t;
-    const r = await env.DB.prepare('SELECT v.creado, v.fin_ts, v.estado, v.tipo, pa.nombre pasajero, pa.telefono tel_pasajero, pi.nombre piloto, pi.placa, v.origen_txt, v.destino_txt, v.distancia_km, v.oferta, v.precio_final, v.comision, v.calificacion, v.cancelado_por FROM viajes v JOIN usuarios pa ON pa.id = v.pasajero_id LEFT JOIN usuarios pi ON pi.id = v.piloto_id WHERE v.creado >= ? AND v.creado < ? ORDER BY v.creado').bind(desde, hasta).all();
+    const r = await env.DB.prepare('SELECT v.creado, v.fin_ts, v.estado, v.tipo, v.recoger, pa.nombre pasajero, pa.telefono tel_pasajero, pi.nombre piloto, pi.placa, v.origen_txt, v.destino_txt, v.distancia_km, v.oferta, v.precio_final, v.comision, v.calificacion, v.cancelado_por FROM viajes v JOIN usuarios pa ON pa.id = v.pasajero_id LEFT JOIN usuarios pi ON pi.id = v.piloto_id WHERE v.creado >= ? AND v.creado < ? ORDER BY v.creado').bind(desde, hasta).all();
     const pg = await env.DB.prepare('SELECT g.creado, u.nombre piloto, u.placa, g.monto, g.nota, g.anulado FROM pagos g JOIN usuarios u ON u.id = g.piloto_id WHERE g.creado >= ? AND g.creado < ? ORDER BY g.creado').bind(desde, hasta).all();
     return { cuerpo: { ok: true, viajes: r.results || [], pagos: pg.results || [] } };
   }

@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.1.1.2';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.1.2.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -60,6 +60,7 @@ const I = {
   bandera: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   navegar: '<path d="M3 11l18-8-8 18-2-8z"/>',
   casa: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  rostro: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5a3.8 3.8 0 0 0 5 0"/>',
   cuadricula: '<circle cx="6" cy="6" r="1.4"/><circle cx="12" cy="6" r="1.4"/><circle cx="18" cy="6" r="1.4"/><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/><circle cx="6" cy="18" r="1.4"/><circle cx="12" cy="18" r="1.4"/><circle cx="18" cy="18" r="1.4"/>',
   recibo: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   sobre: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
@@ -429,6 +430,14 @@ const recordarDestino = d => { const L = lugares(); L.recientes = [{ txt: d.txt,
 const guardarLugar = (n, d) => { const L = lugares(); L.guardados = [{ n, txt: d.txt, lat: d.lat, lng: d.lng }, ...L.guardados.filter(x => !mismoLugar(x, d))].slice(0, 8); guardar('geadrive.lugares', L); };
 const quitarLugar = i => { const L = lugares(); L.guardados.splice(i, 1); guardar('geadrive.lugares', L); };
 function sugerido(tipo, km) { const t = tarifa(tipo); return t.minimo + t.paso * Math.ceil(Math.max(0, (km || 0) - t.incluye_km) / t.cada_km); }
+// recoger en la puerta de la casa: el panel fija el recargo (Q5 de fábrica); se suma al precio sugerido, sin salirse de los saltos de la tarifa
+const recargoCasa = () => { const r = (leer('geadrive.ajustes') || {}).recargo_casa; return Number.isFinite(r) && r >= 0 ? r : 5; };
+function conRecogida(tipo, monto, recoger) { if (recoger !== 'casa') return monto; const t = tarifa(tipo); return t.minimo + Math.ceil(Math.max(0, monto + recargoCasa() - t.minimo) / t.paso) * t.paso; }
+const RECOGER = { calle: ['pin', 'En la calle o lugar público', 'Usted sale a la calle o espera en un lugar visible'], casa: ['casa', 'En la puerta de mi casa', 'El piloto entra hasta su casa'] };
+function selectorRecoger(P) {
+  const r = recargoCasa();
+  return `<div id="recoger"><p class="etq">¿Dónde lo recogemos?</p><div class="recoger" role="radiogroup" aria-label="Dónde lo recogemos">${['calle', 'casa'].map(k => `<button type="button" class="rec${P.recoger === k ? ' on' : ''}" data-r="${k}" role="radio" aria-checked="${P.recoger === k}">${ic(RECOGER[k][0])}<span><b>${RECOGER[k][1]}</b><small>${k === 'casa' ? (r ? `+${q(r)} al precio sugerido` : 'Sin costo extra') : RECOGER[k][2]}</small></span></button>`).join('')}</div></div>`;
+}
 
 /* ---------- instalación como app ---------- */
 let pideInstalar = null;
@@ -503,11 +512,144 @@ async function crearLlave() {
   await api('POST', '/api/llave/registrar', { id: c.id, response: { clientDataJSON: a64(c.response.clientDataJSON), attestationObject: a64(c.response.attestationObject) } });
   guardar('geadrive.huella', true);
 }
-// después de entrar: ofrecer huella (una vez), explicar ubicación (una vez) y abrir la pantalla principal
+/* ---------- seguridad: registro facial (archivo interno) y entrar con el rostro o la huella ---------- */
+// marcas de este teléfono: con qué cuenta se puede entrar con el rostro o la huella
+const disp = () => leer('geadrive.disp') || {};
+const guardarDisp = (tipo, x) => { const d = { ...disp() }; if (x) d[tipo] = x; else delete d[tipo]; guardar('geadrive.disp', d); };
+const rostroObligatorio = () => (leer('geadrive.ajustes') || {}).rostro_obligatorio !== false;
+const faltaRostro = () => !!(S.sesion && !S.sesion.usuario.rostro && rostroObligatorio());
+const rostroPosible = () => !!(window.indexedDB && window.crypto && crypto.subtle && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// huella de la app Android (llave en el Keystore del teléfono): null si no es la app o es una versión anterior
+const huellaNativa = () => { try { return window.GEAnativo && GEAnativo.huella ? JSON.parse(GEAnativo.huella()) : null; } catch { return null; } };
+function pedirHuella(op, reto, titulo) {
+  return new Promise(ok => {
+    const t = setTimeout(() => { window.__huellaRes = null; ok({ ok: false, error: 'tiempo' }); }, 120000);
+    window.__huellaRes = r => { clearTimeout(t); window.__huellaRes = null; ok(r || { ok: false, error: 'error' }); };
+    try { if (op === 'activar') GEAnativo.huellaActivar(reto); else GEAnativo.huellaFirmar(reto, titulo || ''); } catch { clearTimeout(t); window.__huellaRes = null; ok({ ok: false, error: 'error' }); }
+  });
+}
+const ERR_HUELLA = { cancelado: 'Se canceló la huella.', bloqueada: 'Demasiados intentos con la huella. Espere un momento o entre con su PIN.', sin_huella: 'Registre una huella en los ajustes de su teléfono para usar esta opción.', invalidada: 'Las huellas de su teléfono cambiaron. Por seguridad, active de nuevo el ingreso con huella.', sin_llave: 'El ingreso con huella no está activado en este teléfono.', version: 'Su teléfono necesita Android 9 o más reciente para entrar con huella.', sin_sensor: 'Este teléfono no tiene lector de huella.', no_disponible: 'El lector de huella no está disponible ahora.', tiempo: 'No se completó la huella.', error: 'No se pudo usar la huella. Intente de nuevo.' };
+const errHuella = r => new ErrorApi(ERR_HUELLA[r.error] || ERR_HUELLA.error, r.error === 'cancelado' ? 'cancelado' : 'huella');
+// rostro.js (reconocimiento facial) se carga solo cuando se usa
+let rostroJs = null;
+function moduloRostro() {
+  if (window.GEArostro) return Promise.resolve(window.GEArostro);
+  if (!rostroJs) rostroJs = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'rostro.js?v=1'; sc.onload = () => ok(window.GEArostro); sc.onerror = () => { rostroJs = null; mal(new ErrorApi('No se pudo cargar el reconocimiento facial. Revise su conexión.')); }; document.head.append(sc); });
+  return rostroJs;
+}
+async function capturaRostro(titulo, modo) {
+  const R = await moduloRostro();
+  try { return await R.capturar({ titulo, modo }); } catch (e) { throw new ErrorApi(e.message, e.codigo || 'rostro'); }
+}
+async function activarHuella() {
+  const h = huellaNativa();
+  if (!h || !h.disponible) throw new ErrorApi(ERR_HUELLA[h ? h.motivo : 'error'] || 'Este teléfono no permite usar la huella.', 'huella');
+  const { reto } = await api('POST', '/api/disp/reto');
+  const r = await pedirHuella('activar', reto);
+  if (!r.ok) throw errHuella(r);
+  const viejo = disp().huella, u = S.sesion.usuario;
+  const j = await api('POST', '/api/disp/registrar', { tipo: 'huella', publica: r.publica, firma: r.firma, reto, reemplaza: viejo && viejo.id });
+  guardarDisp('huella', { id: j.id, telefono: u.telefono, nombre: primerNombre(u.nombre) });
+}
+async function activarRostro() {
+  const R = await moduloRostro();
+  if (!R.soportado()) throw new ErrorApi('Este teléfono no permite entrar con el rostro.');
+  const { reto } = await api('POST', '/api/disp/reto');
+  const publica = await R.llave.crear('rostro');
+  const viejo = disp().rostro, u = S.sesion.usuario;
+  const j = await api('POST', '/api/disp/registrar', { tipo: 'rostro', publica, firma: await R.llave.firmar('rostro', reto), reto, reemplaza: viejo && viejo.id });
+  guardarDisp('rostro', { id: j.id, telefono: u.telefono, nombre: primerNombre(u.nombre) });
+}
+async function desactivarDisp(tipo) {
+  const d = disp()[tipo];
+  if (d) { try { await api('POST', '/api/disp/quitar', { id: d.id }); } catch { /* sin conexión: igual se borra aquí */ } }
+  guardarDisp(tipo, null);
+  if (tipo === 'huella') { try { GEAnativo.huellaBorrar(); } catch { /* nada */ } }
+  else { try { (await moduloRostro()).llave.borrar('rostro'); } catch { /* nada */ } }
+}
+async function entrarDisp(tipo) {
+  const d = disp()[tipo];
+  if (!d) throw new ErrorApi('Esta opción no está activada en este teléfono.');
+  const rasgos = tipo === 'rostro' ? (await capturaRostro('Entrar con su rostro', 'entrar')).rasgos : undefined;
+  const { reto } = await api('POST', '/api/disp/reto-entrar', { id: d.id }).catch(e => { if (e.codigo === 'llave') guardarDisp(tipo, null); throw e; });
+  let firma;
+  if (tipo === 'huella') {
+    const r = await pedirHuella('firmar', reto, 'Entrar a GEAdrive');
+    if (!r.ok) { if (r.error === 'invalidada' || r.error === 'sin_llave') guardarDisp('huella', null); throw errHuella(r); }
+    firma = r.firma;
+  } else firma = await (await moduloRostro()).llave.firmar('rostro', reto);
+  try {
+    const j = await api('POST', '/api/disp/entrar', { id: d.id, reto, firma, rasgos });
+    guardarSesion(j.token, j.usuario); despuesDeEntrar(true);
+  } catch (e) { if (e.codigo === 'llave') guardarDisp(tipo, null); throw e; }
+}
+// botones "Entrar con mi rostro" y "Entrar con huella" (solo los activados en este teléfono)
+function botonesDisp() {
+  const d = disp(), h = huellaNativa(), b = [];
+  if (d.rostro) b.push(`<button type="button" class="btn borde" data-ed="rostro">${ic('rostro')}Entrar con mi rostro${d.rostro.nombre ? ' · ' + esc(d.rostro.nombre) : ''}</button>`);
+  if (d.huella && h && h.llave) b.push(`<button type="button" class="btn borde" data-ed="huella">${ic('huella')}Entrar con huella${d.huella.nombre ? ' · ' + esc(d.huella.nombre) : ''}</button>`);
+  return b.join('');
+}
+function conectarBotonesDisp(caja) {
+  $$('[data-ed]', app).forEach(b => b.onclick = () => conBoton(b, async () => {
+    try { await entrarDisp(b.dataset.ed); } catch (e) { if (e.codigo === 'cancelado') return; errorEn(caja(), e); if (!disp()[b.dataset.ed]) b.remove(); }
+  }));
+}
+async function ofrecerSeguridad() {
+  const d = disp(), h = huellaNativa(), u = S.sesion.usuario;
+  if (h && h.disponible && !(d.huella && h.llave)) return true;
+  if (!h && !leer('geadrive.huella') && await llavesPosibles()) return true;
+  return !!(u.rostro && rostroPosible() && !d.rostro);
+}
+function vRostro() {
+  const u = S.sesion.usuario, piloto = u.rol === 'piloto', hecho = u.rostro;
+  const volver = S.volverRostro, obligado = !!volver && rostroObligatorio();
+  app.innerHTML = `<section class="pant">${cab('Registro facial', '')}<div class="scroll"><div class="pad col" style="gap:16px">
+    <div class="rostro-ilus">${ic('rostro')}</div>
+    <h1 style="font-size:26px">${hecho ? 'Su registro facial está completo' : obligado ? (piloto ? 'Antes de conectarse, registre su rostro' : 'Antes de su viaje, registre su rostro') : 'Registre su rostro'}</h1>
+    <p class="mut">${hecho ? 'Puede repetirlo para actualizar la foto. Tiene que ser la misma persona.' : `Por su seguridad y la de ${piloto ? 'los pasajeros' : 'los pilotos'}, GEAdrive guarda un registro facial de cada pasajero y cada piloto. Toma menos de un minuto.`}</p>
+    <div class="ventajas">
+      <div>${ic('camara')}<span>Es una selfie en vivo: le pediremos cerrar los ojos un segundo y girar un poco la cabeza.</span></div>
+      <div>${ic('candado')}<span>Queda en el archivo interno de GEAdrive. Solo lo ve el equipo de seguridad; no se muestra a pasajeros ni pilotos.</span></div>
+      <div>${ic('huella')}<span>Además podrá entrar a GEAdrive con su rostro en este teléfono.</span></div>
+    </div>
+    <label class="acepto"><input type="checkbox" id="acepto"${hecho ? ' checked' : ''}><span>Acepto que GEAdrive guarde mi registro facial para la seguridad de pasajeros y pilotos, como explica la <a href="privacidad/" target="_blank" rel="noopener">Política de privacidad</a>.</span></label>
+    <div id="err"></div>
+    <button class="btn rojo" id="ok">${ic('camara')}${hecho ? 'Actualizar mi registro' : 'Comenzar registro facial'}</button>
+    ${obligado ? '' : `<button class="btn gris" id="luego">${hecho ? 'Volver' : 'Ahora no'}</button>`}
+    ${rostroPosible() ? '' : '<p class="mut peq">Este teléfono no permite usar la cámara aquí. Actualice la app o use otro teléfono.</p>'}
+  </div></div></section>`;
+  const salir = () => { const v = S.volverRostro; S.volverRostro = null; if (v) location.hash = v; else despuesDeEntrar(); };
+  $('.atras', app).onclick = e => { e.preventDefault(); if (!obligado) sessionStorage.setItem('gd.rostroLuego', '1'); salir(); };
+  $('#luego') && ($('#luego').onclick = () => { sessionStorage.setItem('gd.rostroLuego', '1'); salir(); });
+  $('#ok').onclick = () => {
+    if (!$('#acepto').checked) return errorEn($('#err'), 'Marque la casilla para aceptar el registro facial.');
+    conBoton($('#ok'), async () => {
+      try {
+        const c = await capturaRostro('Registro facial', 'registro');
+        // piloto: se compara también con su foto de perfil (el panel avisa si no se parecen)
+        let perfil = null;
+        if (piloto && u.foto && API) { try { const R = await moduloRostro(); const bl = await (await fetch(`${API}/api/foto/${u.id}`)).blob(); const r = await R.rasgosDeFoto(bl); if (r) perfil = Math.round(R.distancia(r, c.rasgos) * 1000) / 1000; } catch { /* sin foto de perfil legible */ } }
+        const j = await api('POST', '/api/rostro', { foto: c.foto, rasgos: c.rasgos, vivo: c.vivo, perfil });
+        S.sesion.usuario = j.usuario; guardar('geadrive.sesion', S.sesion);
+        toast(hecho ? 'Registro facial actualizado.' : 'Listo: su registro facial quedó guardado.', 4000);
+        // entrar con el rostro en este teléfono: se activa de una vez (lo puede quitar en Configuración)
+        if (!disp().rostro) { try { await activarRostro(); } catch { /* se puede activar después */ } }
+        salir();
+      } catch (e) { if (e.codigo === 'cancelado') return; errorEn($('#err'), e); if (e.codigo === 'actualizar') $('#err').insertAdjacentHTML('beforeend', '<a class="btn borde peq" href="#/actualizar" style="margin-top:8px">Actualizar GEAdrive</a>'); }
+    });
+  };
+}
+// antes de pedir, programar o conectarse: si falta el registro facial, se hace y se vuelve aquí
+function pedirRegistroFacial(volver) { S.volverRostro = volver || location.hash || '#/'; location.hash = '#/rostro'; }
+
+// después de entrar: registro facial, ofrecer huella o rostro (una vez), explicar ubicación (una vez) y abrir la pantalla principal
 async function despuesDeEntrar(conHuella) {
   S.tmp = null;
   if (avisosEstado() === 'granted') activarAvisos(false);
-  if (!conHuella && !leer('geadrive.huella') && !leer('geadrive.huellaNo') && await llavesPosibles()) { location.hash = '#/huella'; return; }
+  const u = S.sesion.usuario;
+  if (!u.rostro && ['pasajero', 'piloto'].includes(u.rol) && rostroPosible() && !sessionStorage.getItem('gd.rostroLuego')) { S.volverRostro = null; location.hash = '#/rostro'; return; }
+  if (!conHuella && !leer('geadrive.huellaNo') && await ofrecerSeguridad()) { location.hash = '#/huella'; return; }
   let ubic = 'prompt'; try { ubic = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch {}
   if (ubic !== 'granted' && !leer('geadrive.ubicVista')) { location.hash = '#/ubicacion'; return; }
   location.hash = S.sesion.usuario.rol === 'piloto' ? '#/piloto' : '#/viajar';
@@ -522,12 +664,15 @@ function vBienvenida() {
     ${C.promo ? `<a class="promo-chip" href="#/telefono">${ic('regalo')}<span>Gane <b>Q${C.promo.pasajero}</b> de bienvenida con el código <b>${esc(C.promo.codigo)}</b></span></a>` : ''}
     ${API ? '' : '<div class="aviso-conf">Estamos terminando de configurar GEAdrive. Muy pronto podrá pedir y ofrecer viajes aquí.</div>'}
     <div class="acciones">
+      <div id="errB"></div>
+      ${botonesDisp()}
       <div id="gBtn" class="g-btn" ${C.google ? '' : 'hidden'}></div>
       <a class="btn gris" href="#/telefono">Continuar con el teléfono</a>
     </div>
     <p class="legal">Al continuar acepta los <a href="terminos/">Términos de uso</a> y la <a href="privacidad/">Política de privacidad</a></p>
   </div></section>`;
   if (C.google) botonGoogle($('#gBtn'));
+  conectarBotonesDisp(() => $('#errB'));
 }
 function botonGoogle(caja) {
   // En la app Android (ventana propia) Google bloquea el ingreso: se hace en el navegador y regresa a la app
@@ -592,8 +737,10 @@ function vTelefono() {
     <div class="tel-caja"><span class="tel-pais">🇬🇹 +502</span><input class="inp" id="tel" inputmode="tel" autocomplete="tel-national" placeholder="4000 0000" maxlength="9" value="${esc(telBonito(S.tmp && S.tmp.telefono))}" aria-label="Número de teléfono"></div>
     <div id="err"></div>
     <button class="btn rojo" id="ok">Continuar</button>
+    ${g ? '' : botonesDisp()}
     <button type="button" class="btn borde" id="hu" hidden>${ic('huella')}Entrar con huella</button>
   </form></div></section>`;
+  conectarBotonesDisp(() => $('#err'));
   $('.atras', app).setAttribute('href', '#/');
   const tel = $('#tel');
   tel.oninput = () => { tel.value = telBonito(tel.value); };
@@ -722,15 +869,34 @@ function vNuevoPin() {
 }
 
 function vHuella() {
+  const u = S.sesion.usuario, d = disp(), h = huellaNativa();
+  const huellaApp = h && h.disponible, huellaWeb = !h;
   app.innerHTML = `<section class="pant"><div class="presenta">
-    <div class="presenta-ilus"><svg viewBox="0 0 200 170" aria-hidden="true"><path d="M30 40 L170 18 L182 140 L40 158Z" fill="#23262A"/><rect x="70" y="26" width="62" height="118" rx="12" fill="#141517" stroke="#B9C0C7" stroke-width="4"/><g transform="translate(101 86)" fill="none" stroke="#D73A2E" stroke-width="4" stroke-linecap="round"><path d="M-14 -4a14 14 0 0 1 28 0v6"/><path d="M0 -4v12a14 14 0 0 1-4 10"/><path d="M-7 2v4a20 20 0 0 1-4 12"/><path d="M7 2v6a22 22 0 0 1-3 10"/><path d="M-22 -10a22 22 0 0 1 44 0"/></g></svg></div>
-    <h1>Entre rápido con su huella</h1>
-    <p class="mut">Ya no tendrá que escribir su número ni su PIN.</p>
-    <div class="ventajas"><div>${ic('huella')}<span>Use su huella, rostro, PIN o patrón del teléfono. GEAdrive no recibe ninguno de esos datos.</span></div><div>${ic('escudo')}<span>Es más seguro: la llave queda guardada solo en este teléfono.</span></div></div>
+    <div class="presenta-ilus seg-ilus">${ic('rostro')}${ic('huella')}</div>
+    <h1>Entre rápido y seguro</h1>
+    <p class="mut">La próxima vez entre con su rostro o su huella, sin escribir su número ni su PIN.</p>
+    <div class="ventajas"><div>${ic('candado')}<span>Solo funciona en este teléfono: la llave queda guardada aquí y no se puede copiar.</span></div><div>${ic('escudo')}<span>Su PIN sigue sirviendo si cambia de teléfono.</span></div></div>
     <div id="err"></div>
-    <div class="acciones"><button class="btn rojo" id="si">Activar ingreso con huella</button><button class="btn gris" id="no">Ahora no</button></div>
+    <div class="acciones">
+      ${u.rostro && rostroPosible() ? `<button class="btn rojo" id="ar" ${d.rostro ? 'disabled' : ''}>${ic('rostro')}${d.rostro ? 'Rostro activado' : 'Entrar con mi rostro'}</button>` : ''}
+      ${huellaApp || huellaWeb ? `<button class="btn ${u.rostro && rostroPosible() ? 'borde' : 'rojo'}" id="ah" hidden>${ic('huella')}Entrar con mi huella</button>` : ''}
+      <button class="btn gris" id="no">Ahora no</button>
+    </div>
   </div></section>`;
-  $('#si').onclick = () => conBoton($('#si'), async () => { try { await crearLlave(); toast('Listo: la próxima vez entre con su huella.'); despuesDeEntrar(true); } catch (e) { errorEn($('#err'), e); } });
+  const listo = () => { const quedan = [...app.querySelectorAll('#ar:not([disabled]), #ah:not([hidden]):not([disabled])')]; if (!quedan.length) despuesDeEntrar(true); };
+  const ah = $('#ah');
+  if (ah) {
+    if (huellaApp) { ah.hidden = !!(d.huella && h.llave); }
+    else llavesPosibles().then(si => { if (si && !leer('geadrive.huella')) ah.hidden = false; });
+    ah.onclick = () => conBoton(ah, async () => {
+      try { if (huellaApp) await activarHuella(); else await crearLlave(); ah.disabled = true; ah.innerHTML = `${ic('check')}Huella activada`; toast('Listo: la próxima vez entre con su huella.'); listo(); }
+      catch (e) { if (e.codigo !== 'cancelado') errorEn($('#err'), e); }
+    });
+  }
+  $('#ar') && ($('#ar').onclick = () => conBoton($('#ar'), async () => {
+    try { await activarRostro(); $('#ar').disabled = true; $('#ar').innerHTML = `${ic('check')}Rostro activado`; toast('Listo: la próxima vez entre con su rostro.'); listo(); }
+    catch (e) { errorEn($('#err'), e); }
+  }));
   $('#no').onclick = () => { guardar('geadrive.huellaNo', true); despuesDeEntrar(true); };
 }
 
@@ -820,9 +986,9 @@ function programarViaje(P) {
     if (!hora || hora < Date.now() + 20 * 60000) return errorEn($('#errp', c), 'Elija una hora al menos 20 minutos desde ahora.');
     conBoton(b, async () => {
       const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
-      try { await api('POST', '/api/programados', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, hora });
+      try { await api('POST', '/api/programados', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, recoger: P.recoger || 'calle', hora });
         cerrar(); S.pedido = null; toast('Viaje programado. Le avisaremos cuando empiece a buscar piloto.', 5000); location.hash = '#/programados'; }
-      catch (er) { errorEn($('#errp', c), er); }
+      catch (er) { if (er.codigo === 'rostro') { cerrar(); S.sesion.usuario.rostro = false; return pedirRegistroFacial('#/viajar'); } errorEn($('#errp', c), er); }
     }); };
 }
 
@@ -917,38 +1083,41 @@ function vDetalle() {
   P.distKm = null;
   trazador(m)(o, d).then(r => {
     if (!r || !$('#ok')) return;
-    const sugAntes = sugerido(P.tipo, dist);
+    const sugAntes = conRecogida(P.tipo, sugerido(P.tipo, dist), P.recoger);
     rc = r; dist = r.km; P.distKm = Math.round(r.km * 100) / 100;
     if (P.oferta === sugAntes) P.oferta = null;
     pinta();
   });
   const paso = $('#paso');
   const pinta = () => {
-    const sug = sugerido(P.tipo, dist), T = tarifa(P.tipo);
+    const sug = conRecogida(P.tipo, sugerido(P.tipo, dist), P.recoger), T = tarifa(P.tipo), casa = P.recoger === 'casa', rq = casa ? sug - sugerido(P.tipo, dist) : 0;
     if (P.oferta == null || P.oferta < T.minimo || (P.oferta - T.minimo) % T.paso) P.oferta = Math.max(sug, P.oferta == null ? 0 : T.minimo + Math.ceil(Math.max(0, P.oferta - T.minimo) / T.paso) * T.paso);
     paso.innerHTML = `
       <div class="ruta-res ruta-btn"><button id="camO"><i class="punto" style="background:#F7F8F9"></i><span>${esc(P.origen.txt)}</span></button><button id="camD"><i class="punto" style="background:var(--rojo2);border-radius:3px"></i><span>${esc(P.destino.txt)}</span></button><span class="mut peq" style="font-weight:500">${rc ? `${dist.toFixed(1)} km por calles · ${minutos(rc)}` : `Aprox. ${dist.toFixed(1)} km`}</span></div>
       ${tabsVehiculo(P.tipo)}
-      <div><p class="etq">Ofrezca su tarifa · sugerido ${q(sug)}</p>
+      ${selectorRecoger(P)}
+      <div><p class="etq">Ofrezca su tarifa · sugerido ${q(sug)}${rq ? ` (incluye ${q(rq)} por recogerlo en casa)` : ''}</p>
         <div class="precio"><button id="menos" aria-label="Bajar Q${T.paso}" ${P.oferta <= T.minimo ? 'disabled' : ''}>−</button><div class="monto">${q(P.oferta)}<small>Pago en efectivo</small></div><button id="mas" aria-label="Subir Q${T.paso}">+</button></div>
-        <p class="mut peq" style="margin-top:8px">${P.oferta < sug ? 'Por debajo de lo sugerido: puede tardar más en encontrar piloto.' : P.oferta > sug ? 'Buena oferta: los pilotos cercanos responden más rápido.' : `Precio justo para ${dist ? dist.toFixed(1) + ' km' : 'esta distancia'}. Dentro de la misma zona ${q(T.minimo)}; cruzar la ciudad desde ${q(T.minimo + T.paso)}.`}</p></div>
+        <p class="mut peq" style="margin-top:8px">${P.oferta < sug ? `Por debajo de lo sugerido: puede tardar más en encontrar piloto${casa ? '. El piloto decide si acepta o le contraoferta' : ''}.` : P.oferta > sug ? 'Buena oferta: los pilotos cercanos responden más rápido.' : rq ? `Precio sugerido para ${dist ? dist.toFixed(1) + ' km' : 'esta distancia'} con ${q(rq)} por recogerlo en la puerta de su casa. Puede ofrecer menos: el piloto decide si acepta o le contraoferta.` : `Precio justo para ${dist ? dist.toFixed(1) + ' km' : 'esta distancia'}. Dentro de la misma zona ${q(T.minimo)}; cruzar la ciudad desde ${q(T.minimo + T.paso)}.`}</p></div>
       <div class="compromiso">${ic('alerta')}<p><b>El piloto sale por usted en cuanto acepte.</b> Si cancela cuando ya va en camino o no se presenta, recibe una falta: la 2.ª lo bloquea 24 h y la 3.ª suspende su cuenta.</p></div>
       <div id="err"></div>
       <button class="btn rojo" id="ok">Buscar piloto por ${q(P.oferta)}</button>
       <button class="btn borde" id="prog">${ic('reloj2')}Programar para más tarde</button>
       ${lugares().guardados.some(x => mismoLugar(x, P.destino)) ? '' : `<button class="btn borde" id="gd">${ic('estrella')}Guardar este destino</button>`}`;
-    $('#prog').onclick = () => programarViaje(P);
+    const faltaRecoger = () => { if (P.recoger) return false; const r = $('#recoger'); r.classList.add('falta'); r.scrollIntoView({ block: 'center', behavior: 'smooth' }); errorEn($('#err'), 'Elija dónde lo recogemos: en la calle o en la puerta de su casa.'); return true; };
+    $$('.rec', paso).forEach(b => b.onclick = () => { const antes = conRecogida(P.tipo, sugerido(P.tipo, dist), P.recoger); P.recoger = b.dataset.r; if (P.oferta === antes) P.oferta = null; pinta(); });
+    $('#prog').onclick = () => { if (faltaRecoger()) return; if (faltaRostro()) return pedirRegistroFacial('#/viajar'); programarViaje(P); };
     $('#gd') && ($('#gd').onclick = () => nombreLugar(P.destino.txt, n => { guardarLugar(n, P.destino); toast('Destino guardado.'); pinta(); }));
     $$('.tab-v', paso).forEach(b => b.onclick = () => { P.tipo = b.dataset.t; P.oferta = null; pinta(); });
     $('#menos').onclick = () => { P.oferta = Math.max(T.minimo, P.oferta - T.paso); pinta(); };
     $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + T.paso); pinta(); };
     $('#camO').onclick = () => { P.paso = 'origen'; vPedir(); };
     $('#camD').onclick = () => { P.paso = 'destino'; vPedir(); };
-    $('#ok').onclick = async () => { if (!(await aceptarCompromiso())) return; conBoton($('#ok'), async () => {
+    $('#ok').onclick = async () => { if (faltaRecoger()) return; if (faltaRostro()) return pedirRegistroFacial('#/viajar'); if (!(await aceptarCompromiso())) return; conBoton($('#ok'), async () => {
       if (avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
       const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
-      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined }); recordarDestino(P.destino); S.vistos = new Set(); vOfertas(j.viaje); }
-      catch (e) { if (e.codigo === 'en_curso') return render(); errorEn($('#err'), e); }
+      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, recoger: P.recoger }); recordarDestino(P.destino); S.vistos = new Set(); vOfertas(j.viaje); }
+      catch (e) { if (e.codigo === 'en_curso') return render(); if (e.codigo === 'rostro') { S.sesion.usuario.rostro = false; return pedirRegistroFacial('#/viajar'); } errorEn($('#err'), e); }
     }); };
   };
   pinta();
@@ -958,7 +1127,7 @@ function vOfertas(v) {
   app.innerHTML = `<section class="pant">
     <div class="mapa-caja mapa-medio" id="mapa"><div class="mapa-sup2">${botonMenu()}</div></div>
     <div class="hoja"><div class="asa"></div><div class="scroll"><div class="sec col">
-      <div class="buscando"><span class="pulso"></span><span style="flex:1">Buscando piloto · su oferta <b>${q(v.oferta)}</b> · ${TIPOS[v.tipo].n}</span><span class="mut peq" id="vence"></span></div>
+      <div class="buscando"><span class="pulso"></span><span style="flex:1">Buscando piloto · su oferta <b>${q(v.oferta)}</b> · ${TIPOS[v.tipo].n}${v.recoger === 'casa' ? ' · en su casa' : ''}</span><span class="mut peq" id="vence"></span></div>
       <div id="ofs" class="col"></div>
       <p class="mut peq" id="nada">Avisamos a los pilotos cercanos. Las ofertas aparecen aquí; usted elige cuál aceptar.</p>
       <div id="err"></div>
@@ -1003,11 +1172,11 @@ function vSinPiloto(v) {
   limpiar();
   app.innerHTML = `<section class="pant">${cab('Sin piloto disponible')}<div class="scroll"><div class="sec col">
     <div class="tarjeta"><b>Ningún piloto tomó su solicitud a tiempo.</b><p class="mut peq" style="margin-top:6px">Puede intentar de nuevo con una oferta un poco más alta o con otro tipo de vehículo.</p></div>
-    <button class="btn rojo" id="re">Intentar de nuevo por ${q(v.oferta + 2)}</button><button class="btn borde" id="camb">Cambiar oferta o vehículo</button>
+    <button class="btn rojo" id="re">Intentar de nuevo por ${q(v.oferta + tarifa(v.tipo).paso)}</button><button class="btn borde" id="camb">Cambiar oferta o vehículo</button>
   </div></div>${navP('')}</section>`;
-  const base = { tipo: v.tipo, origen: v.origen, destino: v.destino, distancia_km: v.distancia_km };
-  $('#re').onclick = () => conBoton($('#re'), async () => { try { const j = await api('POST', '/api/viajes', { ...base, oferta: v.oferta + 2 }); vOfertas(j.viaje); } catch (e) { toast(e.message); } });
-  $('#camb').onclick = () => { S.pedido = { paso: 'detalle', ...base, oferta: v.oferta + 2 }; vPedir(); };
+  const base = { tipo: v.tipo, origen: v.origen, destino: v.destino, distancia_km: v.distancia_km, recoger: v.recoger === 'casa' ? 'casa' : 'calle' }, mas = v.oferta + tarifa(v.tipo).paso;
+  $('#re').onclick = () => conBoton($('#re'), async () => { try { const j = await api('POST', '/api/viajes', { ...base, oferta: mas }); vOfertas(j.viaje); } catch (e) { toast(e.message); } });
+  $('#camb').onclick = () => { S.pedido = { paso: 'detalle', ...base, oferta: mas }; vPedir(); };
 }
 
 // Enlace para que un familiar vea el viaje en vivo, sin descargar la app
@@ -1386,7 +1555,7 @@ async function vFavoritos() {
 async function vProgramados() {
   app.innerHTML = `<section class="pant">${cab('Viajes programados', 'opciones')}<div class="scroll"><div class="sec col" id="lista"><div class="cargando" style="padding:40px"><i></i></div></div></div>${navP('opciones')}</section>`;
   const pinta = ps => {
-    $('#lista').innerHTML = ps.length ? ps.map(p => `<div class="tarjeta"><b>${esc(fecha(p.hora))}</b><p class="mut peq" style="margin:4px 0 10px">${esc(p.origen_txt)} → ${esc(p.destino_txt)} · ${TIPOS[p.tipo] ? TIPOS[p.tipo].n : ''} · ${q(p.oferta)}</p><button class="btn borde peq" data-c="${p.id}">Cancelar viaje programado</button></div>`).join('') + '<p class="mut peq">Diez minutos antes de la hora empezamos a buscar piloto y le avisamos.</p>'
+    $('#lista').innerHTML = ps.length ? ps.map(p => `<div class="tarjeta"><b>${esc(fecha(p.hora))}</b><p class="mut peq" style="margin:4px 0 10px">${esc(p.origen_txt)} → ${esc(p.destino_txt)} · ${TIPOS[p.tipo] ? TIPOS[p.tipo].n : ''} · ${q(p.oferta)}${p.recoger === 'casa' ? ' · lo recogen en su casa' : ''}</p><button class="btn borde peq" data-c="${p.id}">Cancelar viaje programado</button></div>`).join('') + '<p class="mut peq">Diez minutos antes de la hora empezamos a buscar piloto y le avisamos.</p>'
       : '<div class="vacio"><b>No tiene viajes programados</b>Al pedir un viaje elija “Programar para más tarde”.</div>';
     $$('[data-c]', app).forEach(b => b.onclick = () => conBoton(b, async () => { try { pinta((await api('POST', `/api/programados/${b.dataset.c}/cancelar`)).programados); toast('Viaje programado cancelado.'); } catch (e) { toast(e.message); } }));
   };
@@ -1793,6 +1962,7 @@ async function vPiloto() {
       return `<div class="solicitud" data-id="${s.id}">
         <div class="fila"><div style="flex:1;min-width:0"><b>${esc(s.pasajero)}</b><div class="peq gris">${s.km_a_origen != null ? `A ${s.km_a_origen} km de usted · ` : ''}viaje de ${s.distancia_km} km</div></div><div class="of">${q(s.oferta)}</div></div>
         <div class="ruta-res"><span><i class="punto" style="background:#141517"></i>${esc(s.origen.txt)}</span><span><i class="punto" style="background:#B3201F;border-radius:3px"></i>${esc(s.destino.txt)}</span></div>
+        ${s.recoger === 'casa' ? `<div class="chip-casa">${ic('casa')}Recoger en la puerta de la casa</div>` : ''}
         ${ofrecido ? `<div class="buscando" style="background:#E4E7EA;color:#141517"><span class="pulso"></span>Ofreció ${q(s.mi_oferta.monto)}. Esperando al pasajero…</div>` : `
         <div><div class="peq gris" style="margin-bottom:6px;font-weight:600">Contraoferta</div><div class="contra">${[1, 2, 3].map(x => s.oferta + x * tarifa(s.tipo).paso).map(m => `<button data-m="${m}">${q(m)}</button>`).join('')}</div></div>
         <button class="btn rojo peq" data-m="${s.oferta}">Aceptar ${q(s.oferta)}</button>`}
@@ -1813,8 +1983,9 @@ async function vPiloto() {
   $('#fondo') && ($('#fondo').onclick = () => guardar('geadrive.fondo', true));
   $('#sw').onclick = () => conBoton($('#sw'), async () => {
     const quiere = !S.online, b = { online: quiere };
+    if (quiere && faltaRostro()) return pedirRegistroFacial('#/piloto');
     if (quiere) { try { const p = await ubicacionActual(); b.lat = p[0]; b.lng = p[1]; S.ultimaUbic = p; } catch (e) { toast(e.message + ' Igual verá las solicitudes, sin distancia.', 5000); } }
-    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); } catch (e) { toast(e.message); return; }
+    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); } catch (e) { if (e.codigo === 'rostro') { S.sesion.usuario.rostro = false; return pedirRegistroFacial('#/piloto'); } toast(e.message); return; }
     if (enApk()) { guardar('geadrive.fondo', quiere ? true : null); location.href = intentoPiloto(quiere ? 'encender' : 'apagar', S.sesion.token); }
     vPiloto();
     if (quiere && avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
@@ -1832,6 +2003,7 @@ function vViajePil(v) {
       <div class="fila"><span class="av">${esc(iniciales(pa.nombre))}</span><div style="flex:1;min-width:0"><b>${esc(pa.nombre)}</b><div class="mut peq">${TIPOS[v.tipo].n} · ${v.distancia_km} km</div></div><div class="monto-of">${q(v.precio_final - (v.descuento || 0))}<small>cobrar en efectivo</small></div></div>
       ${v.descuento ? `<div class="aviso-saldo ambar" style="padding:10px 14px"><b style="font-size:14px">El pasajero usa su bono de ${q(v.descuento)}</b><span>Cobre ${q(v.precio_final - v.descuento)} en efectivo. GEAdrive le abona ${q(v.descuento)} a su saldo al terminar.</span></div>` : ''}
       <div class="ruta-res"><span><i class="punto" style="background:#F7F8F9"></i>${esc(v.origen.txt)}</span><span><i class="punto" style="background:var(--rojo2);border-radius:3px"></i>${esc(v.destino.txt)}</span></div>
+      ${v.recoger === 'casa' && v.estado !== 'en_viaje' ? `<div class="chip-casa">${ic('casa')}Recoger en la puerta de la casa</div>` : ''}
       <a class="btn claro" href="${navegarA(destinoNav.lat, destinoNav.lng)}" target="_blank" rel="noopener">${ic('navegar')}${v.estado === 'en_viaje' ? 'Navegar al destino' : 'Navegar al punto de partida'}</a>
       ${v.estado === 'aceptado' ? '<button class="btn rojo" id="llegue">Ya llegué</button>' : ''}
       ${v.estado === 'llego' || v.estado === 'aceptado' ? `<div ${v.estado === 'aceptado' ? 'hidden' : ''} id="cod" class="col"><label class="l" for="c" style="margin:0">Código de 4 números del pasajero</label><input class="inp pin" id="c" inputmode="numeric" maxlength="4" autocomplete="off"><button class="btn rojo" id="ini">Iniciar viaje</button></div>` : ''}
@@ -2036,6 +2208,9 @@ function vAjustes() {
     ${lugar('Casa', 'casa')}${lugar('Trabajo', 'maletin')}${liA('#/lugares', 'estrella', 'Ubicaciones guardadas')}
     <p class="sh">Administrar</p>
     ${liA('#/seguridad', 'escudo', 'Seguridad', 'Contactos de emergencia, consejos y ayuda')}
+    ${liA('#/rostro', 'rostro', 'Registro facial', u.rostro ? 'Completo · toque para actualizar su foto' : 'Pendiente · toque para hacerlo')}
+    ${u.rostro && rostroPosible() ? liSw('swRostro', 'rostro', 'Entrar con mi rostro', disp().rostro ? 'Activado en este teléfono' : 'Entre sin escribir número ni PIN', !!disp().rostro) : ''}
+    ${(h => h && (h.disponible || h.motivo === 'sin_huella') ? liSw('swHuella', 'huella', 'Entrar con mi huella', disp().huella && h.llave ? 'Activado en este teléfono' : h.disponible ? 'Use el lector de huella de su teléfono' : 'Registre una huella en su teléfono para usarla', !!(disp().huella && h.llave)) : '')(huellaNativa())}
     <button class="li" id="hu" hidden>${ic('huella')}<span><b>Ingreso con huella</b><small id="huT">${leer('geadrive.huella') ? 'Activado en este teléfono' : 'Entre sin escribir número ni PIN'}</small></span></button>
     ${C.metodo === 'correo' ? `<button class="li" id="corr">${ic('chat')}<span><b>Correo de recuperación</b><small>${u.correo ? esc(u.correo) + ' · toque para cambiarlo' : 'Agréguelo para recuperar su PIN usted mismo'}</small></span>${ic('derecha')}</button>` : ''}
     ${liA('#/privacidad', 'candado', 'Privacidad', 'Administre la información que comparte con nosotros')}
@@ -2059,6 +2234,13 @@ function vAjustes() {
   $('#salir').onclick = () => { if (confirmar('¿Cerrar sesión?')) cerrarSesion(); };
   $('#cambiar').onclick = () => { if (confirmar('Se cerrará la sesión para entrar con otra cuenta. ¿Continuar?')) cerrarSesion(false); };
   $('#corr') && ($('#corr').onclick = () => correoRecuperacion());
+  // entrar con el rostro o la huella en este teléfono
+  const sw = (id, tipo, activar, ok, quitado) => $(id) && ($(id).onclick = () => conBoton($(id), async () => {
+    try { if (disp()[tipo]) { await desactivarDisp(tipo); toast(quitado); } else { await activar(); toast(ok); } vAjustes(); }
+    catch (e) { if (e.codigo !== 'cancelado') toast(e.message, 5000); }
+  }));
+  sw('#swRostro', 'rostro', activarRostro, 'Listo: la próxima vez entre con su rostro.', 'Ya no entrará con su rostro en este teléfono.');
+  sw('#swHuella', 'huella', activarHuella, 'Listo: la próxima vez entre con su huella.', 'Ya no entrará con su huella en este teléfono.');
   llavesPosibles().then(si => { if (!si || !$('#hu')) return; $('#hu').hidden = false; $('#hu').onclick = () => conBoton($('#hu'), async () => { try { await crearLlave(); $('#huT').textContent = 'Activado en este teléfono'; toast('Listo: ya puede entrar con su huella.'); } catch (e) { toast(e.message, 4500); } }); });
 }
 function vLugares() {
@@ -2247,6 +2429,7 @@ function render() {
     return vBienvenida();
   }
   if (r === 'huella') return vHuella();
+  if (r === 'rostro') return vRostro();
   if (r === 'ubicacion') return vPermisoUbicacion();
   if (r === 'cuenta') return vCuenta();
   if (r === 'ajustes') return vAjustes();
@@ -2297,7 +2480,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
 function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; if (Array.isArray(a.tipos) && a.tipos.length) TIPOS_ON = a.tipos.filter(k => TIPOS[k]); }
 aplicarAjustes(leer('geadrive.ajustes'));
-if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, recargo_casa: a.recargo_casa, rostro_obligatorio: a.rostro_obligatorio, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 registrarFcm();
 render();

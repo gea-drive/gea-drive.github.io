@@ -98,6 +98,10 @@ select.inp{appearance:auto}
 .tipos-on{display:flex;gap:10px;flex-wrap:wrap}.chk{display:flex;align-items:center;gap:8px;background:var(--carbon2,#24272c);padding:10px 14px;border-radius:12px;font-weight:600;cursor:pointer}.chk input{width:18px;height:18px;accent-color:#D73A2E}
 .tar4{grid-template-columns:auto repeat(4,1fr)!important}
 .falta{background:rgba(241,194,90,.15);color:#f1c25a;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700;margin-left:6px}
+.rostros{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:12px}
+.rostro{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+.rostro.alerta{border-color:rgba(215,58,46,.6);background:rgba(215,58,46,.08)}
+.rostro img{width:96px;height:120px;object-fit:cover;border-radius:10px;background:#222;flex:none}
 </style>
 </head>
 <body>
@@ -165,7 +169,7 @@ function login() {
 }
 
 /* ---------- estructura y pestañas ---------- */
-const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['comentarios', 'Comentarios'], ['errores', 'Errores'], ['ajustes', 'Ajustes']];
+const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['comentarios', 'Comentarios'], ['seguridad', 'Registro facial'], ['errores', 'Errores'], ['ajustes', 'Ajustes']];
 const VISTAS = {};
 let pendientes = 0, comNuevos = 0;
 function panel() {
@@ -379,6 +383,33 @@ VISTAS.pasajeros = async function pasajeros() {
 };
 
 /* ---------- errores de la app (pantallas de la app y de la web) ---------- */
+/* ---------- registro facial: archivo interno de seguridad ---------- */
+VISTAS.seguridad = async function seguridad() {
+  let R; try { R = await api('GET', '/api/admin/rostros'); } catch (e) { return falloEn(e); }
+  if (actual() !== 'seguridad') return;
+  const alerta = x => (x.parecidos && x.parecidos.length) || (x.perfil != null && x.perfil > 0.6) || (x.vivo && (!x.vivo.ojos || !x.vivo.giro));
+  const lista = [...R.rostros].sort((a, b) => (alerta(b) ? 1 : 0) - (alerta(a) ? 1 : 0));
+  const sin = R.sin_registro || {};
+  $('#m').innerHTML = `<div class="caja"><h2>Registro facial</h2>
+    <p class="nota">Archivo interno de seguridad: la selfie en vivo de cada pasajero y piloto. Solo se ve aquí. ${R.obligatorio ? 'Es obligatorio antes de pedir un viaje o conectarse.' : '<b>Ahora no es obligatorio</b> (se cambia en Ajustes).'} Sin registro: ${sin.pasajero || 0} pasajeros y ${sin.piloto || 0} pilotos.</p>
+    <p class="nota">Avisos: <b>cara repetida</b> = se parece mucho a la de otra cuenta (posible persona con dos cuentas); <b>no coincide con su foto</b> = el rostro del piloto no se parece a su foto de perfil; <b>prueba incompleta</b> = no se detectó el parpadeo o el giro.</p>
+    ${lista.length ? `<div class="rostros">${lista.map(x => `<div class="rostro${alerta(x) ? ' alerta' : ''}" data-id="${x.id}">
+      <img alt="Registro facial de ${esc(x.nombre)}" data-rf="${x.id}">
+      <div><b>${esc(x.nombre)}</b><div class="mut peq">${x.rol === 'piloto' ? 'Piloto' : 'Pasajero'} · ${esc(x.telefono)} · ${fecha(x.actualizado)}</div>
+        ${(x.parecidos || []).map(o => `<div style="margin-top:6px"><span class="est r">Cara repetida: ${esc(o.nombre)} (${o.rol}) · ${o.d}</span></div>`).join('')}
+        ${x.perfil != null ? `<div style="margin-top:6px"><span class="est ${x.perfil > 0.6 ? 'r' : x.perfil > 0.5 ? 'a' : 'v'}">${x.perfil > 0.6 ? 'No coincide con su foto' : x.perfil > 0.5 ? 'Dudoso con su foto' : 'Coincide con su foto'} · ${x.perfil}</span></div>` : ''}
+        ${x.vivo && (!x.vivo.ojos || !x.vivo.giro) ? `<div style="margin-top:6px"><span class="est a">Prueba incompleta: ${!x.vivo.ojos ? 'sin parpadeo' : ''}${!x.vivo.ojos && !x.vivo.giro ? ' y ' : ''}${!x.vivo.giro ? 'sin giro' : ''}</span></div>` : ''}
+        <div class="acc" style="margin-top:8px"><button class="no" data-borra="${x.id}">Borrar registro</button></div></div>
+    </div>`).join('')}</div>` : '<p class="nota">Todavía nadie ha hecho su registro facial.</p>'}</div>`;
+  // las fotos piden la sesión del panel: se cargan con fetch
+  for (const img of $$('[data-rf]')) {
+    fetch(`${API}/api/admin/rostro/${img.dataset.rf}/foto`, { headers: { Authorization: 'Bearer ' + token } }).then(r => r.ok ? r.blob() : null).then(b => { if (b) img.src = URL.createObjectURL(b); }).catch(() => {});
+  }
+  $$('[data-borra]').forEach(b => b.onclick = () => {
+    if (!confirm('¿Borrar este registro facial? La persona tendrá que hacerlo de nuevo y ya no podrá entrar con su rostro hasta repetirlo.')) return;
+    accion(b, async () => { await api('POST', `/api/admin/rostro/${b.dataset.borra}/borrar`); toast('Registro borrado.'); VISTAS.seguridad(); });
+  });
+};
 VISTAS.errores = async function errores() {
   let E; try { E = await api('GET', '/api/admin/errores'); } catch (e) { return falloEn(e); }
   if (actual() !== 'errores') return;
@@ -440,15 +471,15 @@ VISTAS.viajes = async function viajes() {
   const pinta = () => {
     const fe = $('#fe').value;
     const l = V.viajes.filter(v => !fe || (fe === 'activos' ? ACTIVOS.includes(v.estado) : v.estado === fe));
-    $('#tv').innerHTML = `<table><thead><tr><th>Fecha</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead><tbody>${l.length ? l.map(v => `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td>${chip(EST, v.estado)}${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">${v.cancelado_por === 'no_presento' ? 'el pasajero no se presentó' : 'por ' + esc(v.cancelado_por)}</div>` : ''}<div class="acc" style="margin-top:6px">${v.piloto ? `<button data-rec="${v.id}">Recorrido</button>` : ''}${ACTIVOS.includes(v.estado) ? `<button class="no" data-cv="${v.id}">Cancelar</button>` : ''}</div></td></tr>`).join('') : '<tr><td colspan="7" class="mut">No hay viajes con ese filtro.</td></tr>'}</tbody></table>`;
+    $('#tv').innerHTML = `<table><thead><tr><th>Fecha</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead><tbody>${l.length ? l.map(v => `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km${v.recoger === 'casa' ? ' · recoger en casa' : ''}</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td>${chip(EST, v.estado)}${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">${v.cancelado_por === 'no_presento' ? 'el pasajero no se presentó' : 'por ' + esc(v.cancelado_por)}</div>` : ''}<div class="acc" style="margin-top:6px">${v.piloto ? `<button data-rec="${v.id}">Recorrido</button>` : ''}${ACTIVOS.includes(v.estado) ? `<button class="no" data-cv="${v.id}">Cancelar</button>` : ''}</div></td></tr>`).join('') : '<tr><td colspan="7" class="mut">No hay viajes con ese filtro.</td></tr>'}</tbody></table>`;
     $$('[data-rec]').forEach(b => b.onclick = () => recorrido(b.dataset.rec));
     $$('[data-cv]').forEach(b => b.onclick = () => cancelarViaje(b.dataset.cv, b, viajes));
   };
   $('#fe').onchange = pinta; pinta();
   const rango = () => { const a = tsGT($('#d1').value), b = tsGT($('#d2').value) + 864e5; if (!a || !b || b <= a) throw new Error('Revise las fechas.'); return [a, b]; };
   $('#xv').onclick = e => accion(e.target, async () => { const [a, b] = rango(); const j = await api('GET', `/api/admin/exportar?desde=${a}&hasta=${b}`);
-    csv(`gea-drive-viajes-${$('#d1').value}-a-${$('#d2').value}.csv`, ['Fecha', 'Hora', 'Estado', 'Tipo', 'Pasajero', 'Teléfono pasajero', 'Piloto', 'Placa', 'Origen', 'Destino', 'Km', 'Oferta (Q)', 'Precio final (Q)', 'Comisión GEA (Q)', 'Para el piloto (Q)', 'Calificación', 'Cancelado por'],
-      j.viajes.map(v => { const d = new Date(v.creado); return [d.toLocaleDateString('es-GT'), d.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' }), (EST[v.estado] || [v.estado])[0], TIPO[v.tipo], v.pasajero, v.tel_pasajero, v.piloto || '', v.placa || '', v.origen_txt, v.destino_txt, v.distancia_km, v.oferta, v.precio_final ?? '', v.comision ?? '', v.precio_final != null && v.comision != null ? Math.round((v.precio_final - v.comision) * 100) / 100 : '', v.calificacion ?? '', v.cancelado_por || '']; }));
+    csv(`gea-drive-viajes-${$('#d1').value}-a-${$('#d2').value}.csv`, ['Fecha', 'Hora', 'Estado', 'Tipo', 'Pasajero', 'Teléfono pasajero', 'Piloto', 'Placa', 'Origen', 'Recoger en', 'Destino', 'Km', 'Oferta (Q)', 'Precio final (Q)', 'Comisión GEA (Q)', 'Para el piloto (Q)', 'Calificación', 'Cancelado por'],
+      j.viajes.map(v => { const d = new Date(v.creado); return [d.toLocaleDateString('es-GT'), d.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' }), (EST[v.estado] || [v.estado])[0], TIPO[v.tipo], v.pasajero, v.tel_pasajero, v.piloto || '', v.placa || '', v.origen_txt, v.recoger === 'casa' ? 'Puerta de la casa' : 'Calle o lugar público', v.destino_txt, v.distancia_km, v.oferta, v.precio_final ?? '', v.comision ?? '', v.precio_final != null && v.comision != null ? Math.round((v.precio_final - v.comision) * 100) / 100 : '', v.calificacion ?? '', v.cancelado_por || '']; }));
   });
   $('#xp').onclick = e => accion(e.target, async () => { const [a, b] = rango(); const j = await api('GET', `/api/admin/exportar?desde=${a}&hasta=${b}`);
     csv(`gea-drive-pagos-${$('#d1').value}-a-${$('#d2').value}.csv`, ['Fecha', 'Piloto', 'Placa', 'Monto (Q)', 'Nota', 'Anulado'],
@@ -530,6 +561,10 @@ VISTAS.ajustes = async function ajustes() {
     <div class="tar tar4"><span></span><span class="h">Mínimo (Q)</span><span class="h">Cubre (km)</span><span class="h">Aumento (Q)</span><span class="h">Cada (km)</span>
       ${Object.entries(TIPO).map(([k, n]) => `<b>${n}</b>${['minimo', 'incluye_km', 'paso', 'cada_km'].map(c => `<input class="inp" type="number" inputmode="decimal" step="${c === 'minimo' || c === 'paso' ? 1 : 0.5}" min="0" data-t="${k}" data-c="${c}" value="${(T[k] || {})[c] ?? ''}" aria-label="${n} ${c}">`).join('')}`).join('')}</div>
     <div class="nota" id="ej"></div>
+    <div><label for="arc">Recargo por recoger en la puerta de la casa (Q)</label><input class="inp" id="arc" type="number" inputmode="numeric" step="1" min="0" max="100" value="${A.recargo_casa ?? 5}"><p class="nota" style="margin-top:6px">Al pedir, el pasajero elige si lo recogen en la calle o lugar público, o en la puerta de su casa. Con casa, la app le sugiere el precio con este recargo. Puede ofrecer menos y el piloto decide si acepta o contraoferta. Use un múltiplo del aumento de la tarifa. Q0 = sin recargo; el piloto igual ve que es en la casa.</p></div>
+    <h2 style="margin-top:8px">Registro facial</h2>
+    <div class="chk" style="grid-template-columns:1fr"><label><input type="checkbox" id="arf" ${A.rostro_obligatorio !== false ? 'checked' : ''}>Obligatorio antes de pedir un viaje o conectarse</label></div>
+    <p class="nota" style="margin-top:-6px">Pasajeros y pilotos se toman una selfie en vivo que queda en el archivo interno (pestaña Registro facial). Apáguelo solo si hay problemas con la cámara de muchos teléfonos.</p>
     <h2 style="margin-top:8px">Comisión y soporte</h2>
     <div><label for="ac">Comisión de GEAdrive (%)</label><input class="inp" id="ac" type="number" inputmode="decimal" step="0.5" min="0" max="50" value="${A.comision}"><p class="nota" style="margin-top:6px">Se aplica a los viajes que terminen desde ahora. Los viajes anteriores conservan la comisión con que se hicieron. Con 0 %, la app se lo muestra a los pilotos como promoción por tiempo limitado.</p></div>
     <div><label for="as">WhatsApp de soporte (8 números)</label><input class="inp" id="as" inputmode="numeric" maxlength="9" value="${esc(A.soporte)}" placeholder="Ej. 42790000"><p class="nota" style="margin-top:6px">Aparece en la pantalla Cuenta de pasajeros y pilotos. Vacío = no se muestra.</p></div>
@@ -555,7 +590,7 @@ VISTAS.ajustes = async function ajustes() {
   $('#fa').onsubmit = e => {
     e.preventDefault();
     accion($('#ag'), async () => {
-      try { await api('POST', '/api/admin/ajustes', { tipos: [...document.querySelectorAll('[data-tipo]')].filter(x => x.checked).map(x => x.dataset.tipo), tarifas: leerT(), comision: Number($('#ac').value), soporte: $('#as').value, limite_credito: Number($('#al').value), recarga: { instrucciones: $('#ai').value, enlace: $('#ae2').value, transferencia: $('#at2').value, zigi: $('#az').value }, promo: { activa: $('#pa').checked, codigo: $('#pc').value, pasajero: Number($('#pp').value), por_viaje: Number($('#pv').value), piloto: Number($('#pi').value), vence: $('#pf').value, usos_max: Number($('#pu').value) } }); }
+      try { await api('POST', '/api/admin/ajustes', { tipos: [...document.querySelectorAll('[data-tipo]')].filter(x => x.checked).map(x => x.dataset.tipo), tarifas: leerT(), recargo_casa: Number($('#arc').value), rostro_obligatorio: $('#arf').checked, comision: Number($('#ac').value), soporte: $('#as').value, limite_credito: Number($('#al').value), recarga: { instrucciones: $('#ai').value, enlace: $('#ae2').value, transferencia: $('#at2').value, zigi: $('#az').value }, promo: { activa: $('#pa').checked, codigo: $('#pc').value, pasajero: Number($('#pp').value), por_viaje: Number($('#pv').value), piloto: Number($('#pi').value), vence: $('#pf').value, usos_max: Number($('#pu').value) } }); }
       catch (er) { $('#ae').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
       $('#ae').innerHTML = ''; toast('Ajustes guardados. Ya se aplican en la app.');
     });
