@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.1.1.1';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.1.1.2';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -252,11 +252,27 @@ function detenerCompartir() { if (S.geoPas != null) { navigator.geolocation.clea
 
 /* ---------- notificaciones (Web Push) ---------- */
 const avisosPosibles = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && location.protocol === 'https:';
-const avisosEstado = () => !avisosPosibles() ? 'no' : Notification.permission; // granted | denied | default | no
+// En la app instalada no existe el aviso del navegador: se usa el permiso real del teléfono y Firebase (GEAnativo)
+const avisosApp = () => !!(window.GEAnativo && GEAnativo.avisos);
+const estadoApp = () => { try { return JSON.parse(GEAnativo.avisos()); } catch { return { on: false, token: false }; } };
+const avisosEstado = () => avisosApp() ? (estadoApp().on ? 'granted' : 'default') : !avisosPosibles() ? 'no' : Notification.permission; // granted | denied | default | no
 const b64aBytes = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
 async function registroSW() { return navigator.serviceWorker.getRegistration() .then(r => r || navigator.serviceWorker.register('sw.js')).then(() => navigator.serviceWorker.ready); }
 // pedir = true solo cuando el usuario tocó algo (Chrome exige un toque para preguntar)
 async function activarAvisos(pedir) {
+  if (avisosApp()) {
+    if (estadoApp().on) { registrarFcm(); return 'granted'; }
+    if (!pedir) return 'default';
+    // la app nativa muestra la pregunta de Android o abre los ajustes de notificaciones de GEAdrive
+    await new Promise(ok => {
+      const fin = () => { clearTimeout(t); window.__avisosNativos = null; ok(); };
+      const t = setTimeout(fin, 120000);
+      window.__avisosNativos = fin;
+      try { GEAnativo.pedirAvisos(); } catch { fin(); }
+    });
+    if (estadoApp().on) { registrarFcm(); return 'granted'; }
+    return 'default';
+  }
   if (!S.sesion || !avisosPosibles()) return 'no';
   let p = Notification.permission;
   // algunos navegadores (Brave, apps sin el diálogo de Android 13) nunca responden: se corta el tiempo de espera
@@ -283,7 +299,7 @@ async function activarAvisos(pedir) {
   }
 }
 const esBrave = () => !!navigator.brave;
-const pushFalla = () => { try { return localStorage.getItem('gea_push_falla') === '1'; } catch { return false; } };
+const pushFalla = () => { if (avisosApp()) return false; try { return localStorage.getItem('gea_push_falla') === '1'; } catch { return false; } };
 const AYUDA_PUSH = () => esBrave()
   ? 'Está usando el navegador Brave, que bloquea las notificaciones. Opción 1: abra GEAdrive en Google Chrome. Opción 2: en Brave vaya a Menú (⋮) → Configuración → Privacidad y seguridad y active «Usar servicios de Google para mensajería push»; luego cierre y abra GEAdrive.'
   : enApk() ? 'El teléfono no mostró el permiso. Actualice GEAdrive (Menú → Actualizar app) e intente de nuevo. Si sigue igual: Ajustes del teléfono → Aplicaciones → GEAdrive → Notificaciones → Permitir.'
@@ -1613,25 +1629,38 @@ function avisosActivados() {
 }
 function vNotificaciones() {
   const piloto = S.sesion.usuario.rol === 'piloto';
+  const enLaApp = /GEAdriveApp/.test(navigator.userAgent);
+  const campanaOff = `<svg class="campana-ok" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 44V30a14 14 0 0 1 28 0v14l5 5H13z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 53a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>`;
   const pinta = () => {
     const falla = pushFalla(), e = avisosEstado(), on = e === 'granted' && !falla;
+    const viejaApp = enLaApp && !avisosApp();   // app instalada de antes: no puede pedir el permiso desde aquí
+    const texto = on ? 'Le avisaremos aunque la app esté cerrada o el teléfono bloqueado.'
+      : viejaApp ? 'Actualice la app para activar las notificaciones desde aquí. Mientras tanto: Ajustes del teléfono → Aplicaciones → GEAdrive → Notificaciones → Permitir.'
+      : avisosApp() ? 'Toque «Activar notificaciones» y permita los avisos de GEAdrive. Si el teléfono abre sus ajustes, active «Mostrar notificaciones» y regrese a la app.'
+      : falla ? AYUDA_PUSH() : e === 'denied' ? 'Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.'
+      : e === 'no' ? 'Instale la app GEAdrive para recibir avisos de sus viajes y llamadas.' : 'Active las notificaciones para enterarse de sus viajes aunque la app esté cerrada.';
+    const boton = on ? '<button class="btn borde" id="pru">Enviar notificación de prueba</button>'
+      : viejaApp ? '<a class="btn rojo" href="#/actualizar">Actualizar app</a>'
+      : avisosApp() ? '<button class="btn rojo" id="act">Activar notificaciones</button>'
+      : e === 'no' ? '<a class="btn rojo" href="instalar/">Instalar GEAdrive</a>' : e === 'denied' ? '' : `<button class="btn rojo" id="act">${falla ? 'Intentar de nuevo' : 'Activar notificaciones'}</button>`;
     app.innerHTML = `<section class="pant">${cab('Notificaciones', 'ajustes')}<div class="scroll"><div class="sec col">
-      <div class="avi-estado ${on ? 'on' : ''}">${on ? CAMPANA_OK : `<svg class="campana-ok" viewBox="0 0 64 64" aria-hidden="true"><path d="M18 44V30a14 14 0 0 1 28 0v14l5 5H13z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 53a6 6 0 0 0 12 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>${e === 'denied' ? '<path d="M12 12l40 40" stroke="#ff8a80" stroke-width="4" stroke-linecap="round"/>' : ''}</svg>`}
+      <div class="avi-estado ${on ? 'on' : ''}">${on ? CAMPANA_OK : campanaOff}
         <b>${on ? 'Notificaciones activadas' : falla ? 'Su navegador bloquea los avisos' : e === 'denied' ? 'Notificaciones bloqueadas' : 'Notificaciones desactivadas'}</b>
-        <span>${on ? 'Le avisaremos aunque la app esté cerrada o el teléfono bloqueado.' : falla ? AYUDA_PUSH() : e === 'denied' ? 'Abra Ajustes del teléfono → Aplicaciones → GEAdrive (o Chrome) → Notificaciones, y actívelas.' : e === 'no' ? (/GEAdriveApp/.test(navigator.userAgent) ? 'En la app, las llamadas y avisos de viajes le llegan aunque la tenga cerrada.' : 'Instale GEAdrive como app para recibirlas.') : 'Actívelas para enterarse al momento de sus viajes.'}</span></div>
-      ${on ? '<button class="btn borde" id="pru">Enviar notificación de prueba</button>' : e === 'no' ? (/GEAdriveApp/.test(navigator.userAgent) ? '' : '<a class="btn rojo" href="instalar/">Instalar GEAdrive</a>') : e === 'denied' ? '' : `<button class="btn rojo" id="act">${falla ? 'Intentar de nuevo' : 'Activar notificaciones'}</button>`}
+        <span>${texto}</span></div>
+      ${boton}
+      ${avisosApp() ? `<div class="tarjeta"><b style="font-size:14.5px">¿No le llegan con la app cerrada?</b><p class="mut peq" style="margin-top:4px">En algunos teléfonos (Xiaomi, Redmi, Oppo, Samsung) hay que permitir que GEAdrive funcione en segundo plano: en la información de la app ponga <b>Ahorro de batería → Sin restricciones</b> y active <b>Inicio automático</b> si aparece.</p><button class="btn borde peq" id="ajs" style="margin-top:10px">Abrir ajustes de GEAdrive</button></div>` : ''}
       <p class="etq" style="margin-top:8px">Le avisamos cuando</p>
-      <div>${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada', 'Su saldo está bajo o recibe una recarga'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
+      <div>${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada', 'Su saldo está bajo o recibe una recarga'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje', 'Le escriben o le llaman durante el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
     </div></div></section>`;
     $('#act') && ($('#act').onclick = () => conBoton($('#act'), async () => {
       const r = await activarAvisos(true);
       if (r === 'granted') { pinta(); avisosActivados(); }
-      else if (r === 'servicio') pinta();
       else if (r === 'error') toast('No se pudieron activar. Revise su conexión e intente de nuevo.');
-      else pinta();
+      else { pinta(); if (avisosApp()) toast('Las notificaciones siguen apagadas. Actívelas en los ajustes del teléfono.', 4500); }
     }));
+    $('#ajs') && ($('#ajs').onclick = () => { try { GEAnativo.ajustesApp(); } catch {} window.__avisosNativos = () => { window.__avisosNativos = null; pinta(); }; });
     $('#pru') && ($('#pru').onclick = () => conBoton($('#pru'), async () => {
-      try { await activarAvisos(false); const j = await api('POST', '/api/push/prueba'); toast(j.enviados ? 'Prueba enviada. Debe llegarle en unos segundos.' : 'No se pudo entregar la prueba. Intente de nuevo.', 4500); } catch (er) { toast(er.message); }
+      try { await activarAvisos(false); await registrarFcm(); const j = await api('POST', '/api/push/prueba'); toast(j.enviados ? 'Prueba enviada. Debe llegarle en unos segundos.' : 'No se pudo entregar la prueba. Intente de nuevo.', 4500); } catch (er) { toast(er.message, 4500); }
     }));
   };
   pinta();

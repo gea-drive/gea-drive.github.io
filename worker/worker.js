@@ -15,7 +15,7 @@ import { Vivo, vivoEnviar, conectarVivo } from './vivo.js';
 export { Vivo };
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '4.1';
+const VERSION = '4.2';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -552,8 +552,9 @@ async function ruta(req, env, url) {
     return { cuerpo: { ok: true } };
   }
   if (m === 'POST' && p === '/api/push/prueba') {
-    const n = await env.DB.prepare('SELECT COUNT(*) n FROM suscripciones WHERE usuario_id = ?').bind(u.id).first();
-    if (!n.n) falla('Este teléfono todavía no tiene las notificaciones activadas.', 409, 'sin_avisos');
+    // avisos del navegador (suscripciones) o de la app instalada (Firebase), de cualquiera de sus cuentas (pasajero/piloto)
+    const n = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM suscripciones WHERE usuario_id IN (SELECT id FROM usuarios WHERE telefono = ?)) + (SELECT COUNT(*) FROM fcm WHERE usuario_id IN (SELECT id FROM usuarios WHERE telefono = ?)) n").bind(u.telefono, u.telefono).first();
+    if (!n.n) falla('Este teléfono todavía no tiene las notificaciones activadas. Cierre y vuelva a abrir la app, e intente de nuevo.', 409, 'sin_avisos');
     env.ctx = null;   // la prueba espera el resultado para informarlo
     const r = await notificar(env, [u.id], { titulo: 'GEAdrive', cuerpo: 'Las notificaciones funcionan. Aquí le avisaremos de sus viajes.', url: u.rol === 'admin' ? '/admin/' : '/', tag: 'prueba' });
     return { cuerpo: { ok: true, enviados: r.filter(x => x >= 200 && x < 300).length, total: r.length } };

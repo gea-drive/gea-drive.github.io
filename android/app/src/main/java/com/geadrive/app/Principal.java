@@ -26,6 +26,7 @@ import android.widget.ImageView;
 import android.content.res.Configuration;
 import android.view.Gravity;
 
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -59,6 +60,7 @@ public class Principal extends Activity {
     private boolean paginaLista = false;
     private File apkListo;
     private View portada;
+    private boolean esperandoAjustes = false;
     private static final int FONDO_CLARO = 0xFFFFFFFF, FONDO_OSCURO = 0xFF1B1B1B;
 
     @Override
@@ -213,6 +215,36 @@ public class Principal extends Activity {
             if (tiene(Manifest.permission.RECORD_AUDIO)) permWeb.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else permWeb.deny();
             permWeb = null;
         }
+        for (String p : ps) if (p.endsWith("POST_NOTIFICATIONS")) avisarEstadoAvisos();
+    }
+
+    /** Pide el permiso de notificaciones; si Android ya no muestra la pregunta, abre los ajustes de avisos de GEAdrive. */
+    private void pedirAvisosNativo() {
+        android.content.SharedPreferences pr = getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE);
+        int veces = pr.getInt("avisos_pedidos", 0);
+        if (Build.VERSION.SDK_INT >= 33 && !tiene("android.permission.POST_NOTIFICATIONS") && veces < 2) {
+            pr.edit().putInt("avisos_pedidos", veces + 1).apply();
+            pedir("android.permission.POST_NOTIFICATIONS");
+            return;
+        }
+        esperandoAjustes = true;
+        try {
+            Intent i = Build.VERSION.SDK_INT >= 26
+                ? new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                : new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) { abrirAjustesApp(); }
+    }
+
+    /** Información de la app en Ajustes (ahí están batería, inicio automático y notificaciones). */
+    private void abrirAjustesApp() {
+        esperandoAjustes = true;
+        try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception ignored) { esperandoAjustes = false; }
+    }
+
+    private void avisarEstadoAvisos() {
+        if (web != null) web.post(() -> web.evaluateJavascript("window.__avisosNativos&&window.__avisosNativos()", null));
     }
 
     @Override
@@ -262,6 +294,8 @@ public class Principal extends Activity {
     }
     @Override protected void onResume() {
         super.onResume(); web.onResume(); web.resumeTimers();
+        // de regreso de los ajustes del teléfono: la pantalla de notificaciones se actualiza sola
+        if (esperandoAjustes) { esperandoAjustes = false; avisarEstadoAvisos(); }
         // si el usuario acababa de permitir instalar desde GEAdrive, continuamos con la actualización
         if (apkListo != null && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) abrirInstalador();
     }
@@ -333,6 +367,17 @@ public class Principal extends Activity {
         }
         @JavascriptInterface
         public String version() { return getString(R.string.version_app); }
+        /** Estado real de los avisos en este teléfono: permiso del sistema y llave de Firebase. */
+        @JavascriptInterface
+        public String avisos() {
+            boolean on = NotificationManagerCompat.from(Principal.this).areNotificationsEnabled();
+            boolean token = !getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE).getString("fcm", "").isEmpty();
+            return "{\"on\":" + on + ",\"token\":" + token + "}";
+        }
+        @JavascriptInterface
+        public void pedirAvisos() { runOnUiThread(Principal.this::pedirAvisosNativo); }
+        @JavascriptInterface
+        public void ajustesApp() { runOnUiThread(Principal.this::abrirAjustesApp); }
         @JavascriptInterface
         public void instalarApk(String url) {
             if (url == null || !url.startsWith("https://github.com/gea-drive/gea-drive.github.io/releases/")) return;
