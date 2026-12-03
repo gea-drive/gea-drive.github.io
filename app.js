@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.1.1.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.1.1.1';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -1846,24 +1846,37 @@ function vViajePil(v) {
   });
 }
 
+// copiar al portapapeles (con respaldo para navegadores y ventanas de app sin permiso)
+function copiarTexto(t, aviso) {
+  const viejo = () => { const i = document.createElement('textarea'); i.value = t; i.style.cssText = 'position:fixed;opacity:0'; document.body.append(i); i.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} i.remove(); toast(ok ? aviso : `Número: ${t}`); };
+  try { if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(t).then(() => toast(aviso), viejo); return; } } catch {}
+  viejo();
+}
 async function vSaldo() {
   app.innerHTML = `<section class="pant">${cab('Saldo', 'cuenta')}<div class="scroll"><div class="sec col" id="g" style="padding-bottom:24px"><div class="cargando" style="padding:40px"><i></i></div></div></div></section>`;
   let r; try { r = await api('GET', '/api/piloto/saldo'); } catch (e) { return errorEn($('#g'), e); }
   const c = r.cuenta, u = S.sesion.usuario, sop = String(r.soporte || '').replace(/\D/g, '');
   const color = c.bloqueado ? '#ff8a80' : c.saldo < 0 ? '#f1c25a' : '#5fd39a';
   const msj = encodeURIComponent(`Hola GEAdrive, soy ${u.nombre} (placa ${u.placa || ''}). Hice una recarga de saldo de Q___. Le envío la foto del comprobante.`);
+  const rc = r.recarga || {};
+  const instrRecarga = rc.instrucciones || (rc.transferencia || rc.zigi ? `Transfiera su recarga a ${rc.titular || 'GEA Grupo Empresarial Armas'} (${rc.banco || 'Banco Industrial'}): con el botón, escaneando el código QR desde la app de su banco${rc.zigi ? ' o enviando a su Zigi' : ''}. Después envíe la foto del comprobante por WhatsApp y su saldo se acredita al confirmarlo.` : '');
+  const zigiTxt = rc.zigi ? `${rc.zigi.slice(0, 4)}-${rc.zigi.slice(4)}` : '';
   $('#g').innerHTML = `
     <div class="tarjeta saldo-g"><div class="mut peq">Su saldo</div><b style="color:${color}">${q(c.saldo)}</b>
       <div class="mut peq">${c.bloqueado ? 'Sin saldo: recargue para volver a tomar viajes.' : c.saldo < 0 ? `Puede seguir trabajando hasta −${q(c.limite_credito)}. Le quedan ${q(c.disponible)}.` : 'Al día. Cada viaje completado descuenta la comisión de su saldo.'}</div></div>
     <div class="tarjeta"><p class="etq">Cómo funciona</p><p class="peq" style="color:var(--acero3)">Usted cobra el viaje completo en efectivo. GEAdrive descuenta de su saldo la comisión del ${r.comision_pct} % de cada viaje completado. Recargue por adelantado para trabajar sin interrupciones.</p></div>
     <div class="tarjeta"><p class="etq">Recargar saldo</p>
-      ${r.recarga.instrucciones ? `<p class="peq" style="color:var(--acero3);white-space:pre-line">${esc(r.recarga.instrucciones)}</p>` : '<p class="peq mut">Pague en efectivo a GEAdrive o pregunte por WhatsApp la cuenta para depositar.</p>'}
+      ${instrRecarga ? `<p class="peq" style="color:var(--acero3);white-space:pre-line">${esc(instrRecarga)}</p>` : '<p class="peq mut">Pague en efectivo a GEAdrive o pregunte por WhatsApp la cuenta para depositar.</p>'}
       <div class="col" style="margin-top:12px">
-        ${r.recarga.enlace ? `<a class="btn rojo" href="${esc(r.recarga.enlace)}" target="_blank" rel="noopener">${ic('billetera')}Pagar con tarjeta</a>` : ''}
-        ${sop ? `<a class="btn ${r.recarga.enlace ? 'borde' : 'rojo'}" href="https://wa.me/502${sop}?text=${msj}" target="_blank" rel="noopener">${ic('chat')}Enviar comprobante por WhatsApp</a>` : ''}
+        ${rc.transferencia ? `<a class="btn rojo" href="${esc(rc.transferencia)}" target="_blank" rel="noopener">${ic('billetera')}Transferir con Banco Industrial</a>` : ''}
+        ${rc.qr || zigiTxt ? `<div class="cobro">${rc.qr ? `<img src="${esc(rc.qr)}" alt="Código QR para transferir a ${esc(rc.titular || 'GEA')}" width="148" height="148">` : ''}<div><small>${esc(rc.titular || 'GEA Grupo Empresarial Armas')}</small>${zigiTxt ? `<span>Zigi · ${esc(rc.banco || 'Banco Industrial')}</span><b>${esc(zigiTxt)}</b><button type="button" class="btn borde peq" id="cz">Copiar número</button>` : ''}</div></div>` : ''}
+        ${rc.titular_banco ? `<p class="mut peq">Al confirmar la transferencia, su banco mostrará como titular a ${esc(rc.titular_banco)}.</p>` : ''}
+        ${rc.enlace ? `<a class="btn ${rc.transferencia ? 'borde' : 'rojo'}" href="${esc(rc.enlace)}" target="_blank" rel="noopener">${ic('billetera')}Pagar con tarjeta</a>` : ''}
+        ${sop ? `<a class="btn ${rc.transferencia || rc.enlace ? 'borde' : 'rojo'}" href="https://wa.me/502${sop}?text=${msj}" target="_blank" rel="noopener">${ic('chat')}Enviar comprobante por WhatsApp</a>` : ''}
       </div><p class="mut peq" style="margin-top:10px">Cuando GEAdrive registre su recarga le llega una notificación con su nuevo saldo.</p></div>
     <p class="etq" style="margin:6px 0 0">Movimientos</p>
     ${r.movimientos.length ? r.movimientos.map(m => `<div class="mov"><span class="ic ${m.tipo}">${ic(m.tipo === 'comision' ? 'porcentaje' : m.tipo === 'recarga' ? 'mas' : 'regalo')}</span><div><b>${{ recarga: 'Recarga', comision: 'Comisión', bono: 'Bono de bienvenida', abono: 'Abono por bono del pasajero' }[m.tipo] || 'Movimiento'}</b><small>${esc(m.detalle)} · ${fecha(m.ts)}</small></div><b class="${m.monto >= 0 ? 'pos' : 'neg'}">${m.monto >= 0 ? '+' : '−'}${q(Math.abs(m.monto))}</b></div>`).join('') : '<p class="mut peq">Todavía no hay movimientos.</p>'}`;
+  $('#cz') && ($('#cz').onclick = () => copiarTexto(rc.zigi, 'Número Zigi copiado.'));
 }
 
 async function vGanancias() {

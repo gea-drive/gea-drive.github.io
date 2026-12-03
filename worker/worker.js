@@ -15,7 +15,7 @@ import { Vivo, vivoEnviar, conectarVivo } from './vivo.js';
 export { Vivo };
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle } from './llaves.js';
 
-const VERSION = '4.0';
+const VERSION = '4.1';
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 const SESION_DIAS = 30;
 const BUSQUEDA_MIN = 15;          // minutos que un viaje espera piloto antes de vencer
@@ -140,9 +140,17 @@ const verificacionActiva = env => !!metodoVerificacion(env);
 const PROMO_BASE = { activa: true, codigo: 'GEADRIVE20', pasajero: 20, por_viaje: 5, piloto: 30, vence: '2026-12-31', usos_max: 200 };
 const promoConfig = () => ({ ...PROMO_BASE, ...(AJ.promo || {}) });
 const promoVigente = p => p.activa && p.codigo && Date.parse(p.vence + 'T23:59:59-06:00') > ahora();
+// Enlace de cobro de GEA Grupo Empresarial Armas (Banco Industrial): el piloto transfiere ahí su recarga de saldo.
+// Se puede cambiar o quitar desde el panel (Ajustes → Saldo prepago de pilotos).
+const ENLACE_TRANSFERENCIA = 'https://belappgt.bi.com.gt/qr?type=tm&qrdata=b2ffa0baf7a2a1bd7b89a579a4cb22c6cdc54090bde7049407a21490b64dd3d2';
+const ZIGI_BASE = '55876303';   // Zigi (Banco Industrial) de la misma cuenta
+const TITULAR_BANCO = 'ARMAS MARROQUIN MANOLO ESAU';   // nombre que muestra el banco al confirmar (viene en el código QR)
+const zigiActual = () => AJ.recarga && typeof AJ.recarga.zigi === 'string' ? AJ.recarga.zigi : ZIGI_BASE;
+const transferenciaActual = () => AJ.recarga && typeof AJ.recarga.transferencia === 'string' ? AJ.recarga.transferencia : ENLACE_TRANSFERENCIA;
 const ajustesPublicos = env => ({ tarifas: tarifasActuales(), tipos: tiposActivos(), comision: comisionPct(env), soporte: AJ.soporte || '', limite_credito: limiteCredito(), verificacion: verificacionActiva(env), metodo_verificacion: metodoVerificacion(env),
   promo: (p => promoVigente(p) ? { codigo: p.codigo, pasajero: p.pasajero, por_viaje: p.por_viaje, piloto: p.piloto, vence: p.vence } : null)(promoConfig()),
-  recarga: { instrucciones: (AJ.recarga && AJ.recarga.instrucciones) || '', enlace: (AJ.recarga && AJ.recarga.enlace) || '' } });
+  recarga: { instrucciones: (AJ.recarga && AJ.recarga.instrucciones) || '', enlace: (AJ.recarga && AJ.recarga.enlace) || '', transferencia: transferenciaActual(), zigi: zigiActual(), titular: 'GEA Grupo Empresarial Armas', banco: 'Banco Industrial',
+    ...(transferenciaActual() === ENLACE_TRANSFERENCIA ? { qr: '/pagos/qr-gea.png', titular_banco: TITULAR_BANCO } : {}) } });
 
 async function bitacora(env, usuario, viaje, tipo, detalle) {
   await env.DB.prepare('INSERT INTO eventos (ts, usuario_id, viaje_id, tipo, detalle) VALUES (?,?,?,?,?)').bind(ahora(), usuario || null, viaje || null, tipo, detalle ? String(detalle).slice(0, 300) : null).run();
@@ -1648,7 +1656,7 @@ async function admin(req, env, u, p, url) {
     const lim = limiteCredito();
     const lista = (r.results || []).map(x => ({ ...x, generada: r2(x.generada), pagada: r2(x.pagada), pendiente: r2(x.generada - x.pagada), saldo: r2(x.pagada - x.generada), bloqueado: x.pagada - x.generada + lim <= 0 })).sort((a, b) => a.saldo - b.saldo);
     const pg = await env.DB.prepare('SELECT g.id, g.piloto_id, g.monto, g.nota, g.tipo, g.anulado, g.creado, u.nombre FROM pagos g JOIN usuarios u ON u.id = g.piloto_id ORDER BY g.creado DESC LIMIT 100').all();
-    return { cuerpo: { ok: true, comision_pct: pct, limite_credito: lim, pilotos: lista, pagos: pg.results || [] } };
+    return { cuerpo: { ok: true, comision_pct: pct, limite_credito: lim, pilotos: lista, pagos: pg.results || [], recarga: ajustesPublicos(env).recarga } };
   }
   if (m === 'POST' && p === '/api/admin/pagos') {
     const b = await cuerpoJson(req);
@@ -1690,7 +1698,11 @@ async function admin(req, env, u, p, url) {
     const rc = b.recarga || {};
     const enlace = String(rc.enlace || '').trim();
     if (enlace && !/^https:\/\/[^\s]{4,300}$/.test(enlace)) falla('El enlace de pago debe empezar con https://');
-    const recarga = { instrucciones: String(rc.instrucciones || '').trim().slice(0, 600), enlace };
+    const transferencia = rc.transferencia === undefined ? transferenciaActual() : String(rc.transferencia || '').trim();
+    if (transferencia && !/^https:\/\/[^\s]{4,300}$/.test(transferencia)) falla('El enlace de transferencia debe empezar con https://');
+    const zigi = rc.zigi === undefined ? zigiActual() : String(rc.zigi || '').replace(/\D/g, '');
+    if (zigi && zigi.length !== 8) falla('El número Zigi debe tener 8 números.');
+    const recarga = { instrucciones: String(rc.instrucciones || '').trim().slice(0, 600), enlace, transferencia, zigi };
     const pb = b.promo || promoConfig(), num = (x, max, nom) => { const y = Math.round(Number(x) * 100) / 100; if (!Number.isFinite(y) || y < 0 || y > max) falla(`Revise ${nom} de la promoción.`); return y; };
     const codigoP = String(pb.codigo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (pb.activa && codigoP.length < 4) falla('El código de la promoción debe tener al menos 4 letras o números.');
