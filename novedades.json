@@ -1,12 +1,14 @@
 {
-  "version": "5.1.2.0",
+  "version": "5.2.0.0",
   "fecha": "2026-12-03",
-  "apk_minima": "5.1.2.0",
+  "apk_minima": "5.2.0.0",
   "cambios": [
-    "Registro facial: una selfie en vivo para pasajeros y pilotos, que queda en el archivo interno de seguridad de GEAdrive",
-    "Entre a GEAdrive con su rostro o con su huella, sin escribir su número ni su PIN",
-    "Al pedir un viaje elija dónde lo recogen: en la calle o lugar público, o en la puerta de su casa (+Q5 al precio sugerido)",
-    "Los pilotos ven cuándo hay que recoger al pasajero en la puerta de su casa",
-    "Arreglo: «Intentar de nuevo» después de una búsqueda sin piloto ya no da error de precio"
+    "Botón de emergencia en cada viaje: llame a la PNC o avise a GEAdrive con su ubicación",
+    "¿El vehículo o la placa no coinciden? Cancele sin falta y GEAdrive lo revisa",
+    "Reporte un problema de un viaje y vea la respuesta de GEAdrive en «Mis reportes»",
+    "Seguridad de la cuenta: vea en qué teléfonos está abierta su sesión, ciérrelas y cambie su PIN",
+    "Pilotos: «Mis documentos» con DPI, licencia, tarjeta de circulación y placa, revisados uno por uno",
+    "Pilotos: avise su recarga desde la app y vea cuánto le queda después del combustible",
+    "Más privacidad: su teléfono y su ubicación solo se comparten durante el viaje, y puede eliminar su cuenta desde la app"
   ]
 }

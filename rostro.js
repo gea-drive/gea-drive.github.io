@@ -9,7 +9,7 @@
   const BASE = new URL('vendor/face-api-1.7.15/', location.href).href;
   const LIB = ['face-api.esm.js', 1333462];
   const MODELOS = [['tiny_face_detector_model', 193321], ['face_landmark_68_model', 356840], ['face_recognition_model', 6444032]];
-  const importar = new Function('u', 'return import(u)');
+  const importar = u => import(u);   // sin «new Function», que la política de seguridad (CSP) de la página bloquea
   let fa = null, cargando = null;
 
   // ---------- carga de la librería y los modelos (unos 8 MB la primera vez; después quedan en el teléfono) ----------

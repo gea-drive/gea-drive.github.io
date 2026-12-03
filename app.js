@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.1.2.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.2.0.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -170,10 +170,16 @@ function cada(ms, fn, lento) { let ult = Date.now(); const id = setInterval(() =
 const VIVO = { ws: null, abierto: false, intentos: 0, t: 0, ping: 0, oyentes: new Set() };
 let oyentesPantalla = [];
 const enVivo = () => VIVO.abierto;
-function conectarVivo() {
-  if (!API || !S.sesion || VIVO.ws || document.hidden || typeof WebSocket !== 'function') return;
+async function conectarVivo() {
+  if (!API || !S.sesion || VIVO.ws || VIVO.pidiendo || document.hidden || typeof WebSocket !== 'function') return;
+  // boleto de un solo uso (60 s): la sesión nunca viaja en la dirección de la conexión
+  VIVO.pidiendo = true;
+  let boleto = null; try { boleto = (await api('POST', '/api/vivo/boleto')).boleto; } catch {}
+  VIVO.pidiendo = false;
+  if (!S.sesion || VIVO.ws) return;
+  if (!boleto) { clearTimeout(VIVO.t); VIVO.t = setTimeout(conectarVivo, Math.min(30000, 1500 * 2 ** VIVO.intentos++)); return; }
   let ws;
-  try { ws = new WebSocket(API.replace(/^http/, 'ws') + '/api/vivo?token=' + encodeURIComponent(S.sesion.token)); } catch { return; }
+  try { ws = new WebSocket(API.replace(/^http/, 'ws') + '/api/vivo?boleto=' + encodeURIComponent(boleto)); } catch { return; }
   VIVO.ws = ws;
   ws.onopen = () => { if (VIVO.ws !== ws) return; VIVO.abierto = true; VIVO.intentos = 0; clearInterval(VIVO.ping); VIVO.ping = setInterval(() => { try { ws.send('ping'); } catch {} }, 25000); avisarVivo({ t: 'conectado' }); };
   ws.onmessage = e => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; } avisarVivo(m); };
@@ -534,7 +540,7 @@ const errHuella = r => new ErrorApi(ERR_HUELLA[r.error] || ERR_HUELLA.error, r.e
 let rostroJs = null;
 function moduloRostro() {
   if (window.GEArostro) return Promise.resolve(window.GEArostro);
-  if (!rostroJs) rostroJs = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'rostro.js?v=1'; sc.onload = () => ok(window.GEArostro); sc.onerror = () => { rostroJs = null; mal(new ErrorApi('No se pudo cargar el reconocimiento facial. Revise su conexión.')); }; document.head.append(sc); });
+  if (!rostroJs) rostroJs = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'rostro.js?v=2'; sc.onload = () => ok(window.GEArostro); sc.onerror = () => { rostroJs = null; mal(new ErrorApi('No se pudo cargar el reconocimiento facial. Revise su conexión.')); }; document.head.append(sc); });
   return rostroJs;
 }
 async function capturaRostro(titulo, modo) {
@@ -1241,9 +1247,10 @@ const RESP_RAPIDAS = {
   piloto: ['Voy en camino', 'Ya llegué, lo espero afuera', 'Hay tráfico, llego en unos minutos', '¿Dónde lo encuentro?']
 };
 const COM = { viaje: null, otro: null, rol: null, chat: null, ultimoVisto: 0, llamada: null, ice: null, iceTs: 0 };
-const botonesCom = () => `<div class="acciones3"><button type="button" id="b-chat">${ic('chat')}Mensaje<i class="badge-com" id="nb" hidden></i></button><button type="button" id="b-llamar">${ic('tel')}Llamar</button><a class="sos" href="tel:110">${ic('alerta')}Emergencia 110</a></div>`;
+const botonesCom = () => `<div class="acciones3"><button type="button" id="b-chat">${ic('chat')}Mensaje<i class="badge-com" id="nb" hidden></i></button><button type="button" id="b-llamar">${ic('tel')}Llamar</button><button type="button" class="sos" id="b-sos">${ic('alerta')}Emergencia</button></div>`;
 function iniciarCom(v, otro, rol) {
   COM.viaje = v.id; COM.otro = otro; COM.rol = rol;
+  $('#b-sos') && ($('#b-sos').onclick = () => emergencia(v));
   $('#b-chat').onclick = () => abrirChat();
   $('#b-llamar').onclick = () => llamar();
   const revisar = async () => {
@@ -1448,6 +1455,7 @@ function vViajePas(v) {
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
       <div id="rev"></div>
       <div class="fila">${avatar(p)}<div style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><div class="mut peq">${calif(p)} · ${esc(p.vehiculo || '')}${p.color ? ' ' + esc(p.color.toLowerCase()) : ''}</div></div><span class="placa">${esc(p.placa || '')}</span></div>
+      ${['aceptado', 'llego'].includes(v.estado) ? `<button type="button" class="enlace-placa" id="placa-no">${ic('escudo')}Antes de subir, revise la placa. ¿No coincide?</button>` : ''}
       <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">${v.descuento ? 'Usted paga' : 'Precio acordado'}</div><b style="font-size:22px">${q(v.precio_final - (v.descuento || 0))}</b><div class="mut peq">${v.descuento ? `en efectivo · bono −${q(v.descuento)}` : 'en efectivo'}</div></div></div>
       ${botonesCom()}
       <a href="#" id="seg" class="btn claro peq">${ic('compartir')}Compartir viaje en vivo</a>
@@ -1456,6 +1464,7 @@ function vViajePas(v) {
       ${v.estado !== 'en_viaje' ? '<button class="btn borde peq" id="can">Cancelar viaje</button>' : ''}
     </div></div></div>${navP('')}</section>`;
   $('#seg').onclick = e => { e.preventDefault(); compartirSeguimiento(v); };
+  $('#placa-no') && ($('#placa-no').onclick = () => placaNoCoincide(v));
   iniciarCom(v, { nombre: p.nombre, telefono: p.telefono }, 'pasajero');
   // revisión de seguridad: si el vehículo se detuvo mucho o se aleja del destino, preguntamos «¿Todo bien?»
   const pintarRevision = x => {
@@ -1569,7 +1578,7 @@ async function vHistorial() {
   app.innerHTML = `<section class="pant">${cab(piloto ? 'Viajes realizados' : 'Mis viajes')}<div class="scroll"><div class="sec" id="lista"><div class="cargando" style="padding:40px"><i></i></div></div></div>${piloto ? navC('historial') : navP('viajes')}</section>`;
   try {
     const j = await api('GET', '/api/viajes');
-    $('#lista').innerHTML = j.viajes.length ? j.viajes.map(v => { const [t, c] = ESTADO_TXT[v.estado] || [v.estado, 'g']; return `<div class="viaje-h"><span class="ic">${ic(TIPOS[v.tipo].ic)}</span><div style="min-width:0"><b>${esc(v.origen_txt)} → ${esc(v.destino_txt)}</b><span class="mut peq">${fecha(v.creado)}${v.otro ? ' · ' + esc(v.otro) : ''}</span></div><div class="der"><b>${q(v.precio_final ?? v.oferta)}</b><div><span class="est ${c}">${t}</span></div></div></div>`; }).join('')
+    $('#lista').innerHTML = j.viajes.length ? j.viajes.map(v => { const [t, c] = ESTADO_TXT[v.estado] || [v.estado, 'g']; return `<div class="viaje-h"><span class="ic">${ic(TIPOS[v.tipo].ic)}</span><div style="min-width:0"><b>${esc(v.origen_txt)} → ${esc(v.destino_txt)}</b><span class="mut peq">${fecha(v.creado)}${v.otro ? ' · ' + esc(v.otro) : ''}</span></div><div class="der"><b>${q(v.precio_final ?? v.oferta)}</b><div><span class="est ${c}">${t}</span></div>${['completado', 'cancelado'].includes(v.estado) && Date.now() - v.creado < 30 * 864e5 ? `<a class="rep-v" href="#/reportar/${v.id}">Reportar</a>` : ''}</div></div>`; }).join('')
       : `<div class="vacio"><b>Todavía no hay viajes</b>${piloto ? 'Conéctese para recibir solicitudes.' : 'Cuando pida su primer viaje aparecerá aquí.'}</div>`;
   } catch (e) { errorEn($('#lista'), e); }
 }
@@ -1865,18 +1874,39 @@ function comprimir(archivo) {
     img.src = url;
   });
 }
-const PASOS_REG = [
-  { t: 'Información personal', fotos: [['perfil', 'Foto de perfil', 'user']], campos: [['nombre', 'Nombre', 'text', 'given-name'], ['apellido', 'Apellido', 'text', 'family-name'], ['nacimiento', 'Fecha de nacimiento', 'date', 'bday']] },
-  { t: 'Su vehículo', fotos: [['vehiculo', 'Foto del vehículo con la placa visible', 'environment']], campos: [['marca', 'Marca', 'text', ''], ['modelo', 'Modelo y año', 'text', ''], ['color', 'Color', 'text', ''], ['placa', 'Placa', 'text', '']] },
-  { t: 'Documentos', fotos: [['dpi', 'DPI (frente)', 'environment'], ['licencia', 'Licencia de conducir', 'environment']], campos: [], nota: 'GEAdrive revisa en persona sus documentos y su vehículo antes de activar su cuenta. Las fotos solo las ve la administración.' }
+// Registro de piloto en 3 pasos. Campos: [clave, etiqueta, tipo, autocompletar]; tipos: text, date (nacimiento), fecha, dpi, placa, sel:valor=texto|…
+const pasosReg = () => [
+  { t: 'Información personal', fotos: [['perfil', 'Foto de perfil', 'user']], campos: [['nombre', 'Nombre', 'text', 'given-name'], ['apellido', 'Apellido', 'text', 'family-name'], ['nacimiento', 'Fecha de nacimiento', 'date', 'bday'], ['cui', 'Número de DPI (13 números)', 'dpi', 'off']] },
+  { t: 'Su vehículo', fotos: [['vehiculo', 'Vehículo completo, con la placa', 'environment'], ['placa', 'La placa, de cerca', 'environment']], campos: [['marca', 'Marca', 'text', ''], ['modelo', 'Modelo y año', 'text', ''], ['color', 'Color', 'text', ''], ['placa', 'Placa (ej. M123ABC)', 'placa', '']] },
+  { t: 'Documentos', fotos: [['dpi', 'DPI (frente)', 'environment'], ['dpi_atras', 'DPI (reverso)', 'environment'], ['licencia', 'Licencia de conducir', 'environment'], ['tarjeta', 'Tarjeta de circulación', 'environment'], ...(C.pedir_antecedentes ? [['antecedentes', 'Antecedentes penales y policíacos', 'environment']] : [])],
+    campos: [['lic_tipo', 'Tipo de licencia', 'sel:A=A|B=B|C=C|M=M (moto)|E=E', ''], ['lic_vence', 'Su licencia vence el', 'fecha', ''], ['propio', '¿El vehículo está a su nombre?', 'sel:si=Sí, a mi nombre|no=No, es de otra persona', ''], ...(C.pedir_antecedentes ? [['emitido', 'Fecha de sus antecedentes', 'fecha', '']] : [])],
+    nota: 'GEAdrive revisa cada documento y su vehículo antes de activar su cuenta. Las fotos solo las ve la administración.' }
 ];
+function campoReg(R, [k, t, tipo, ac]) {
+  if (tipo.startsWith('sel:')) {
+    const ops = tipo.slice(4).split('|').map(o => o.split('='));
+    return `<div class="flot"><select class="inp" id="c_${k}"><option value="" ${!R[k] ? 'selected' : ''}></option>${ops.map(([v, n]) => `<option value="${v}" ${R[k] === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><label for="c_${k}">${t}</label></div>`;
+  }
+  const tipoInp = tipo === 'fecha' || tipo === 'date' ? 'date' : 'text';
+  const extra = tipo === 'date' ? `max="${new Date(Date.now() - 18 * 365.25 * DIA_MS).toISOString().slice(0, 10)}"` : tipo === 'fecha' && k === 'lic_vence' ? `min="${new Date().toISOString().slice(0, 10)}"` : tipo === 'dpi' ? 'inputmode="numeric" maxlength="15"' : tipo === 'placa' ? 'style="text-transform:uppercase" autocapitalize="characters" maxlength="10"' : 'maxlength="30"';
+  return `<div class="flot"><input class="inp" id="c_${k}" type="${tipoInp}" ${ac ? `autocomplete="${ac}"` : ''} ${extra} placeholder=" " value="${esc(R[k] || '')}"><label for="c_${k}">${t}</label></div>${tipo === 'placa' ? '<p class="mut peq" style="margin-top:-6px">La letra del inicio va incluida: M para motos y mototaxis, P para carros particulares.</p>' : ''}`;
+}
+// revisa cada paso antes de seguir (mismo criterio que el servidor)
+function revisarPasoReg(R, P) {
+  const falta = P.fotos.find(([k]) => !R.fotos[k]) || P.campos.find(([k]) => !R[k]);
+  if (falta) return `Falta: ${falta[1].toLowerCase()}.`;
+  if (P.campos.some(([k]) => k === 'cui') && !cuiOk(R.cui)) return 'Revise el número de DPI: son los 13 números de su DPI. Parece que alguno no está bien.';
+  if (P.campos.some(([k]) => k === 'placa') && !placaOk(R.placa)) return 'Revise la placa: escríbala como en la tarjeta de circulación, con la letra del inicio (ej. M123ABC).';
+  if (R.lic_vence && P.campos.some(([k]) => k === 'lic_vence') && R.lic_vence < new Date().toISOString().slice(0, 10)) return 'Su licencia ya venció. Renuévela para registrarse.';
+  return null;
+}
 function vRegistroPiloto() {
   const R = S.reg; if (!R || !R.tipo) { location.hash = '#/ser-piloto/vehiculo'; return; }
-  const P = PASOS_REG[R.paso - 1];
+  const PASOS = pasosReg(), P = PASOS[R.paso - 1];
   if (R.paso === 1 && !R.nombre && S.sesion) { const n = S.sesion.usuario.nombre.split(' '); R.nombre = n[0]; R.apellido = n.slice(1).join(' '); }
   app.innerHTML = `<section class="pant">${cab(P.t, R.paso === 1 ? 'ser-piloto/vehiculo' : '')}<div class="scroll"><form class="pad col" id="f" novalidate>
     <div class="fotos">${P.fotos.map(([k, t, cam]) => `<label class="foto-in ${R.fotos[k] ? 'con' : ''}" ${k === 'perfil' ? 'data-redonda' : ''}>${R.fotos[k] ? `<img src="${R.fotos[k]}" alt="">` : `<span>${ic('camara')}</span>`}<small>${t}</small><input type="file" accept="image/*" capture="${cam}" data-f="${k}" hidden></label>`).join('')}</div>
-    ${P.campos.map(([k, t, tipo, ac]) => `<div class="flot"><input class="inp" id="c_${k}" type="${tipo}" ${ac ? `autocomplete="${ac}"` : ''} ${k === 'placa' ? 'style="text-transform:uppercase"' : ''} ${tipo === 'date' ? `max="${new Date(Date.now() - 18 * 365.25 * DIA_MS).toISOString().slice(0, 10)}"` : ''} maxlength="30" placeholder=" " value="${esc(R[k] || '')}"><label for="c_${k}">${t}</label></div>`).join('')}
+    ${P.campos.map(c => campoReg(R, c)).join('')}
     ${P.nota ? `<p class="mut peq">${P.nota}</p>` : ''}
     ${R.paso === 1 ? avisoPiloto() : ''}
     <div id="err"></div>
@@ -1887,12 +1917,12 @@ function vRegistroPiloto() {
     const f = i.files && i.files[0]; if (!f) return;
     try { guardarCampos(); R.fotos[i.dataset.f] = await comprimir(f); vRegistroPiloto(); } catch (e) { errorEn($('#err'), e); }
   });
-  function guardarCampos() { P.campos.forEach(([k]) => { R[k] = $('#c_' + k).value.trim(); }); }
+  function guardarCampos() { P.campos.forEach(([k]) => { R[k] = $('#c_' + k).value.trim(); }); if (R.placa) R.placa = R.placa.toUpperCase().replace(/[\s.-]/g, ''); if (R.cui) R.cui = R.cui.replace(/\D/g, ''); }
   $('#ant').onclick = () => { guardarCampos(); R.paso--; vRegistroPiloto(); };
   $('#sig').onclick = () => {
     guardarCampos();
-    const falta = P.fotos.find(([k]) => !R.fotos[k]) || P.campos.find(([k]) => !R[k]);
-    if (falta) return errorEn($('#err'), `Falta: ${falta[1].toLowerCase()}.`);
+    const malo = revisarPasoReg(R, P);
+    if (malo) return errorEn($('#err'), malo);
     if (R.paso < 3) { R.paso++; return vRegistroPiloto(); }
     enviarRegistroPiloto();
   };
@@ -1902,12 +1932,15 @@ async function enviarRegistroPiloto() {
   vRevisando('Revisando sus datos, ya casi está listo…');
   const espera = new Promise(r => setTimeout(r, 2200));
   try {
-    const j = await api('POST', '/api/piloto/registro', { tipo: R.tipo, nombre: R.nombre, apellido: R.apellido, nacimiento: R.nacimiento, marca: R.marca, modelo: R.modelo, color: R.color, placa: R.placa, fotos: R.fotos });
+    const j = await api('POST', '/api/piloto/registro', { tipo: R.tipo, nombre: R.nombre, apellido: R.apellido, nacimiento: R.nacimiento, cui: R.cui, marca: R.marca, modelo: R.modelo, color: R.color, placa: R.placa,
+      lic_tipo: R.lic_tipo, lic_vence: R.lic_vence, propio: R.propio === 'si' ? true : R.propio === 'no' ? false : undefined, emitido: R.emitido || undefined, fotos: R.fotos });
     await espera; S.reg = null; guardarSesion(j.token, j.usuario);
     location.hash = '#/piloto'; render();
   } catch (e) {
     await espera;
     if (e.codigo === 'existe') { S.reg = null; toast(e.message, 5000); return cambiarModo('piloto'); }
+    // el servidor dice en qué paso está el dato que hay que revisar
+    if (e.codigo === 'cui') R.paso = 1; else if (e.codigo === 'placa') R.paso = 2;
     vRegistroPiloto(); errorEn($('#err'), e);
   }
 }
@@ -1925,12 +1958,16 @@ async function vPiloto() {
   if (u.estado === 'pendiente') {
     app.innerHTML = `<section class="pant">${cab('Registro en revisión')}<div class="scroll"><div class="sec col">
       ${avisoPiloto()}
-      <div class="tarjeta"><b>Gracias, ${esc(primerNombre(u.nombre))}.</b><p class="mut" style="margin-top:6px">GEAdrive revisará en persona sus documentos y su vehículo. Le avisaremos por WhatsApp cuando su cuenta esté activa.</p></div>
-      <div class="tarjeta"><p class="etq">Lleve a la revisión</p>${['DPI vigente', 'Licencia de conducir vigente', 'Tarjeta de circulación del vehículo', 'Su vehículo en buen estado'].map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
+      <div class="tarjeta"><b>Gracias, ${esc(primerNombre(u.nombre))}.</b><p class="mut" style="margin-top:6px">GEAdrive revisa cada uno de sus documentos y su vehículo. Le avisaremos cuando su cuenta esté activa.</p></div>
+      <div class="tarjeta" id="docsP"><p class="etq">Sus documentos</p><div class="cargando" style="padding:16px"><i></i></div></div>
+      ${u.rostro ? '' : `<a class="aviso-saldo ambar" href="#/rostro"><b>Haga su registro facial</b><span>Lo necesita para conectarse. Toma menos de un minuto.</span></a>`}
       ${avisosEstado() === 'granted' ? '<p class="mut peq" style="text-align:center">Le enviaremos una notificación cuando su cuenta esté aprobada.</p>' : avisosEstado() === 'default' ? '<button class="btn rojo" id="av">Avisarme cuando me aprueben</button>' : ''}
       <button class="btn borde" id="re">Revisar si ya fue aprobada</button>
     </div></div>${navC('piloto')}</section>`;
     $('#re').onclick = () => conBoton($('#re'), async () => { await vPiloto(); });
+    api('GET', '/api/piloto/documentos').then(r => { const c = $('#docsP'); if (!c) return;
+      c.innerHTML = `<p class="etq">Sus documentos</p>${r.docs.map(d => { const [et, ec] = EST_DOC[d.estado] || [d.estado, 'g']; return `<div class="linea"><span>${esc((DOC_INFO[d.tipo] || [d.nombre])[0])}</span><span class="est ${ec}">${et}</span></div>`; }).join('')}
+        ${r.faltan.length ? `<a class="btn rojo peq" href="#/documentos" style="margin-top:12px">Subir lo que falta</a>` : `<a class="btn borde peq" href="#/documentos" style="margin-top:12px">Ver mis documentos</a>`}`; }).catch(() => {});
     $('#av') && ($('#av').onclick = () => conBoton($('#av'), async () => { const r = await activarAvisos(true); if (r === 'granted') avisosActivados(); else toast('No se activaron las notificaciones. Puede hacerlo en Menú → Notificaciones.', 4500); vPiloto(); }));
     return;
   }
@@ -1942,9 +1979,11 @@ async function vPiloto() {
     <div class="conectar"><div><b id="estT">${S.online ? 'Conectado' : 'Desconectado'}</b><div class="mut peq" id="estS">${S.online ? 'Recibiendo solicitudes cercanas' : 'Conéctese para recibir viajes'}</div></div><button class="big-sw ${S.online ? 'on' : ''}" id="sw" aria-label="Conectarse" aria-pressed="${S.online}"></button></div>
     <div class="kpis" id="kp"><div class="kpi"><small>Hoy</small><b>—</b></div><div class="kpi"><small>Viajes</small><b>—</b></div><div class="kpi"><small>Calificación</small><b>—</b></div></div>
     ${S.online && enApk() ? `<div class="fondo-card"><div>${ic('campana')}<span><b>${leer('geadrive.fondo') ? 'Alarma activa con pantalla apagada' : 'Reciba solicitudes con la pantalla apagada'}</b><small>${leer('geadrive.fondo') ? 'Le sonará una alarma con cada solicitud nueva cerca de usted.' : 'Active la alarma para no perder viajes aunque guarde el teléfono.'}</small></span></div><a class="btn ${leer('geadrive.fondo') ? 'borde' : 'rojo'} peq" id="fondo" href="${intentoPiloto('encender', S.sesion.token)}">${leer('geadrive.fondo') ? 'Reactivar' : 'Activar alarma'}</a></div>` : ''}
+    <div id="aviDocs"></div>
     <div id="aviSaldo"></div>
     <div id="sol" class="col"></div>
   </div></div>${navC('piloto')}</section>`;
+  avisoDocs($('#aviDocs'));
   api('GET', '/api/piloto/resumen').then(r => { $('#kp') && ($('#kp').innerHTML = `<div class="kpi"><small>Hoy (neto)</small><b>${q(r.hoy.neto)}</b></div><div class="kpi"><small>Viajes hoy</small><b>${r.hoy.viajes}</b></div><div class="kpi"><small>Calificación</small><b>${r.calificacion ? r.calificacion.toFixed(1) : '—'}</b></div>`); }).catch(() => {});
   const pintar = async () => {
     const caja = $('#sol'); if (!caja) return;
@@ -1974,7 +2013,7 @@ async function vPiloto() {
     if (nuevas) alertar();
     $$('[data-m]', caja).forEach(b => b.onclick = () => conBoton(b, async () => {
       const id = b.closest('.solicitud').dataset.id;
-      try { await api('POST', `/api/viajes/${id}/ofertar`, { monto: +b.dataset.m }); toast(`Oferta de ${q(+b.dataset.m)} enviada.`); } catch (e) { toast(e.message, 4500); if (e.codigo === 'saldo') { location.hash = '#/saldo'; return; } } caja.dataset.h = ''; pintar();
+      try { await api('POST', `/api/viajes/${id}/ofertar`, { monto: +b.dataset.m }); toast(`Oferta de ${q(+b.dataset.m)} enviada.`); } catch (e) { toast(e.message, 5000); if (e.codigo === 'saldo') { location.hash = '#/saldo'; return; } if (e.codigo === 'documentos') { location.hash = '#/documentos'; return; } } caja.dataset.h = ''; pintar();
     }));
   };
   pintar();
@@ -1985,7 +2024,7 @@ async function vPiloto() {
     const quiere = !S.online, b = { online: quiere };
     if (quiere && faltaRostro()) return pedirRegistroFacial('#/piloto');
     if (quiere) { try { const p = await ubicacionActual(); b.lat = p[0]; b.lng = p[1]; S.ultimaUbic = p; } catch (e) { toast(e.message + ' Igual verá las solicitudes, sin distancia.', 5000); } }
-    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); } catch (e) { if (e.codigo === 'rostro') { S.sesion.usuario.rostro = false; return pedirRegistroFacial('#/piloto'); } toast(e.message); return; }
+    try { await api('POST', '/api/piloto/estado', b); S.online = quiere; quiere ? iniciarGeo() : detenerGeo(); } catch (e) { if (e.codigo === 'rostro') { S.sesion.usuario.rostro = false; return pedirRegistroFacial('#/piloto'); } if (e.codigo === 'documentos') { toast(e.message, 6500); location.hash = '#/documentos'; return; } toast(e.message); return; }
     if (enApk()) { guardar('geadrive.fondo', quiere ? true : null); location.href = intentoPiloto(quiere ? 'encender' : 'apagar', S.sesion.token); }
     vPiloto();
     if (quiere && avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
@@ -2072,8 +2111,8 @@ async function vSaldo() {
   const zigiTxt = rc.zigi ? `${rc.zigi.slice(0, 4)}-${rc.zigi.slice(4)}` : '';
   $('#g').innerHTML = `
     <div class="tarjeta saldo-g"><div class="mut peq">Su saldo</div><b style="color:${color}">${q(c.saldo)}</b>
-      <div class="mut peq">${c.bloqueado ? 'Sin saldo: recargue para volver a tomar viajes.' : c.saldo < 0 ? `Puede seguir trabajando hasta −${q(c.limite_credito)}. Le quedan ${q(c.disponible)}.` : r.comision_pct === 0 ? 'Al día. Por tiempo limitado, sus viajes no pagan comisión.' : 'Al día. Cada viaje completado descuenta la comisión de su saldo.'}</div></div>
-    <div class="tarjeta"><p class="etq">Cómo funciona</p><p class="peq" style="color:var(--acero3)">Usted cobra el viaje completo en efectivo. ${r.comision_pct === 0 ? '<b>Por tiempo limitado, la comisión es de 0 %</b>: todo lo que cobre es para usted. Cuando termine la promoción, cada viaje completado descontará de su saldo la comisión vigente; tenga saldo para trabajar sin interrupciones.' : `GEAdrive descuenta de su saldo la comisión del ${r.comision_pct} % de cada viaje completado. Recargue por adelantado para trabajar sin interrupciones.`}</p></div>
+      <div class="mut peq">${c.bloqueado ? 'Sin saldo: recargue para volver a tomar viajes.' : c.saldo < 0 ? `Puede seguir trabajando hasta −${q(c.limite_credito)}. Le quedan ${q(c.disponible)}.` : r.comision_pct === 0 ? (r.comision_promo ? `Al día. Hasta el ${fechaLarga(r.comision_promo.hasta)}, sus viajes no pagan comisión.` : 'Al día. Por tiempo limitado, sus viajes no pagan comisión.') : 'Al día. Cada viaje completado descuenta la comisión de su saldo.'}</div></div>
+    <div class="tarjeta"><p class="etq">Cómo funciona</p><p class="peq" style="color:var(--acero3)">Usted cobra el viaje completo en efectivo. ${r.comision_pct === 0 ? `<b>${r.comision_promo ? 'Hasta el ' + fechaLarga(r.comision_promo.hasta) : 'Por tiempo limitado'}, la comisión es de 0 %</b>: todo lo que cobre es para usted. ${r.comision_promo && r.comision_normal ? `Después, cada viaje completado descontará de su saldo la comisión del ${r.comision_normal} %` : 'Cuando termine la promoción, cada viaje completado descontará de su saldo la comisión vigente'}; tenga saldo para trabajar sin interrupciones.` : `GEAdrive descuenta de su saldo la comisión del ${r.comision_pct} % de cada viaje completado. Recargue por adelantado para trabajar sin interrupciones.`}</p></div>
     <div class="tarjeta"><p class="etq">Recargar saldo</p>
       ${instrRecarga ? `<p class="peq" style="color:var(--acero3);white-space:pre-line">${esc(instrRecarga)}</p>` : '<p class="peq mut">Pague en efectivo a GEAdrive o pregunte por WhatsApp la cuenta para depositar.</p>'}
       <div class="col" style="margin-top:12px">
@@ -2081,11 +2120,14 @@ async function vSaldo() {
         ${rc.qr || zigiTxt ? `<div class="cobro">${rc.qr ? `<img src="${esc(rc.qr)}" alt="Código QR para transferir a ${esc(rc.titular || 'GEA')}" width="148" height="148">` : ''}<div><small>${esc(rc.titular || 'GEA Grupo Empresarial Armas')}</small>${zigiTxt ? `<span>Zigi · ${esc(rc.banco || 'Banco Industrial')}</span><b>${esc(zigiTxt)}</b><button type="button" class="btn borde peq" id="cz">Copiar número</button>` : ''}</div></div>` : ''}
         ${rc.titular_banco ? `<p class="mut peq">Al confirmar la transferencia, su banco mostrará como titular a ${esc(rc.titular_banco)}.</p>` : ''}
         ${rc.enlace ? `<a class="btn ${rc.transferencia ? 'borde' : 'rojo'}" href="${esc(rc.enlace)}" target="_blank" rel="noopener">${ic('billetera')}Pagar con tarjeta</a>` : ''}
-        ${sop ? `<a class="btn ${rc.transferencia || rc.enlace ? 'borde' : 'rojo'}" href="https://wa.me/502${sop}?text=${msj}" target="_blank" rel="noopener">${ic('chat')}Enviar comprobante por WhatsApp</a>` : ''}
-      </div><p class="mut peq" style="margin-top:10px">Cuando GEAdrive registre su recarga le llega una notificación con su nuevo saldo.</p></div>
+        <button type="button" class="btn rojo" id="yaRec">${ic('check')}Ya hice mi recarga</button>
+        ${sop ? `<a class="btn borde" href="https://wa.me/502${sop}?text=${msj}" target="_blank" rel="noopener">${ic('chat')}Preguntar por WhatsApp</a>` : ''}
+      </div><p class="mut peq" style="margin-top:10px">Después de transferir, toque «Ya hice mi recarga» y escriba la referencia. Cuando GEAdrive la confirme, le llega una notificación con su nuevo saldo.</p></div>
+    ${(r.reportes || []).length ? `<p class="etq" style="margin:6px 0 0">Recargas reportadas</p>${r.reportes.map(x => { const [et, ec] = EST_REC[x.estado] || [x.estado, 'g']; return `<div class="mov"><span class="ic recarga">${ic('mas')}</span><div><b>${q(x.monto)} · ${esc(METODOS_REC[x.metodo] || x.metodo)}</b><small>${x.referencia ? 'Ref. ' + esc(x.referencia) + ' · ' : ''}${fecha(x.creado)}${x.motivo ? ' · ' + esc(x.motivo) : ''}</small></div><span class="est ${ec}">${et}</span></div>`; }).join('')}` : ''}
     <p class="etq" style="margin:6px 0 0">Movimientos</p>
     ${r.movimientos.length ? r.movimientos.map(m => `<div class="mov"><span class="ic ${m.tipo}">${ic(m.tipo === 'comision' ? 'porcentaje' : m.tipo === 'recarga' ? 'mas' : 'regalo')}</span><div><b>${m.tipo === 'comision' && !m.monto ? 'Comisión 0 % · por tiempo limitado' : { recarga: 'Recarga', comision: 'Comisión', bono: 'Bono de bienvenida', abono: 'Abono por bono del pasajero' }[m.tipo] || 'Movimiento'}</b><small>${esc(m.detalle)} · ${fecha(m.ts)}</small></div><b class="${m.monto >= 0 ? 'pos' : 'neg'}">${m.monto >= 0 ? '+' : '−'}${q(Math.abs(m.monto))}</b></div>`).join('') : '<p class="mut peq">Todavía no hay movimientos.</p>'}`;
   $('#cz') && ($('#cz').onclick = () => copiarTexto(rc.zigi, 'Número Zigi copiado.'));
+  $('#yaRec').onclick = () => reportarRecarga(r.recarga_minima || 10);
 }
 
 async function vGanancias() {
@@ -2099,12 +2141,25 @@ async function vGanancias() {
         <div class="barras">${r.por_dia.map((d, i) => `<div class="${i === 6 ? 'hoy' : ''}"><i style="height:${Math.round(d.total / max * 100)}%" title="${q(d.total)}"></i><small>${dias[new Date(d.dia + 6 * 3600e3).getUTCDay()]}</small></div>`).join('')}</div></div>
       <div class="tarjeta"><p class="etq">Detalle de la semana</p>
         <div class="linea"><span>Cobrado a pasajeros</span><b>${q(r.semana.cobrado)}</b></div>
-        <div class="linea"><span>Comisión GEAdrive (${r.comision_pct === 0 ? '0 %, por tiempo limitado' : r.comision_pct + ' %'})</span><b style="color:#ff8a80">−${q(r.semana.comision)}</b></div>
+        <div class="linea"><span>Comisión GEAdrive (${textoComision(r.comision_pct, r.comision_promo)})</span><b style="color:#ff8a80">−${q(r.semana.comision)}</b></div>
         <div class="linea total"><span>Para usted</span><span>${q(r.semana.neto)}</span></div></div>
+      <div class="tarjeta" id="comb"></div>
       <div class="tarjeta"><p class="etq">Hoy</p>
         <div class="linea"><span>Viajes</span><b>${r.hoy.viajes}</b></div><div class="linea"><span>Cobrado</span><b>${q(r.hoy.cobrado)}</b></div><div class="linea"><span>Comisión</span><b>${q(r.hoy.comision)}</b></div></div>
       ${r.cuenta ? `<a class="tarjeta fila" href="#/saldo" style="text-decoration:none"><div style="flex:1"><div class="mut peq">Su saldo GEAdrive</div><b style="font-size:24px;color:${r.cuenta.bloqueado ? '#ff8a80' : r.cuenta.saldo < 0 ? '#f1c25a' : '#5fd39a'}">${q(r.cuenta.saldo)}</b></div><span class="btn rojo peq" style="width:auto">Recargar</span></a>` : ''}
       <a class="btn borde" href="#/historial">Ver viajes realizados</a>`;
+    // rentabilidad: cuánto le queda después del combustible (estimado con el gasto por km que el piloto escribe)
+    const comb = () => {
+      const k = Number(leer('geadrive.combustible')) || 0, c = $('#comb'); if (!c) return;
+      const g = r.semana.km * k, gh = r.hoy.km * k;
+      c.innerHTML = `<p class="etq">Ganancia después del combustible</p>
+        <div class="fila" style="gap:8px;align-items:center"><span class="peq" style="flex:1">Gasto de combustible por km</span><input class="inp" id="ck" inputmode="decimal" style="width:96px;height:44px;text-align:right" placeholder="Q0.00" value="${k ? k : ''}"></div>
+        ${k ? `<div class="linea"><span>Semana: ${r.semana.km.toLocaleString('es-GT', { maximumFractionDigits: 1 })} km con pasajero</span><b style="color:#ff8a80">−${q(g)}</b></div><div class="linea total"><span>Le queda en la semana</span><span>${q(r.semana.neto - g)}</span></div>
+          <div class="linea"><span>Hoy</span><b>${q(r.hoy.neto - gh)}</b></div><p class="mut peq">Estimado con los km de cada viaje (sin contar lo que maneja para llegar al pasajero).</p>`
+          : '<p class="mut peq">Escriba cuánto gasta en combustible por kilómetro (por ejemplo, Q0.60) para ver cuánto le queda de verdad por cada viaje.</p>'}`;
+      $('#ck').onchange = () => { const v = Number(String($('#ck').value).replace(',', '.')); guardar('geadrive.combustible', v > 0 && v < 20 ? v : null); comb(); };
+    };
+    comb();
   } catch (e) { errorEn($('#g'), e); }
 }
 
@@ -2187,7 +2242,8 @@ function vCuenta() {
     ${pr ? `<a class="card-g" href="#/promociones"><b>Gane Q${piloto ? pr.piloto : pr.pasajero} de bienvenida</b><span>Canjee el código ${esc(pr.codigo)}</span></a>` : `<a class="card-g" href="#" data-compartir><b>Invite a un amigo</b><span>Comparta GEAdrive por WhatsApp</span></a>`}
     <p class="sh">Administrar</p>
     <div>${liA('#/ajustes', 'ajustes', 'Ajustes')}${liA('#/bandeja', 'sobre', 'Bandeja de entrada', '', bandejaNueva())}${liA('#/familia', 'familia', 'Familia', 'Cuide a sus seres queridos mientras viajan')}${liA('#/contactos', 'grupo', 'Contactos', 'Administre sus contactos de emergencia')}
-    ${piloto ? liA('#/ganancias', 'dinero', 'Ganancias') + liA('#/historial', 'reloj2', 'Viajes realizados') + liA('#/llamadas', 'tel', 'Llamadas') : liA('#/programados', 'reloj2', 'Viajes programados') + liA('#/favoritos', 'estrella', 'Pilotos favoritos') + liA('#/llamadas', 'tel', 'Llamadas')}</div>
+    ${piloto ? liA('#/documentos', 'lista', 'Mis documentos', 'DPI, licencia, tarjeta de circulación y placa') + liA('#/ganancias', 'dinero', 'Ganancias') + liA('#/historial', 'reloj2', 'Viajes realizados') + liA('#/llamadas', 'tel', 'Llamadas') : liA('#/programados', 'reloj2', 'Viajes programados') + liA('#/favoritos', 'estrella', 'Pilotos favoritos') + liA('#/llamadas', 'tel', 'Llamadas')}
+    ${liA('#/reportes', 'alerta', 'Mis reportes', 'Problemas o incidentes que nos ha contado')}</div>
     <p class="sh">Más formas de usar GEAdrive</p>
     <div>${liA('#/empresas', 'maletin', 'GEAdrive para Empresas')}${piloto ? `<button class="li" id="modo">${ic('usuario')}<span><b>Cambiar a modo pasajero</b></span>${ic('derecha')}</button>` : liA('#/ser-piloto', 'volante', 'Conviértase en piloto')}${liA('#/recompensas', 'trofeo', 'Recompensas')}</div>
     <div class="sep"></div>
@@ -2208,6 +2264,7 @@ function vAjustes() {
     ${lugar('Casa', 'casa')}${lugar('Trabajo', 'maletin')}${liA('#/lugares', 'estrella', 'Ubicaciones guardadas')}
     <p class="sh">Administrar</p>
     ${liA('#/seguridad', 'escudo', 'Seguridad', 'Contactos de emergencia, consejos y ayuda')}
+    ${liA('#/seguridad-cuenta', 'candado', 'Seguridad de la cuenta', 'Teléfonos con su sesión abierta, actividad y cambiar PIN')}
     ${liA('#/rostro', 'rostro', 'Registro facial', u.rostro ? 'Completo · toque para actualizar su foto' : 'Pendiente · toque para hacerlo')}
     ${u.rostro && rostroPosible() ? liSw('swRostro', 'rostro', 'Entrar con mi rostro', disp().rostro ? 'Activado en este teléfono' : 'Entre sin escribir número ni PIN', !!disp().rostro) : ''}
     ${(h => h && (h.disponible || h.motivo === 'sin_huella') ? liSw('swHuella', 'huella', 'Entrar con mi huella', disp().huella && h.llave ? 'Activado en este teléfono' : h.disponible ? 'Use el lector de huella de su teléfono' : 'Registre una huella en su teléfono para usarla', !!(disp().huella && h.llave)) : '')(huellaNativa())}
@@ -2262,12 +2319,16 @@ function vAccesibilidad() {
 function vPrivacidad() {
   const u = S.sesion.usuario, sop = soporteTel();
   pag('Privacidad', `<p class="sub-s">Usted decide qué comparte con GEAdrive.</p>
-    ${liInfo('pin', 'Ubicación', 'Se usa solo para encontrar su punto de recogida y, durante un viaje, para que su piloto y sus contactos le vean. Puede cambiarlo en los ajustes del teléfono.')}
-    ${liInfo('pin', 'Recorrido de los viajes', 'Se guarda como respaldo ante reclamos y se borra a los 90 días.')}
+    ${liInfo('pin', 'Ubicación', u.rol === 'piloto' ? 'Se envía solo mientras está conectado o en un viaje. Al desconectarse, se borra la última ubicación guardada.' : 'Se usa para encontrar su punto de recogida y, solo durante un viaje, para que su piloto le encuentre. Al terminar el viaje se borra.')}
+    ${liInfo('tel', 'Su teléfono', 'La otra persona del viaje lo ve solo mientras el viaje está en curso. Use las llamadas y mensajes de la app.')}
+    ${liInfo('chat', 'Mensajes y llamadas', 'Se guardan con el viaje 90 días. De las llamadas no se graba el audio.')}
+    ${liInfo('reloj2', 'Recorrido de los viajes', 'Se guarda como respaldo ante reclamos y se borra a los 90 días. Si hay un reporte de seguridad, se conserva hasta resolverlo.')}
+    ${liInfo('rostro', 'Registro facial y documentos', 'Solo los ve la administración de GEAdrive, para su seguridad. Se borran si elimina su cuenta.')}
+    ${liA('#/seguridad-cuenta', 'candado', 'Seguridad de la cuenta', 'Teléfonos con su sesión abierta y actividad')}
     ${liA('privacidad/', 'candado', 'Política de privacidad', 'Qué datos guardamos y para qué')}
     ${liA('terminos/', 'lista', 'Términos de uso', 'Reglas del servicio')}
-    ${sop ? `<button class="li" id="borrar">${ic('cerrar')}<span><b>Solicitar eliminar mi cuenta</b><small>Le atendemos por WhatsApp</small></span>${ic('derecha')}</button>` : ''}`, 'ajustes');
-  $('#borrar') && ($('#borrar').onclick = () => editarMensaje('Eliminar mi cuenta', `Hola GEAdrive, soy ${u.nombre} (tel. ${telTxt(u.telefono)}). Quiero eliminar mi cuenta y mis datos.`, sop));
+    <button class="li" id="borrar" style="color:#d73a2e">${ic('cerrar')}<span><b>Eliminar mi cuenta</b><small>Borra sus datos personales de GEAdrive</small></span>${ic('derecha')}</button>`, 'ajustes');
+  $('#borrar').onclick = () => eliminarCuenta();
 }
 function vFactura() {
   const u = S.sesion.usuario, F = leer('geadrive.factura') || {}, sop = soporteTel();
@@ -2343,7 +2404,11 @@ function vSeguridad() {
     <button class="li" id="ubi">${ic('compartir')}<span><b>Compartir mi ubicación</b><small>Envíe su punto actual a un contacto por WhatsApp</small></span>${ic('derecha')}</button>
     <p class="sh">Soporte de seguridad adicional</p>
     ${liA('#/consejos', 'escudo', 'Consejos de seguridad', 'Tome el control de su seguridad')}${liA('#/guias', 'lista', 'Guías comunitarias', 'Seguridad y respeto para todos')}
-    <a class="li" href="tel:110">${ic('alerta')}<span><b>Emergencia: PNC 110</b><small>Llame si se siente en peligro.</small></span>${ic('derecha')}</a>`, 'cuenta');
+    ${liA('#/reportar', 'alerta', 'Reportar un problema', 'Algo pasó en un viaje: cuéntenos')}${liA('#/reportes', 'lista', 'Mis reportes', 'Vea la respuesta de GEAdrive')}
+    ${liA('#/seguridad-cuenta', 'candado', 'Seguridad de la cuenta', 'Teléfonos con su sesión abierta y actividad')}
+    <p class="sh">Números de emergencia</p>
+    ${TELS_EMERG.map(([n, t]) => `<a class="li" href="tel:${n}">${ic('tel')}<span><b>${t}: ${n}</b><small>${n === '110' ? 'Llame si se siente en peligro.' : 'Llamada gratuita'}</small></span>${ic('derecha')}</a>`).join('')}
+    <p class="mut peq" style="margin-top:8px">Durante un viaje, el botón «Emergencia» le deja llamar a la PNC y avisar a GEAdrive con su ubicación.</p>`, 'cuenta');
   $('#ubi').onclick = () => conBoton($('#ubi'), async () => {
     let ll; try { ll = await ubicacionActual(); } catch (e) { return toast(e.message, 4500); }
     const texto = `Estoy aquí: https://www.openstreetmap.org/?mlat=${ll[0].toFixed(6)}&mlon=${ll[1].toFixed(6)}#map=17/${ll[0].toFixed(6)}/${ll[1].toFixed(6)} (enviado desde GEAdrive)`;
@@ -2381,6 +2446,7 @@ function vAyuda() {
   app.innerHTML = `<section class="pant"><header class="cab">${`<a class="atras" href="#/cuenta" aria-label="Atrás">${ic('atras')}</a>`}<a class="chip-i" href="#/bandeja" style="margin-left:auto;order:1;text-decoration:none;gap:8px;padding:10px 16px;border-radius:22px">${ic('sobre')}Mensajes</a><h1>Ayuda</h1></header><div class="scroll"><div class="sec" style="padding-bottom:24px">
     <p class="sh" style="margin-top:14px">Explore todos los temas de ayuda</p>
     <div class="ayg">${c('#/soporte', 'Ayuda con un viaje')}${c('#/ayuda/cuenta', 'Cuenta')}${c('#/ayuda/pagos', 'Pagos y precios')}${c('#/seguridad', 'Seguridad')}${c('#/guias', 'Guías')}${c('#/ayuda/mapa', 'Problemas con el mapa')}</div>
+    <p class="sh">¿Pasó algo en un viaje?</p>${liA('#/reportar', 'alerta', 'Reportar un problema', 'Accidente, cobro, trato, objeto olvidado…')}${liA('#/reportes', 'lista', 'Mis reportes', 'Vea la respuesta de GEAdrive')}
     <p class="sh">¿Necesita más ayuda?</p>${liA('#/soporte', 'chat', 'Escribir a soporte', 'Le respondemos por WhatsApp')}<a class="li" href="tel:110">${ic('alerta')}<span><b>Emergencia: PNC 110</b></span>${ic('derecha')}</a>
   </div></div></section>`;
 }
@@ -2405,11 +2471,255 @@ function vLegal() {
 function vSerPiloto() {
   const com = leer('geadrive.ajustes')?.comision;
   app.innerHTML = `<section class="pant">${cab('Genere ganancias a su manera', 'cuenta')}<div class="scroll"><div class="sec" style="padding-bottom:110px">
-    ${liInfo('reloj2', 'Maneje cuando quiera', '')}${liInfo('billetera', 'Usted decide qué viajes acepta y a qué precio', '')}${com === 0 ? liInfo('porcentaje', '0 % de comisión por tiempo limitado', 'Promoción temporal. El pasajero le paga en efectivo.') : liInfo('porcentaje', `Comisión baja${com != null ? ': solo ' + com + ' %' : ''}`, 'El pasajero le paga en efectivo.')}${C.promo ? liInfo('regalo', `Q${C.promo.piloto} de saldo de regalo`, `Con el código ${esc(C.promo.codigo)}`) : ''}
+    ${liInfo('reloj2', 'Maneje cuando quiera', '')}${liInfo('billetera', 'Usted decide qué viajes acepta y a qué precio', '')}${com === 0 ? liInfo('porcentaje', C.comision_promo ? `0 % de comisión hasta el ${fechaLarga(C.comision_promo.hasta).replace(/ de \d{4}$/, '')}` : '0 % de comisión por tiempo limitado', 'Promoción temporal. El pasajero le paga en efectivo.') : liInfo('porcentaje', `Comisión baja${com != null ? ': solo ' + com + ' %' : ''}`, 'El pasajero le paga en efectivo.')}${C.promo ? liInfo('regalo', `Q${C.promo.piloto} de saldo de regalo`, `Con el código ${esc(C.promo.codigo)}`) : ''}
     <label class="l" style="margin-top:20px">¿Dónde quiere generar ganancias?</label><div class="inp" style="display:flex;align-items:center">Retalhuleu, Guatemala</div>
     <p class="mut" style="margin-top:28px;font-size:14.5px;line-height:1.5">Al continuar, acepto que GEAdrive o sus representantes pueden ponerse en contacto conmigo por teléfono o WhatsApp para completar mi registro y activar mi cuenta.</p>
   </div></div>
   <div class="pie-fijo" style="background:none;display:flex;justify-content:flex-end;position:fixed;right:0;left:0;bottom:0"><a class="btn rojo" href="#/ser-piloto/vehiculo" style="width:auto;border-radius:30px;padding:0 26px;min-height:58px">Únase ahora ${ic('derecha')}</a></div></section>`;
+}
+
+/* ---------- 5.2: emergencia, incidentes, seguridad de la cuenta, documentos del piloto ---------- */
+// hoja que sube desde abajo (se cierra tocando afuera o al cambiar de pantalla)
+function abrirHoja(html, etiqueta) {
+  const c = document.createElement('div'); c.className = 'cajon abajo'; c.setAttribute('role', 'dialog'); if (etiqueta) c.setAttribute('aria-label', etiqueta);
+  c.innerHTML = `<div class="hoja-modal">${html}</div>`;
+  c.cerrar = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  c.onclick = e => { if (e.target === c) c.cerrar(); };
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  return c;
+}
+// en una emergencia no se espera la mejor precisión: a los 4 s se usa la mejor lectura que haya (o la última guardada)
+const ubicRapida = () => ubicacionPrecisa({ objetivo: 100, maxMs: 4000 }).then(r => r.ll).catch(() => null);
+const TELS_EMERG = [['110', 'Policía Nacional Civil'], ['122', 'Bomberos Voluntarios'], ['123', 'Bomberos Municipales'], ['125', 'Cruz Roja']];
+// Emergencia durante un viaje: llamar a la PNC, avisar a GEAdrive (con la ubicación y el viaje) y compartir el viaje en vivo
+function emergencia(v) {
+  const piloto = S.sesion.usuario.rol === 'piloto';
+  const c = abrirHoja(`<b>Emergencia</b><p class="mut peq">Si está en peligro, llame primero a la PNC. «Avisar a GEAdrive» envía su ubicación y los datos de este viaje a nuestro equipo, que le llamará.</p>
+    <a class="btn rojo" href="tel:110">${ic('tel')}Llamar a la PNC (110)</a>
+    <div id="sos-caja"><button class="btn gris" id="sos-ok">${ic('alerta')}Avisar a GEAdrive ahora</button></div>
+    ${piloto ? '' : `<button class="btn gris" id="sos-comp">${ic('compartir')}Compartir mi viaje en vivo</button>`}
+    <div class="tels-emerg">${TELS_EMERG.slice(1).map(([n, t]) => `<a href="tel:${n}"><span>${t}</span><b>${n}</b></a>`).join('')}</div>`, 'Emergencia');
+  $('#sos-ok', c).onclick = () => conBoton($('#sos-ok', c), async () => {
+    const ll = await ubicRapida();
+    try {
+      await api('POST', '/api/incidentes', { tipo: 'sos', viaje_id: v.id, ...(ll ? { lat: ll[0], lng: ll[1] } : {}) });
+      $('#sos-caja', c).innerHTML = `<div class="aviso-ok">${ic('check')}<span><b>GEAdrive recibió su alerta</b>Le llamaremos enseguida. Si puede, mantenga la app abierta.</span></div>`;
+    } catch (e) { toast(e.message, 5000); }
+  });
+  $('#sos-comp', c) && ($('#sos-comp', c).onclick = () => { c.cerrar(); compartirSeguimiento(v); });
+}
+// el pasajero ve otro vehículo u otra placa: no sube, cancela sin falta y GEAdrive recibe el reporte
+function placaNoCoincide(v) {
+  const p = v.piloto || {};
+  const c = abrirHoja(`<b>¿El vehículo o la placa no coinciden?</b><p class="mut peq">Su piloto es ${esc(p.nombre || '')} y debe llegar en ${esc(p.vehiculo || 'su vehículo')}${p.color ? ' ' + esc(String(p.color).toLowerCase()) : ''}, placa <span class="placa" style="font-size:13px;padding:1px 8px">${esc(p.placa || '')}</span>. Si llegó otro vehículo u otra persona, no suba.</p>
+    <button class="btn rojo" id="pn-ok">No coincide: cancelar y avisar a GEAdrive</button><button class="btn gris" id="pn-x">Sí coincide</button>`, 'Placa');
+  $('#pn-x', c).onclick = c.cerrar;
+  $('#pn-ok', c).onclick = () => conBoton($('#pn-ok', c), async () => {
+    try { await api('POST', '/api/incidentes', { tipo: 'placa', viaje_id: v.id, cancelar: true }); c.cerrar(); toast('Cancelamos el viaje sin falta y avisamos a GEAdrive. Ya puede pedir otro.', 6000); render(); }
+    catch (e) { toast(e.message, 5000); }
+  });
+}
+
+// ----- reportes de incidentes -----
+const TIPOS_INC = { accidente: 'Accidente de tránsito', agresion: 'Agresión, acoso o amenaza', robo: 'Robo o asalto', placa: 'El vehículo o la placa no coincidía', conduccion: 'Manejo peligroso', cobro: 'Cobro distinto al acordado', ruta: 'Desvío o ruta más larga', trato: 'Mal trato o falta de respeto', objeto: 'Objeto olvidado', otro: 'Otro problema' };
+const GRAVES = ['accidente', 'agresion', 'robo'];
+const EST_INC = { nuevo: ['Recibido', 'a'], en_atencion: ['En atención', 'a'], resuelto: ['Resuelto', 'v'], cerrado: ['Cerrado', 'g'] };
+async function vReportar(viajeId) {
+  const piloto = S.sesion.usuario.rol === 'piloto';
+  pag('Reportar un problema', '<div id="rp"><div class="cargando" style="padding:40px"><i></i></div></div>', 'reportes');
+  let viajes = []; try { viajes = (await api('GET', '/api/viajes?limite=15')).viajes; } catch {}
+  const R = { viaje: viajeId || (viajes[0] && viajes[0].id) || '', tipo: '' };
+  $('#rp').innerHTML = `<form class="col" id="f" novalidate>
+    <p class="mut peq">Cuéntenos qué pasó. Lo revisa el equipo de GEAdrive y le responde en «Mis reportes». ${piloto ? '' : 'Si está en peligro ahora, '}<a href="tel:110">llame a la PNC al 110</a>.</p>
+    <label class="l" for="rv">¿En qué viaje?</label>
+    <select class="inp" id="rv">${viajes.length ? viajes.map(v => `<option value="${v.id}" ${v.id === R.viaje ? 'selected' : ''}>${esc(new Date(v.creado).toLocaleDateString('es-GT', { day: 'numeric', month: 'short' }))} · ${esc(v.origen_txt)} → ${esc(v.destino_txt)}</option>`).join('') : ''}<option value="" ${!R.viaje ? 'selected' : ''}>No es sobre un viaje</option></select>
+    <label class="l">¿Qué pasó?</label>
+    <div class="opciones-inc">${Object.entries(TIPOS_INC).filter(([k]) => k !== 'placa' || !piloto).map(([k, t]) => `<label class="op-inc"><input type="radio" name="ti" value="${k}"><span>${t}</span></label>`).join('')}</div>
+    <div id="grave"></div>
+    <label class="l" for="rd">Cuéntenos con detalle</label>
+    <textarea class="inp" id="rd" maxlength="1000" rows="5" style="height:auto;padding:12px 14px" placeholder="Qué pasó, a qué hora y cualquier dato que nos ayude"></textarea>
+    <div id="err"></div><button class="btn rojo" id="env">Enviar reporte</button></form>`;
+  $$('[name=ti]', app).forEach(r => r.onchange = () => { R.tipo = r.value; $('#grave').innerHTML = GRAVES.includes(R.tipo) ? `<div class="aviso-saldo" style="padding:10px 14px"><b style="font-size:14px">¿Sigue en peligro?</b><span>Llame ya a la PNC: <a href="tel:110" style="color:inherit;font-weight:800">110</a>. Su reporte llega a GEAdrive como urgente.</span></div>` : ''; });
+  $('#f').onsubmit = e => { e.preventDefault(); };
+  $('#env').onclick = () => conBoton($('#env'), async () => {
+    const desc = $('#rd').value.trim();
+    if (!R.tipo) return errorEn($('#err'), 'Elija qué pasó.');
+    if (desc.length < 5) return errorEn($('#err'), 'Escriba qué pasó (al menos unas palabras).');
+    try { await api('POST', '/api/incidentes', { tipo: R.tipo, viaje_id: $('#rv').value || undefined, descripcion: desc }); toast('Recibimos su reporte. Le responderemos aquí.', 4500); location.hash = '#/reportes'; }
+    catch (e) { errorEn($('#err'), e); }
+  });
+}
+async function vReportes() {
+  pag('Mis reportes', '<div id="rl"><div class="cargando" style="padding:40px"><i></i></div></div>', 'ayuda');
+  let j; try { j = await api('GET', '/api/incidentes'); } catch (e) { return errorEn($('#rl'), e); }
+  $('#rl').innerHTML = `<a class="btn rojo" href="#/reportar" style="margin:6px 0 16px">${ic('alerta')}Reportar un problema</a>` + (j.incidentes.length ? j.incidentes.map(x => { const [et, ec] = EST_INC[x.estado] || [x.estado, 'g']; return `<div class="tarjeta inc-c">
+      <div class="fila"><b style="flex:1">${esc(x.nombre)}</b><span class="est ${ec}">${et}</span></div>
+      <div class="mut peq">${fecha(x.creado)}${x.origen_txt ? ` · ${esc(x.origen_txt)} → ${esc(x.destino_txt)}` : ''}</div>
+      ${x.descripcion ? `<p class="peq" style="margin-top:8px">${esc(x.descripcion)}</p>` : ''}
+      <div class="hilo">${x.notas.map(n => `<div class="${n.de === 'Usted' ? 'yo' : ''}"><small>${esc(n.de)} · ${fecha(n.ts)}</small><span>${esc(n.texto)}</span></div>`).join('')}</div>
+      ${x.estado !== 'cerrado' ? `<form class="fila" data-inc="${x.id}" style="margin-top:10px;gap:8px"><input class="inp" maxlength="1000" placeholder="Agregar información" style="height:46px"><button class="btn gris peq" style="width:auto">Enviar</button></form>` : ''}</div>`; }).join('')
+    : '<div class="vacio"><b>No tiene reportes</b>Si algo sale mal en un viaje, cuéntenos aquí.</div>');
+  $$('[data-inc]', app).forEach(f => f.onsubmit = e => { e.preventDefault(); const i = f.querySelector('input'), b = f.querySelector('button');
+    if (i.value.trim().length < 2) return; conBoton(b, async () => { try { await api('POST', `/api/incidentes/${f.dataset.inc}/nota`, { texto: i.value.trim() }); toast('Enviado.'); vReportes(); } catch (er) { toast(er.message, 4500); } }); });
+}
+
+// ----- seguridad de la cuenta: teléfonos con la sesión abierta, actividad y cambiar PIN -----
+const METODO_TXT = { pin: 'con PIN', llave: 'con huella', huella: 'con huella', rostro: 'con su rostro', google: 'con Google', codigo: 'con código', registro: 'al crear la cuenta', modo: 'al cambiar de modo', registro_piloto: 'al registrarse como piloto' };
+async function vSeguridadCuenta() {
+  pag('Seguridad de la cuenta', '<div id="sc"><div class="cargando" style="padding:40px"><i></i></div></div>', 'ajustes');
+  let s, a; try { [s, a] = await Promise.all([api('GET', '/api/sesiones'), api('GET', '/api/actividad')]); } catch (e) { return errorEn($('#sc'), e); }
+  const otras = s.sesiones.filter(x => !x.actual).length;
+  $('#sc').innerHTML = `
+    <p class="sh" style="margin-top:6px">Teléfonos con su cuenta abierta</p>
+    ${s.sesiones.map(x => `<div class="li">${ic('celular')}<span><b>${esc(x.disp)}</b><small>${x.actual ? '<em class="esta">Este teléfono</em> · ' : ''}Último uso: ${fecha(x.ultimo)}${x.ip ? ' · conexión ' + esc(x.ip) : ''}${x.metodo && METODO_TXT[x.metodo] ? ' · entró ' + METODO_TXT[x.metodo] : ''}</small></span>${x.actual ? '' : `<button class="btn borde peq" style="width:auto" data-ses="${x.id}">Cerrar</button>`}</div>`).join('')}
+    ${otras ? `<button class="btn gris" id="todas" style="margin-top:10px">Cerrar sesión en los otros ${otras} teléfonos</button>` : ''}
+    <p class="mut peq" style="margin-top:8px">Si ve un teléfono que no conoce, ciérrelo y cambie su PIN.</p>
+    <p class="sh">Cambiar PIN</p>
+    <form class="col" id="fp" novalidate autocomplete="off">
+      <input class="inp" id="pa" type="password" inputmode="numeric" maxlength="6" placeholder="PIN actual">
+      <input class="inp" id="pn" type="password" inputmode="numeric" maxlength="6" placeholder="PIN nuevo (4 a 6 números)">
+      <input class="inp" id="pn2" type="password" inputmode="numeric" maxlength="6" placeholder="Repita el PIN nuevo">
+      <div id="perr"></div><button class="btn rojo" id="pok">Cambiar PIN</button></form>
+    <p class="sh">Actividad reciente</p>
+    ${a.actividad.length ? a.actividad.map(x => `<div class="li act ${x.alerta ? 'alerta' : ''}">${ic(x.alerta ? 'alerta' : x.tipo === 'entrar' ? 'usuario' : 'escudo')}<span><b>${esc(x.texto)}</b><small>${fecha(x.ts)}${x.detalle ? ' · ' + esc(x.detalle) : ''}</small></span></div>`).join('') : '<p class="mut peq">Sin actividad registrada.</p>'}
+    <p class="sh">Más seguridad</p>
+    ${liA('#/rostro', 'rostro', 'Registro facial', S.sesion.usuario.rostro ? 'Completo' : 'Pendiente')}
+    ${liA('#/ajustes', 'huella', 'Entrar con huella o rostro', 'Actívelo en Configuración')}`;
+  $$('[data-ses]', app).forEach(b => b.onclick = () => conBoton(b, async () => { try { await api('POST', '/api/sesiones/cerrar', { id: b.dataset.ses }); toast('Sesión cerrada en ese teléfono.'); vSeguridadCuenta(); } catch (e) { toast(e.message, 4500); } }));
+  $('#todas') && ($('#todas').onclick = () => { if (!confirmar('¿Cerrar su sesión en todos los demás teléfonos? Tendrán que entrar de nuevo con su PIN.')) return; conBoton($('#todas'), async () => { try { const j = await api('POST', '/api/sesiones/cerrar', { todas: true }); toast(`Listo: se cerraron ${j.cerradas} sesiones.`); vSeguridadCuenta(); } catch (e) { toast(e.message, 4500); } }); });
+  $('#fp').onsubmit = e => e.preventDefault();
+  $('#pok').onclick = () => conBoton($('#pok'), async () => {
+    const pa = $('#pa').value.trim(), pn = $('#pn').value.trim();
+    if (!/^\d{4,6}$/.test(pa) || !/^\d{4,6}$/.test(pn)) return errorEn($('#perr'), 'El PIN debe tener de 4 a 6 números.');
+    if (pn !== $('#pn2').value.trim()) return errorEn($('#perr'), 'Los dos PIN nuevos no son iguales.');
+    try { const j = await api('POST', '/api/pin/cambiar', { actual: pa, nuevo: pn }); toast(j.cerradas ? `PIN cambiado. Se cerraron ${j.cerradas} sesiones en otros teléfonos.` : 'PIN cambiado.', 5000); vSeguridadCuenta(); }
+    catch (er) { errorEn($('#perr'), er); }
+  });
+}
+// eliminar la cuenta (con el PIN): borra datos personales, registro facial y documentos
+function eliminarCuenta() {
+  const u = S.sesion.usuario;
+  const c = abrirHoja(`<b>Eliminar mi cuenta</b>
+    <p class="mut peq">Se borran su nombre, teléfono, correo, registro facial, documentos, contactos guardados y sesiones, en su cuenta de pasajero y en la de piloto si la tiene. Sus viajes quedan solo como registro contable, sin sus datos. No se puede deshacer.</p>
+    <input class="inp" id="ep" type="password" inputmode="numeric" maxlength="6" placeholder="Escriba su PIN para confirmar" autocomplete="off">
+    <label class="fila peq" style="gap:10px;align-items:flex-start"><input type="checkbox" id="ec" style="margin-top:3px"><span>Entiendo que no podré recuperar mi cuenta.</span></label>
+    <div id="eerr"></div><button class="btn rojo" id="eok">Eliminar mi cuenta</button><button class="btn gris" id="ex">Cancelar</button>`, 'Eliminar cuenta');
+  $('#ex', c).onclick = c.cerrar;
+  $('#eok', c).onclick = () => conBoton($('#eok', c), async () => {
+    if (!$('#ec', c).checked) return errorEn($('#eerr', c), 'Marque la casilla para confirmar.');
+    try { await api('POST', '/api/cuenta/eliminar', { pin: $('#ep', c).value.trim() }); c.cerrar(); guardar('geadrive.contactos', null); guardar('geadrive.lugares', null); guardar('geadrive.disp', null); toast('Su cuenta fue eliminada. Gracias por usar GEAdrive.', 6000); cerrarSesion(false); }
+    catch (e) { errorEn($('#eerr', c), e); }
+  });
+}
+
+// ----- documentos del piloto -----
+const DOC_INFO = {
+  perfil: ['Foto de perfil', 'Su cara de frente, sin lentes oscuros ni gorra. Los pasajeros la ven.', 'user'],
+  dpi: ['DPI (frente)', 'Que se lean su nombre, su foto y el número.', 'environment'],
+  dpi_atras: ['DPI (reverso)', 'La parte de atrás del DPI, completa.', 'environment'],
+  licencia: ['Licencia de conducir', 'Vigente. Que se lean el tipo y la fecha de vencimiento.', 'environment'],
+  tarjeta: ['Tarjeta de circulación', 'La del vehículo con el que va a trabajar.', 'environment'],
+  vehiculo: ['Foto del vehículo', 'El vehículo completo, con la placa visible.', 'environment'],
+  placa: ['Foto de la placa', 'La placa de cerca, que se lean todas las letras y números.', 'environment'],
+  antecedentes: ['Antecedentes penales y policíacos', 'Certificados vigentes.', 'environment']
+};
+const EST_DOC = { aprobado: ['Aprobado', 'v'], pendiente: ['En revisión', 'a'], rechazado: ['Suba de nuevo', 'r'], vencido: ['Vencido', 'r'], falta: ['Falta', 'r'] };
+// CUI del DPI: 13 números; el 9.º es el verificador (módulo 11) y los últimos 4, departamento (01-22) y municipio
+function cuiOk(v) { const d = String(v || '').replace(/\D/g, ''); if (d.length !== 13) return false; const dep = +d.slice(9, 11), mun = +d.slice(11, 13); if (dep < 1 || dep > 22 || mun < 1) return false; let s = 0; for (let i = 0; i < 8; i++) s += +d[i] * (i + 2); return s % 11 === +d[8]; }
+const placaOk = v => /^[A-Z]{1,3}\d{3}[A-Z]{3}$/.test(String(v || '').toUpperCase().replace(/[\s.-]/g, ''));
+const fechaLarga = f => f ? new Date(f + 'T12:00:00Z').toLocaleDateString('es-GT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
+function camposDoc(tipo, d) {
+  const x = (d && d.dato) || {};
+  if (tipo === 'dpi') return `<input class="inp" data-c="cui" inputmode="numeric" maxlength="15" placeholder="Número de DPI (13 números)" value="${esc(x.cui || '')}">`;
+  if (tipo === 'licencia') return `<div class="fila" style="gap:8px"><select class="inp" data-c="lic_tipo" style="flex:0 0 112px"><option value="">Tipo</option>${['A', 'B', 'C', 'M', 'E'].map(t => `<option ${x.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select><input class="inp" data-c="lic_vence" type="date" value="${esc(x.vence || '')}" aria-label="Vence el"></div><small class="mut peq">Tipo y fecha de vencimiento, como dice su licencia.</small>`;
+  if (tipo === 'antecedentes') return `<label class="l" style="margin:4px 0">Fecha en que se los dieron</label><input class="inp" data-c="emitido" type="date" value="${esc(x.emitido || '')}">`;
+  if (tipo === 'tarjeta') return `<select class="inp" data-c="propio"><option value="">¿El vehículo está a su nombre?</option><option value="si" ${x.propio === true ? 'selected' : ''}>Sí, está a mi nombre</option><option value="no" ${x.propio === false ? 'selected' : ''}>No, es de otra persona</option></select>`;
+  return '';
+}
+function datosCampos(caja) {
+  const o = {};
+  caja.querySelectorAll('[data-c]').forEach(i => { o[i.dataset.c] = i.value.trim(); });
+  if ('cui' in o) { if (!cuiOk(o.cui)) throw new Error('Revise el número de DPI: son los 13 números de su DPI.'); o.cui = o.cui.replace(/\D/g, ''); }
+  if ('lic_tipo' in o && !o.lic_tipo) throw new Error('Elija el tipo de su licencia.');
+  if ('lic_vence' in o && !o.lic_vence) throw new Error('Escriba la fecha de vencimiento de su licencia.');
+  if ('emitido' in o && !o.emitido) throw new Error('Escriba la fecha de sus antecedentes.');
+  if ('propio' in o) { if (!o.propio) throw new Error('Diga si el vehículo está a su nombre.'); o.propio = o.propio === 'si'; }
+  return o;
+}
+async function vDocumentos() {
+  app.innerHTML = `<section class="pant">${cab('Mis documentos', 'cuenta')}<div class="scroll"><div class="sec col" id="dc" style="padding-bottom:24px"><div class="cargando" style="padding:40px"><i></i></div></div></div>${navC('')}</section>`;
+  let r; try { r = await api('GET', '/api/piloto/documentos'); } catch (e) { return errorEn($('#dc'), e); }
+  const nom = k => (DOC_INFO[k] || [k])[0];
+  const res = r.bloquea ? `<div class="aviso-saldo"><b>${r.licencia_vencida ? 'Su licencia venció' : 'No puede conectarse todavía'}</b><span>${r.licencia_vencida ? 'Suba la licencia renovada para volver a trabajar.' : 'Complete: ' + r.faltan.map(nom).join(', ') + '.'}</span></div>`
+    : r.faltan.length ? `<div class="aviso-saldo ambar"><b>${r.estado === 'activo' && r.plazo ? 'Tiene hasta el ' + fechaLarga(r.plazo) : 'Faltan documentos'}</b><span>${r.estado === 'activo' ? 'Suba: ' + r.faltan.map(nom).join(', ') + '. Después de esa fecha no podrá conectarse sin ellos.' : 'Suba: ' + r.faltan.map(nom).join(', ') + '.'}</span></div>`
+    : r.revision.length ? `<div class="aviso-ok">${ic('reloj2')}<span><b>GEAdrive está revisando ${r.revision.length === 1 ? 'un documento' : r.revision.length + ' documentos'}</b>Le avisaremos cuando estén aprobados.</span></div>`
+    : `<div class="aviso-ok">${ic('check')}<span><b>Sus documentos están al día</b>Gracias por mantener su información vigente.</span></div>`;
+  $('#dc').innerHTML = res + `<p class="mut peq">Las fotos solo las ve la administración de GEAdrive para verificar su identidad y su vehículo.</p>` + r.docs.map(d => {
+    const [et, ec] = EST_DOC[d.estado] || [d.estado, 'g'], info = DOC_INFO[d.tipo] || [d.nombre, '', 'environment'];
+    const renovable = ['licencia', 'antecedentes'].includes(d.tipo);
+    const editable = d.estado !== 'aprobado' || renovable;
+    const det = [d.vence ? `Vence el ${fechaLarga(d.vence)}` : '', d.dato && d.dato.cui ? 'DPI ' + d.dato.cui.replace(/^(\d{4})(\d{5})(\d{4})$/, '$1 $2 $3') : '', d.dato && d.dato.tipo ? 'Tipo ' + d.dato.tipo : ''].filter(Boolean).join(' · ');
+    return `<div class="tarjeta doc-c" data-doc="${d.tipo}">
+      <div class="fila"><b style="flex:1">${esc(info[0])}${d.requerido ? '' : ' <small class="mut">(opcional)</small>'}</b><span class="est ${ec}">${et}</span></div>
+      ${det ? `<div class="mut peq">${esc(det)}</div>` : ''}
+      ${d.motivo && d.estado === 'rechazado' ? `<div class="motivo">${ic('alerta')}<span>${esc(d.motivo)}</span></div>` : ''}
+      ${editable ? `<div class="doc-form" hidden><p class="mut peq">${esc(info[1])}</p>
+        <label class="foto-in"><span>${ic('camara')}</span><small>Tomar o elegir foto</small><input type="file" accept="image/*" capture="${info[2]}" hidden></label>
+        ${camposDoc(d.tipo, d)}<div class="err"></div><button class="btn rojo" data-env>Enviar a revisión</button></div>
+        <button class="btn ${['falta', 'rechazado', 'vencido'].includes(d.estado) ? 'rojo' : 'borde'} peq" data-abrir>${d.estado === 'falta' ? 'Subir' : d.estado === 'aprobado' ? 'Renovar' : 'Subir de nuevo'}</button>` : ''}
+    </div>`;
+  }).join('');
+  $$('[data-doc]', app).forEach(caja => {
+    const tipo = caja.dataset.doc, ab = caja.querySelector('[data-abrir]'), f = caja.querySelector('.doc-form'); let foto = null;
+    if (!ab) return;
+    ab.onclick = () => { f.hidden = false; ab.hidden = true; };
+    caja.querySelector('input[type=file]').onchange = async ev => {
+      const fl = ev.target.files && ev.target.files[0]; if (!fl) return;
+      try { foto = await comprimir(fl); const l = caja.querySelector('.foto-in'); l.classList.add('con'); l.querySelector('span').outerHTML = `<img src="${foto}" alt="">`; } catch (e) { errorEn(caja.querySelector('.err'), e); }
+    };
+    caja.querySelector('[data-env]').onclick = () => conBoton(caja.querySelector('[data-env]'), async () => {
+      if (!foto) return errorEn(caja.querySelector('.err'), 'Primero tome o elija la foto.');
+      let extra; try { extra = datosCampos(caja); } catch (e) { return errorEn(caja.querySelector('.err'), e); }
+      try { await api('POST', '/api/piloto/documentos', { tipo, foto, ...extra }); toast('Enviado. GEAdrive lo revisará pronto.'); vDocumentos(); }
+      catch (e) { errorEn(caja.querySelector('.err'), e); }
+    });
+  });
+}
+// aviso arriba en Modo piloto cuando faltan documentos o vence la licencia
+async function avisoDocs(caja) {
+  if (!caja) return;
+  let r; try { r = await api('GET', '/api/piloto/documentos'); } catch { return; }
+  const lic = r.docs.find(d => d.tipo === 'licencia');
+  const diasLic = lic && lic.vence ? Math.round((Date.parse(lic.vence + 'T12:00:00Z') - Date.now()) / 864e5) : null;
+  caja.innerHTML = r.bloquea ? `<a class="aviso-saldo" href="#/documentos"><b>${r.licencia_vencida ? 'Su licencia venció' : 'Complete sus documentos'}</b><span>${r.licencia_vencida ? 'Suba la licencia renovada para conectarse.' : 'Sin ellos no puede conectarse. Toque aquí.'}</span></a>`
+    : r.faltan.length ? `<a class="aviso-saldo ambar" href="#/documentos"><b>Suba sus documentos${r.plazo ? ' antes del ' + fechaLarga(r.plazo) : ''}</b><span>Le falta: ${r.faltan.map(k => (DOC_INFO[k] || [k])[0]).join(', ')}.</span></a>`
+    : diasLic != null && diasLic <= 30 ? `<a class="aviso-saldo ambar" href="#/documentos"><b>Su licencia vence ${diasLic <= 0 ? 'hoy' : 'en ' + diasLic + ' días'}</b><span>Renuévela y súbala para no quedarse sin poder conectarse.</span></a>` : '';
+}
+
+// ----- saldo: reportar una recarga -----
+const METODOS_REC = { transferencia: 'Transferencia bancaria', zigi: 'Zigi', deposito: 'Depósito en el banco', efectivo: 'Efectivo a GEAdrive' };
+const EST_REC = { pendiente: ['Por confirmar', 'a'], aprobada: ['Acreditada', 'v'], rechazada: ['No confirmada', 'r'] };
+function reportarRecarga(minimo = 10) {
+  let comp = null;
+  const c = abrirHoja(`<b>Ya hice mi recarga</b><p class="mut peq">Escriba los datos de su transferencia o depósito. GEAdrive la confirma y su saldo sube.</p>
+    <input class="inp" id="rm" inputmode="decimal" placeholder="Monto en quetzales (mínimo Q${minimo})">
+    <select class="inp" id="rme">${Object.entries(METODOS_REC).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+    <input class="inp" id="rr" maxlength="40" placeholder="Número de referencia o autorización" autocapitalize="characters">
+    <label class="foto-in ancha"><span>${ic('camara')}</span><small>Foto del comprobante (recomendada)</small><input type="file" accept="image/*" hidden></label>
+    <div id="rerr"></div><button class="btn rojo" id="rok">Enviar para confirmar</button>`, 'Reportar recarga');
+  $('#rme', c).onchange = () => { $('#rr', c).placeholder = $('#rme', c).value === 'efectivo' ? 'Nota (opcional)' : 'Número de referencia o autorización'; };
+  c.querySelector('input[type=file]').onchange = async ev => { const f = ev.target.files && ev.target.files[0]; if (!f) return; try { comp = await comprimir(f); const l = c.querySelector('.foto-in'); l.classList.add('con'); l.querySelector('span').outerHTML = `<img src="${comp}" alt="">`; } catch (e) { errorEn($('#rerr', c), e); } };
+  $('#rok', c).onclick = () => conBoton($('#rok', c), async () => {
+    const monto = Number(String($('#rm', c).value).replace(',', '.'));
+    if (!(monto >= minimo)) return errorEn($('#rerr', c), `La recarga mínima es de Q${minimo}.`);
+    try { await api('POST', '/api/piloto/recargas', { monto, metodo: $('#rme', c).value, referencia: $('#rr', c).value.trim(), comprobante: comp || undefined }); c.cerrar(); toast('Recibimos su reporte. Le avisaremos cuando su saldo suba.', 5000); vSaldo(); }
+    catch (e) { errorEn($('#rerr', c), e); }
+  });
+}
+// texto de la comisión: «0 % hasta el 31 de enero» o «0 %, por tiempo limitado»
+function textoComision(pct, promo) {
+  if (promo) return `${promo.pct} % hasta el ${fechaLarga(promo.hasta).replace(/ de \d{4}$/, '')}`;
+  return pct === 0 ? '0 %, por tiempo limitado' : pct + ' %';
 }
 
 function ruta() { return location.hash.replace(/^#\/?/, ''); }
@@ -2458,8 +2768,12 @@ function render() {
   if (r === 'llamadas') return vLlamadas();
   if (r === 'programados') return vProgramados();
   if (r === 'seguridad') return vSeguridad();
+  if (r === 'seguridad-cuenta') return vSeguridadCuenta();
+  if (r === 'reportes') return vReportes();
+  if (r === 'reportar' || r.startsWith('reportar/')) return vReportar(r.slice(9) || null);
   if (r === 'notificaciones') return vNotificaciones();
   if (u.rol === 'piloto') {
+    if (r === 'documentos') return vDocumentos();
     if (r === 'ganancias') return vGanancias();
     if (r === 'saldo') return vSaldo();
     if (r === 'historial') return vHistorial();
@@ -2478,9 +2792,9 @@ if (S.sesion) setTimeout(conectarVivo, 500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
-function aplicarAjustes(a) { if (!a) return; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; if (Array.isArray(a.tipos) && a.tipos.length) TIPOS_ON = a.tipos.filter(k => TIPOS[k]); }
+function aplicarAjustes(a) { if (!a) return; if ('pedir_antecedentes' in a) C.pedir_antecedentes = !!a.pedir_antecedentes; if (a.antecedentes_meses) C.antecedentes_meses = a.antecedentes_meses; if ('comision_promo' in a) C.comision_promo = a.comision_promo; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; if (Array.isArray(a.tipos) && a.tipos.length) TIPOS_ON = a.tipos.filter(k => TIPOS[k]); }
 aplicarAjustes(leer('geadrive.ajustes'));
-if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, recargo_casa: a.recargo_casa, rostro_obligatorio: a.rostro_obligatorio, soporte: a.soporte, comision: a.comision, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, recargo_casa: a.recargo_casa, rostro_obligatorio: a.rostro_obligatorio, soporte: a.soporte, comision: a.comision, comisiones: a.comisiones, comision_promo: a.comision_promo, pedir_antecedentes: a.pedir_antecedentes, antecedentes_meses: a.antecedentes_meses, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 registrarFcm();
 render();

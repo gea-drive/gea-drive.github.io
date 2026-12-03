@@ -30,7 +30,7 @@ function motor() {
   motorML = (async () => {
     if (!hayWebgl() || !window.fetch || !window.Promise) throw new Error('sin webgl');
     cargarCss(URLS.css);
-    const importar = new Function('u', 'return import(u)');   // así un navegador antiguo no falla al leer este archivo
+    const importar = u => import(u);   // carga directa (sin «new Function»: la política de seguridad de la página no permite código armado con texto)
     const [ml] = await Promise.all([importar(URLS.ml), cargarScript(URLS.pm), cargarScript(URLS.bm)]);
     const protocolo = new window.pmtiles.Protocol();
     ml.addProtocol('pmtiles', protocolo.tile);

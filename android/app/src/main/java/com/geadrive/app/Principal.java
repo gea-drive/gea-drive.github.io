@@ -118,12 +118,16 @@ public class Principal extends FragmentActivity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onGeolocationPermissionsShowPrompt(String origen, GeolocationPermissions.Callback cb) {
+                // la ubicación solo se entrega a GEAdrive (nunca a otra página o a un recuadro de otro sitio)
+                if (!esPropio(origen)) { cb.invoke(origen, false, false); return; }
                 if (tiene(Manifest.permission.ACCESS_FINE_LOCATION)) { cb.invoke(origen, true, false); return; }
                 geoCb = cb; geoOrigen = origen;
                 pedir(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION);
             }
             // micrófono (llamadas por la app) y cámara (registro facial y entrar con el rostro)
             @Override public void onPermissionRequest(PermissionRequest req) {
+                // cámara y micrófono: solo para GEAdrive
+                if (req.getOrigin() == null || !esPropio(req.getOrigin().toString())) { req.deny(); return; }
                 boolean audio = false, video = false;
                 for (String r : req.getResources()) {
                     if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) audio = true;
@@ -171,16 +175,39 @@ public class Principal extends FragmentActivity {
         Uri datos = getIntent() != null ? getIntent().getData() : null;
         recibirGoogle(datos);
         if (b != null) web.restoreState(b);
-        else web.loadUrl(datos != null && HOST.equals(datos.getHost()) ? datos.toString() : getString(R.string.url_inicio));
+        else web.loadUrl(datos != null && "https".equals(datos.getScheme()) && HOST.equals(datos.getHost()) ? datos.toString() : getString(R.string.url_inicio));
+    }
+
+    /** ¿El origen es la app web de GEAdrive (con https)? */
+    private static boolean esPropio(String origen) {
+        return origen != null && (origen.equals("https://" + HOST) || origen.startsWith("https://" + HOST + "/"));
     }
 
     private boolean manejar(Uri u) {
         String esq = u.getScheme() == null ? "" : u.getScheme();
-        if (("https".equals(esq) || "http".equals(esq)) && HOST.equals(u.getHost())) return false;
+        if ("https".equals(esq) && HOST.equals(u.getHost())) return false;
+        // nunca sin cifrar: http://gea-drive… se abre con https
+        if ("http".equals(esq) && HOST.equals(u.getHost())) { web.loadUrl(u.buildUpon().scheme("https").build().toString()); return true; }
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (ActivityNotFoundException ignored) {}
+            if ("intent".equals(esq)) {
+                Intent i = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME);
+                Uri d = i.getData();
+                // alarma del piloto (intent://piloto…): se atiende aquí mismo, sin pasar por otras apps
+                if (d != null && "geadrive".equals(d.getScheme()) && "piloto".equals(d.getHost())) { abrirPuente(d); return true; }
+                // cualquier otro intent:// se abre como un enlace común (sin componente ni selector elegidos por la página)
+                i.addCategory(Intent.CATEGORY_BROWSABLE); i.setComponent(null); i.setSelector(null);
+                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return true;
+            }
+            if ("geadrive".equals(esq) && "piloto".equals(u.getHost())) { abrirPuente(u); return true; }
+            startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException | SecurityException | java.net.URISyntaxException ignored) {}
         return true;
+    }
+
+    /** Activa o detiene el servicio del piloto. El puente ya no se puede abrir desde otras apps ni sitios web. */
+    private void abrirPuente(Uri d) {
+        startActivity(new Intent(this, PuenteActivity.class).setData(d));
     }
 
     /** Tema guardado por la app web ("claro"/"oscuro"); si no hay, el del teléfono. */
@@ -288,7 +315,7 @@ public class Principal extends FragmentActivity {
         Uri d = i.getData();
         if (d == null) return;
         if (recibirGoogle(d)) { if (paginaLista) entregarCredencial(); return; }
-        if (HOST.equals(d.getHost())) web.loadUrl(d.toString());
+        if ("https".equals(d.getScheme()) && HOST.equals(d.getHost())) web.loadUrl(d.toString());
     }
 
     /** Regreso de «Continuar con Google»: geadrive://google?credential=... */

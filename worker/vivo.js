@@ -76,15 +76,14 @@ export function vivoEnviar(env, ids, evento) {
   return tarea;
 }
 
-// Conexión desde la app: wss://…/api/vivo?token=… (los navegadores no permiten encabezados en WebSocket)
+// Conexión desde la app: wss://…/api/vivo?boleto=… (boleto de un solo uso; las versiones anteriores mandan ?token=…)
 export async function conectarVivo(req, env, sesionDe) {
   if (req.headers.get('Upgrade') !== 'websocket') return new Response('Se esperaba WebSocket', { status: 426 });
   if (!env.VIVO || !env.DB) return new Response('Tiempo real no disponible', { status: 503 });
   const permitidos = (env.ORIGENES || 'https://gea-drive.github.io').split(',').map(s => s.trim()).filter(Boolean);
   const origen = req.headers.get('Origin') || '';
   if (origen && !permitidos.includes(origen)) return new Response('Origen no permitido', { status: 403 });
-  const token = new URL(req.url).searchParams.get('token') || '';
-  const s = await sesionDe(token);
+  const s = await sesionDe(new URL(req.url).searchParams);
   if (!s) return new Response('Sesión vencida', { status: 401 });
   const h = new Headers(req.headers);
   h.set('X-Uid', s.id); h.set('X-Rol', s.rol || '');

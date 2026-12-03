@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com https://gea-drive-github-io.geadrive-soporte.workers.dev; font-src 'self' data:; connect-src 'self' https://gea-drive-github-io.geadrive-soporte.workers.dev; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#141517">
 <title>Administración · GEAdrive</title>
 <link rel="icon" href="../icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="../app.css?v=8">
+<link rel="stylesheet" href="../app.css?v=28">
 <style>
 #app{max-width:1180px;box-shadow:none}
 .adm-cab{display:flex;align-items:center;gap:10px;padding:calc(12px + var(--sat)) 18px 10px;background:var(--carbon);position:sticky;top:0;z-index:900}
@@ -102,6 +104,47 @@ select.inp{appearance:auto}
 .rostro{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
 .rostro.alerta{border-color:rgba(215,58,46,.6);background:rgba(215,58,46,.08)}
 .rostro img{width:96px;height:120px;object-fit:cover;border-radius:10px;background:#222;flex:none}
+/* 5.2: tareas, verificación de pilotos, incidentes, finanzas y auditoría */
+.tareas{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tarea{display:flex;flex-direction:column;gap:2px;background:var(--carbon2);border-radius:14px;padding:13px 15px;text-decoration:none;color:var(--blanco);box-shadow:inset 0 0 0 1.5px var(--carbon3)}
+.tarea b{font-size:23px;font-weight:800}
+.tarea span{font-size:13px;font-weight:700}
+.tarea small{font-size:12px;color:var(--acero);font-weight:600}
+.tarea.pend{box-shadow:inset 0 0 0 1.5px rgba(227,162,26,.55)}
+.tarea.pend b{color:#f1c25a}
+.tarea.urg{box-shadow:inset 0 0 0 2px var(--rojo2);background:var(--rojo-bg)}
+.tarea.urg b{color:#ff8a80}
+.pest a i.urg{background:#fff;color:var(--rojo2)}
+.alertas{display:flex;flex-direction:column;gap:4px;background:rgba(241,194,90,.1);border-radius:10px;padding:8px 10px}
+.alertas span{font-size:12.5px;font-weight:600;color:#f1c25a}
+.ver-cab{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
+.ver-cab b{font-size:16px}
+.docs-ver{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px}
+.doc-v{display:grid;grid-template-columns:120px 1fr;gap:12px;background:var(--carbon3);border-radius:12px;padding:10px}
+.doc-v .ft{display:flex;align-items:center;justify-content:center;width:120px;height:120px;border-radius:10px;background:var(--carbon2);overflow:hidden;text-decoration:none;color:var(--acero);font-size:12px;font-weight:700}
+.doc-v .ft img{width:100%;height:100%;object-fit:cover}
+.doc-v>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fila-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fila-t b{flex:1;min-width:0}
+.personas{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.persona{display:flex;flex-direction:column;gap:3px;background:var(--carbon3);border-radius:12px;padding:10px 12px;font-size:13px}
+.persona small{font-size:11px;font-weight:700;color:var(--acero);text-transform:uppercase;letter-spacing:.04em}
+.persona a{color:var(--acero2)}
+.caja-int{background:var(--carbon3);border-radius:12px;padding:10px 12px;font-size:13px;display:flex;flex-direction:column;gap:4px}
+.hilo-a{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.hilo-a>div{background:var(--carbon3);border-radius:10px;padding:8px 10px;font-size:13px;white-space:pre-wrap}
+.hilo-a>div.vis{box-shadow:inset 3px 0 0 #2FA36B}
+.hilo-a small{display:block;font-size:11px;font-weight:700;color:var(--acero);margin-bottom:2px}
+.proc{background:var(--carbon2);border-radius:14px;padding:12px 16px}
+.proc summary{font-weight:800;cursor:pointer;font-size:14px}
+.proc ol{margin:10px 0 2px 18px;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--acero2)}
+.proc b{color:var(--blanco)}
+.fi.critico{box-shadow:inset 0 0 0 2px var(--rojo2)}
+.fi.atrasado{box-shadow:inset 0 0 0 2px rgba(227,162,26,.7)}
+tr.ev-malo td{color:#ff8a80}
+.filtros button{height:42px;min-width:42px;border-radius:10px;background:var(--carbon3);font-size:20px;font-weight:800}
+.filtros button:disabled{opacity:.35}
+@media(max-width:760px){.tareas{grid-template-columns:1fr}.personas{grid-template-columns:1fr}.docs-ver{grid-template-columns:1fr}.doc-v{grid-template-columns:92px 1fr}.doc-v .ft{width:92px;height:92px}}
 </style>
 </head>
 <body>
@@ -109,496 +152,6 @@ select.inp{appearance:auto}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="../config.js?v=5"></script>
-<script>
-(() => {
-'use strict';
-const API = String((window.GEA_DRIVE || {}).api || '').replace(/\/+$/, '');
-const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], app = $('#app');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const q = n => 'Q' + (Math.round((n || 0) * 100) / 100).toLocaleString('es-GT', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const fecha = ts => ts ? new Date(ts).toLocaleString('es-GT', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
-const dia = ts => ts ? new Date(ts).toLocaleDateString('es-GT', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
-const tel = t => t ? `${String(t).slice(0, 4)}-${String(t).slice(4)}` : '';
-const wa = (t, txt) => `https://wa.me/502${t}${txt ? '?text=' + encodeURIComponent(txt) : ''}`;
-const leer = () => { try { return localStorage.getItem('geadrive.admin'); } catch { return null; } };
-const guardar = v => { try { v ? localStorage.setItem('geadrive.admin', v) : localStorage.removeItem('geadrive.admin'); } catch {} };
-let token = leer(), timer = null, mapaVivo = null;
-function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3500); }
-async function api(metodo, ruta, cuerpo) {
-  const h = { 'Content-Type': 'application/json' }; if (token) h.Authorization = 'Bearer ' + token;
-  let r; try { r = await fetch(API + ruta, { method: metodo, headers: h, body: cuerpo ? JSON.stringify(cuerpo) : undefined }); } catch { throw new Error('Sin conexión con el servidor.'); }
-  let j = {}; try { j = await r.json(); } catch {}
-  if (r.status === 401 && j.codigo === 'sesion') { token = null; guardar(null); login(); throw new Error('Sesión terminada.'); }
-  if (!r.ok || j.ok === false) throw new Error(j.error || 'Error del servidor.');
-  return j;
-}
-const EST = { completado: ['Completado', 'v'], cancelado: ['Cancelado', 'r'], sin_piloto: ['Sin piloto', 'g'], buscando: ['Buscando', 'a'], aceptado: ['Aceptado', 'a'], llego: ['Piloto llegó', 'a'], en_viaje: ['En viaje', 'a'] };
-const EP = { activo: ['Activo', 'v'], pendiente: ['Por revisar', 'a'], suspendido: ['Suspendido', 'r'], rechazado: ['Rechazado', 'r'] };
-const TIPO = { moto: 'Moto', mototaxi: 'Mototaxi', auto: 'Auto' };
-const DOCS = { dpi: 'DPI', licencia: 'Licencia', tarjeta: 'Tarjeta de circulación', vehiculo: 'Vehículo revisado' };
-const ACTIVOS = ['buscando', 'aceptado', 'llego', 'en_viaje'];
-const chip = (m, k) => { const [t, c] = m[k] || [k, 'g']; return `<span class="est ${c}">${t}</span>`; };
-const pl = (n, s, p = s + 's') => `${n} ${n === 1 ? s : p}`;
-const confirmar = m => { try { return confirm(m); } catch { return true; } };
-const cargando = () => { $('#m').innerHTML = '<div class="cargando" style="padding:60px"><i></i></div>'; };
-const falloEn = e => { $('#m').innerHTML = `<div class="error">${esc(e.message)}</div>`; };
-async function accion(btn, fn) { if (btn) btn.disabled = true; try { await fn(); } catch (e) { toast(e.message); } finally { if (btn && btn.isConnected) btn.disabled = false; } }
-
-/* ---------- ventana emergente ---------- */
-function modal(titulo, html, ancho) {
-  const caja = document.createElement('div'); caja.className = 'modal' + (ancho ? ' ancho' : '');
-  caja.innerHTML = `<div role="dialog" aria-modal="true"><header><b>${esc(titulo)}</b><button aria-label="Cerrar">×</button></header>${html}</div>`;
-  document.body.append(caja);
-  const tecla = e => { if (e.key === 'Escape') cerrar(); };
-  const cerrar = () => { if (caja.mapa) { try { caja.mapa.remove(); } catch {} } caja.remove(); document.removeEventListener('keydown', tecla); };
-  document.addEventListener('keydown', tecla);
-  caja.onclick = e => { if (e.target === caja) cerrar(); };
-  caja.querySelector('header button').onclick = cerrar;
-  caja.cerrar = cerrar;
-  return caja;
-}
-
-/* ---------- entrada ---------- */
-function login() {
-  clearInterval(timer);
-  app.innerHTML = `<form class="login col" id="f"><img src="../emblema.webp" alt="" width="80" style="margin:0 auto"><h1 style="text-align:center;font-size:24px">Administración <span style="color:var(--rojo2)">GEAdrive</span></h1>
-    ${API ? '' : '<div class="error">Falta conectar el servidor en config.js.</div>'}
-    <label class="l" for="c">Clave de administración</label><input class="inp" id="c" type="password" autocomplete="current-password">
-    <div id="err"></div><button class="btn rojo" id="ok">Entrar</button></form>`;
-  $('#f').onsubmit = async e => { e.preventDefault(); try { const j = await api('POST', '/api/admin/entrar', { clave: $('#c').value }); token = j.token; guardar(token); panel(); } catch (er) { $('#err').innerHTML = `<div class="error">${esc(er.message)}</div>`; } };
-}
-
-/* ---------- estructura y pestañas ---------- */
-const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['comentarios', 'Comentarios'], ['seguridad', 'Registro facial'], ['errores', 'Errores'], ['ajustes', 'Ajustes']];
-const VISTAS = {};
-let pendientes = 0, comNuevos = 0;
-function panel() {
-  app.innerHTML = `<header class="adm-cab"><img src="../emblema.webp" alt=""><h1>GEA<span>drive</span> · Administración</h1><button id="avi" hidden>Activar avisos</button><button id="ref">Actualizar</button><button id="salir">Salir</button></header>
-    <nav class="pest" id="pest" aria-label="Secciones"></nav><main id="m"></main>`;
-  $('#salir').onclick = () => { api('POST', '/api/salir').catch(() => {}); token = null; guardar(null); login(); };
-  $('#ref').onclick = () => mostrar();
-  avisosPanel();
-  mostrar();
-}
-/* ---------- avisos al administrador (nuevos pilotos por revisar) ---------- */
-function avisosPanel() {
-  const b = $('#avi');
-  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) || location.protocol !== 'https:') return;
-  const suscribir = async pedir => {
-    let p = Notification.permission;
-    if (p === 'default' && pedir) p = await Notification.requestPermission();
-    if (p !== 'granted') return p;
-    const reg = await (await navigator.serviceWorker.getRegistration('../') || await navigator.serviceWorker.register('../sw.js', { scope: '../' }), navigator.serviceWorker.ready);
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) { const { clave } = await api('GET', '/api/push/clave'); let x = clave.replace(/-/g, '+').replace(/_/g, '/'); x += '='.repeat((4 - x.length % 4) % 4); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(x), c => c.charCodeAt(0)) }); }
-    await api('POST', '/api/push/suscribir', sub.toJSON());
-    return 'granted';
-  };
-  if (Notification.permission === 'granted') { suscribir(false).catch(() => {}); b.hidden = false; b.textContent = 'Probar aviso'; }
-  else if (Notification.permission === 'default') b.hidden = false;
-  b.onclick = () => accion(b, async () => {
-    const r = await suscribir(true);
-    if (r !== 'granted') { toast('Los avisos quedaron bloqueados en este navegador.'); b.hidden = true; return; }
-    b.textContent = 'Probar aviso';
-    const j = await api('POST', '/api/push/prueba'); toast(j.enviados ? 'Aviso de prueba enviado.' : 'No se pudo entregar el aviso de prueba.');
-  });
-}
-const actual = () => { const h = location.hash.slice(1); return PEST.some(p => p[0] === h) ? h : 'resumen'; };
-function pintarPest() { const a = actual(); $('#pest').innerHTML = PEST.map(([k, n]) => `<a href="#${k}" class="${k === a ? 'on' : ''}">${n}${k === 'pilotos' && pendientes ? `<i>${pendientes}</i>` : ''}${k === 'comentarios' && comNuevos ? `<i>${comNuevos}</i>` : ''}</a>`).join(''); }
-function mostrar() {
-  if (!token || !$('#m')) return;
-  clearInterval(timer); timer = null;
-  if (mapaVivo) { try { mapaVivo.remove(); } catch {} mapaVivo = null; }
-  pintarPest();
-  const a = $('#pest a.on'); if (a) a.scrollIntoView({ inline: 'center', block: 'nearest' });
-  cargando();
-  VISTAS[actual()]();
-}
-window.addEventListener('hashchange', mostrar);
-const cada = (ms, fn) => { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) fn(); }, ms); };
-
-/* ---------- resumen ---------- */
-function serieSvg(s) {
-  const W = 720, H = 170, x0 = 30, y0 = 18, ab = H - 36, max = Math.max(1, ...s.map(d => d.viajes)), bw = (W - x0 - 10) / s.length;
-  const barras = s.map((d, i) => { const h = Math.round(d.viajes / max * ab), x = x0 + i * bw + 4, y = y0 + ab - h, f = new Date(d.dia + 6 * 3600e3);
-    return `<rect x="${x}" y="${y}" width="${bw - 8}" height="${Math.max(h, 2)}" rx="4" fill="${i === s.length - 1 ? '#D73A2E' : '#3A3E44'}"><title>${d.viajes} viajes · ${q(d.cobrado)}</title></rect>
-      ${d.viajes ? `<text x="${x + (bw - 8) / 2}" y="${y - 5}" text-anchor="middle" font-size="11" fill="#B9C0C7">${d.viajes}</text>` : ''}
-      <text x="${x + (bw - 8) / 2}" y="${H - 4}" text-anchor="middle" font-size="10.5" fill="#8C959F">${f.getUTCDate()}/${f.getUTCMonth() + 1}</text>`; }).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Viajes completados por día, últimos 14 días">${barras}<line x1="${x0}" x2="${W - 6}" y1="${y0 + ab}" y2="${y0 + ab}" stroke="#2A2D31"/></svg>`;
-}
-VISTAS.resumen = async function resumen(silencio) {
-  let R; try { R = await api('GET', '/api/admin/resumen'); } catch (e) { return silencio || falloEn(e); }
-  if (actual() !== 'resumen') return;
-  pendientes = R.pilotos.pendientes; api('GET', '/api/admin/comentarios').then(c => { comNuevos = c.nuevos; pintarPest(); }).catch(() => {}); pintarPest();
-  const rep = R.pasajeros_que_repiten, pctRep = rep.total ? Math.round(rep.repiten / rep.total * 100) : 0;
-  $('#m').innerHTML = `
-    <div class="kp">
-      <div><small>Viajes completados hoy</small><b>${R.hoy.completados}</b><em>${R.hoy.pedidos} pedidos · ${R.hoy.sin_piloto} sin piloto</em></div>
-      <div><small>Cobrado por pilotos hoy</small><b>${q(R.hoy.cobrado)}</b><em>Semana: ${q(R.semana.cobrado)}</em></div>
-      <div><small>Comisión GEA (${R.comision_pct} %) hoy</small><b>${q(R.hoy.comision)}</b><em>Semana: ${q(R.semana.comision)}</em></div>
-      <div class="${R.comision_por_cobrar > 0 ? 'alerta' : ''}"><small>Comisión por cobrar</small><b>${q(R.comision_por_cobrar)}</b><em><a href="#comisiones" style="color:inherit">Ver pilotos</a></em></div>
-      <div><small>Pilotos conectados</small><b>${R.pilotos.conectados} / ${R.pilotos.activos}</b><em style="color:${R.pilotos.pendientes ? '#f1c25a' : ''}">${R.pilotos.pendientes} por revisar</em></div>
-      <div><small>Viajes en curso ahora</small><b>${R.en_curso}</b><em><a href="#envivo" style="color:inherit">Ver en el mapa</a></em></div>
-      <div><small>Pasajeros registrados</small><b>${R.pasajeros}</b><em>${pctRep} % repite (${rep.repiten} de ${rep.total})</em></div>
-      <div><small>Espera promedio del piloto</small><b>${R.espera_min != null ? R.espera_min + ' min' : '—'}</b><em>Últimos 7 días · ${pl(R.semana.completados, 'viaje')}</em></div>
-    </div>
-    <div class="caja serie"><h2>Viajes completados · últimos 14 días</h2>${serieSvg(R.serie)}</div>`;
-  if (!timer) cada(20000, () => resumen(true));
-};
-
-/* ---------- en vivo ---------- */
-VISTAS.envivo = async function envivo() {
-  $('#m').innerHTML = `<div class="envivo" id="mv"></div>
-    <div class="ley"><span><i style="background:#2FA36B"></i>Piloto libre</span><span><i style="background:#D73A2E"></i>Piloto en viaje</span><span><i style="background:#E3A21A"></i>Pasajero esperando piloto</span><span>Se actualiza cada 10 segundos</span></div>
-    <div class="caja"><h2>Viajes activos</h2><div id="lv"></div></div>`;
-  const capas = window.L ? L.layerGroup() : null;
-  if (window.L) {
-    mapaVivo = L.map($('#mv')).setView((window.GEA_DRIVE || {}).centro || [14.5372, -91.6776], 14);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaVivo);
-    capas.addTo(mapaVivo);
-  } else $('#mv').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa. La lista de abajo sí está al día.</p>';
-  let primera = true;
-  const pintar = async () => {
-    let j; try { j = await api('GET', '/api/admin/envivo'); } catch (e) { $('#lv').innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
-    if (actual() !== 'envivo') return;
-    const pts = [];
-    if (capas) {
-      capas.clearLayers();
-      const c = (ll, color, t, r = 8) => { pts.push(ll); L.circleMarker(ll, { radius: r, color: '#fff', weight: 3, fillColor: color, fillOpacity: 1 }).bindTooltip(t).addTo(capas); };
-      for (const v of j.viajes) {
-        const o = [v.origen_lat, v.origen_lng], d = [v.destino_lat, v.destino_lng];
-        if (v.estado === 'buscando') c(o, '#E3A21A', `${esc(v.pasajero)} busca ${TIPO[v.tipo]} · ofrece ${q(v.oferta)}`);
-        else { L.polyline([o, d], { color: '#D73A2E', weight: 3, dashArray: '6 8', opacity: .8 }).addTo(capas); L.circleMarker(d, { radius: 5, color: '#fff', weight: 2, fillColor: '#D73A2E', fillOpacity: 1 }).addTo(capas); pts.push(o, d); }
-      }
-      for (const p of j.pilotos) c([p.lat, p.lng], p.ocupado ? '#D73A2E' : '#2FA36B', `${esc(p.nombre)} · ${TIPO[p.tipo]} ${esc(p.placa)}${p.ocupado ? ' · en viaje' : ' · libre'}`, 9);
-      if (primera && pts.length) { mapaVivo.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 16 }); primera = false; }
-    }
-    $('#lv').innerHTML = j.viajes.length ? `<div class="tabla"><table><thead><tr><th>Pedido</th><th>Pasajero</th><th>Piloto</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead><tbody>${j.viajes.map(v => `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}</td><td>${q(v.precio_final ?? v.oferta)}</td><td>${chip(EST, v.estado)}<div class="acc" style="margin-top:6px"><button class="no" data-cv="${v.id}">Cancelar</button></div></td></tr>`).join('')}</tbody></table></div>`
-      : `<div class="vacio-a">No hay viajes activos en este momento. ${j.pilotos.length} piloto${j.pilotos.length === 1 ? '' : 's'} conectado${j.pilotos.length === 1 ? '' : 's'}.</div>`;
-    $$('[data-cv]').forEach(b => b.onclick = () => cancelarViaje(b.dataset.cv, b, pintar));
-  };
-  await pintar();
-  cada(10000, pintar);
-};
-function cancelarViaje(id, btn, luego) {
-  if (!confirmar('¿Cancelar este viaje? Úselo solo si quedó abierto por error. El pasajero y el piloto verán que se canceló.')) return;
-  accion(btn, async () => { await api('POST', `/api/admin/viajes/${id}/cancelar`); toast('Viaje cancelado.'); luego && luego(); });
-}
-
-/* ---------- pilotos ---------- */
-VISTAS.pilotos = async function pilotos() {
-  let P; try { P = await api('GET', '/api/admin/pilotos'); } catch (e) { return falloEn(e); }
-  pendientes = P.pilotos.filter(p => p.estado === 'pendiente').length; pintarPest();
-  const M = Object.fromEntries(P.pilotos.map(p => [p.id, p]));
-  $('#m').innerHTML = `<div class="filtros"><input class="inp" id="bus" type="search" placeholder="Buscar por nombre, teléfono o placa"><select class="inp" id="fe" style="flex:0 0 auto"><option value="">Todos</option><option value="pendiente">Por revisar</option><option value="activo">Activos</option><option value="suspendido">Suspendidos</option><option value="rechazado">Rechazados</option></select></div>
-    <div class="fichas" id="lista"></div>`;
-  const pinta = () => {
-    const b = $('#bus').value.trim().toLowerCase(), fe = $('#fe').value;
-    const l = P.pilotos.filter(p => (!fe || p.estado === fe) && (!b || `${p.nombre} ${p.telefono} ${p.placa}`.toLowerCase().includes(b)));
-    $('#lista').innerHTML = l.length ? l.map(p => { const nd = Object.keys(DOCS).filter(k => p.docs && p.docs[k]).length; return `<div class="fi">
-      <div class="t"><b><span class="punto ${p.conectado ? 'on' : ''}" title="${p.conectado ? 'Conectado' : 'Desconectado'}"></span>${esc(p.nombre)}</b>${chip(EP, p.estado)}${p.faltas ? `<span class="falta">${pl(p.faltas, 'falta')}</span>` : ''}</div>
-      <div class="d">${TIPO[p.tipo] || ''} · ${esc(p.vehiculo)} · <span class="placa" style="font-size:11px;padding:0 6px">${esc(p.placa)}</span></div>
-      <div class="d"><a href="${wa(p.telefono)}" target="_blank" rel="noopener">${tel(p.telefono)}</a> · registrado ${dia(p.creado)} · ${p.calificacion ? '★ ' + p.calificacion : 'sin calificación'}</div>
-      <div class="docs">${p.verificado ? '<span class="ok">✓ Teléfono verificado</span>' : ''}${Object.entries(DOCS).map(([k, n]) => `<span class="${p.docs && p.docs[k] ? 'ok' : ''}">${p.docs && p.docs[k] ? '✓ ' : ''}${n}</span>`).join('')}</div>
-      ${p.notas ? `<div class="m">Nota: ${esc(p.notas)}</div>` : ''}
-      <div class="m">Esta semana: ${pl(p.semana.viajes, 'viaje')} · ${q(p.semana.cobrado)} · comisión ${q(p.semana.comision)}${nd < 4 && p.estado === 'pendiente' ? ' · revise documentos antes de aprobar' : ''}</div>
-      <div class="acc" data-id="${p.id}">${p.estado === 'pendiente' ? '<button class="si" data-e="activo">Aprobar</button><button class="no" data-e="rechazado">Rechazar</button>' : p.estado === 'activo' ? '<button class="no" data-e="suspendido">Suspender</button>' : '<button data-e="activo">Reactivar</button>'}<button data-f>Editar ficha</button><button data-pin>Nuevo PIN</button>${p.faltas ? '<button data-perd>Perdonar faltas</button>' : ''}</div>
-    </div>`; }).join('') : '<div class="vacio-a">No hay pilotos con ese filtro.</div>';
-    $$('#lista .acc').forEach(a => {
-      const p = M[a.dataset.id];
-      a.querySelectorAll('[data-e]').forEach(b => b.onclick = () => cambiarEstado(p, b.dataset.e, b, pilotos));
-      a.querySelector('[data-f]').onclick = () => fichaPiloto(p);
-      a.querySelector('[data-pin]').onclick = e => nuevoPin(p, e.target);
-      const pf = a.querySelector('[data-perd]'); if (pf) pf.onclick = e => accion(e.target, async () => { await api('POST', '/api/admin/usuario', { id: p.id, accion: 'perdonar' }); p.faltas = 0; toast('Faltas perdonadas.'); pinta(); });
-    });
-  };
-  $('#bus').oninput = pinta; $('#fe').onchange = pinta;
-  if (pendientes) $('#fe').value = 'pendiente';
-  pinta();
-};
-function cambiarEstado(u, estado, btn, luego) {
-  const txt = { suspendido: `¿Suspender a ${u.nombre}? No podrá usar la app hasta que lo reactive.`, rechazado: `¿Rechazar a ${u.nombre}? No podrá usar la app.` }[estado];
-  if (txt && !confirmar(txt)) return;
-  accion(btn, async () => { await api('POST', '/api/admin/usuario', { id: u.id, accion: 'estado', estado }); toast({ activo: 'Cuenta activada.', suspendido: 'Cuenta suspendida.', rechazado: 'Registro rechazado.' }[estado]); luego(); });
-}
-function nuevoPin(u, btn) {
-  if (!confirmar(`¿Crear un PIN nuevo para ${u.nombre}? El PIN anterior deja de funcionar y se cierra su sesión en el teléfono.`)) return;
-  accion(btn, async () => {
-    const j = await api('POST', '/api/admin/usuario', { id: u.id, accion: 'pin' });
-    const txt = `Hola ${j.nombre.split(' ')[0]}, su nuevo PIN de GEAdrive es ${j.pin}. Entre con su teléfono ${tel(j.telefono)} y este PIN en https://gea-drive.github.io`;
-    modal('PIN nuevo', `<div class="cuerpo"><p class="nota">PIN nuevo de <b style="color:var(--blanco)">${esc(j.nombre)}</b>. Solo se muestra esta vez: envíelo ahora.</p>
-      <div class="pin-grande">${j.pin}</div><a class="btn verde" href="${wa(j.telefono, txt)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></div>`);
-  });
-}
-function fichaPiloto(p) {
-  const FT = { perfil: 'Foto de perfil', vehiculo: 'Vehículo', dpi: 'DPI', licencia: 'Licencia' };
-  const edad = p.nacimiento ? Math.floor((Date.now() - Date.parse(p.nacimiento + 'T12:00:00Z')) / 31557600000) : null;
-  const c = modal('Ficha del piloto', `<form class="cuerpo form" id="ff">
-    ${(p.archivos || []).length ? `<div><label>Fotos enviadas por el piloto (toque para ampliar)</label><div class="galeria">${Object.keys(FT).filter(k => p.archivos.includes(k)).map(k => `<a data-ft="${k}" href="#" target="_blank" rel="noopener"><img alt="${FT[k]}"><span>${FT[k]}</span></a>`).join('')}</div></div>` : ''}
-    ${edad != null ? `<p class="nota">Nació el ${esc(p.nacimiento)} (${edad} años)${p.color ? ' · vehículo color ' + esc(p.color) : ''}</p>` : ''}
-    <div><label for="fn">Nombre completo</label><input class="inp" id="fn" value="${esc(p.nombre)}" maxlength="60" required></div>
-    <div><label for="ft">Tipo de vehículo</label><select class="inp" id="ft">${Object.entries(TIPO).map(([k, n]) => `<option value="${k}" ${p.tipo === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-    <div><label for="fv">Marca y modelo</label><input class="inp" id="fv" value="${esc(p.vehiculo)}" maxlength="60" required></div>
-    <div><label for="fp">Placa</label><input class="inp" id="fp" value="${esc(p.placa)}" maxlength="12" required style="text-transform:uppercase"></div>
-    <div><label>Documentos revisados en persona</label><div class="chk">${Object.entries(DOCS).map(([k, n]) => `<label><input type="checkbox" data-d="${k}" ${p.docs && p.docs[k] ? 'checked' : ''}>${n}</label>`).join('')}</div></div>
-    <div><label for="fo">Notas internas</label><textarea class="inp" id="fo" maxlength="500" style="height:84px;padding:10px 14px;resize:vertical">${esc(p.notas)}</textarea></div>
-    <p class="nota">Teléfono ${tel(p.telefono)} · el teléfono no se cambia aquí porque es con lo que el piloto entra a la app.</p>
-    <div id="fe2"></div><button class="btn rojo" id="fg">Guardar ficha</button></form>`);
-  c.querySelectorAll('[data-ft]').forEach(async a => {
-    try { const r = await fetch(`${API}/api/admin/archivo/${p.id}/${a.dataset.ft}`, { headers: { Authorization: 'Bearer ' + token } }); if (!r.ok) throw 0; const u = URL.createObjectURL(await r.blob()); a.href = u; a.querySelector('img').src = u; } catch { a.querySelector('span').textContent += ' (no cargó)'; }
-  });
-  c.querySelector('#ff').onsubmit = e => {
-    e.preventDefault();
-    const docs = Object.fromEntries([...c.querySelectorAll('[data-d]')].map(x => [x.dataset.d, x.checked]));
-    accion(c.querySelector('#fg'), async () => {
-      try { await api('POST', '/api/admin/usuario', { id: p.id, accion: 'datos', nombre: c.querySelector('#fn').value.trim(), tipo: c.querySelector('#ft').value, vehiculo: c.querySelector('#fv').value.trim(), placa: c.querySelector('#fp').value.trim(), docs, notas: c.querySelector('#fo').value.trim() }); }
-      catch (er) { c.querySelector('#fe2').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
-      c.cerrar(); toast('Ficha guardada.'); VISTAS.pilotos();
-    });
-  };
-}
-
-/* ---------- pasajeros ---------- */
-VISTAS.pasajeros = async function pasajeros() {
-  let P; try { P = await api('GET', '/api/admin/pasajeros'); } catch (e) { return falloEn(e); }
-  const M = Object.fromEntries(P.pasajeros.map(p => [p.id, p]));
-  $('#m').innerHTML = `<div class="filtros"><input class="inp" id="bus" type="search" placeholder="Buscar por nombre o teléfono"><span class="nota">${P.pasajeros.length} pasajeros registrados</span></div><div class="fichas" id="lista"></div>`;
-  const pinta = () => {
-    const b = $('#bus').value.trim().toLowerCase();
-    const l = P.pasajeros.filter(p => !b || `${p.nombre} ${p.telefono}`.toLowerCase().includes(b));
-    $('#lista').innerHTML = l.length ? l.map(p => `<div class="fi">
-      <div class="t"><b>${esc(p.nombre)}</b>${chip(EP, p.estado)}${p.faltas ? `<span class="falta">${pl(p.faltas, 'falta')}</span>` : ''}</div>
-      <div class="d"><a href="${wa(p.telefono)}" target="_blank" rel="noopener">${tel(p.telefono)}</a> · registrado ${dia(p.creado)}</div>
-      <div class="m">${pl(p.viajes, 'pedido')} · ${pl(p.completados || 0, 'completado')} · ${pl(p.cancelados || 0, 'cancelado')} por el pasajero${p.ultimo ? ' · último ' + fecha(p.ultimo) : ''}</div>
-      <div class="acc" data-id="${p.id}">${p.estado === 'activo' ? '<button class="no" data-e="suspendido">Bloquear</button>' : '<button data-e="activo">Desbloquear</button>'}<button data-pin>Nuevo PIN</button>${p.faltas ? '<button data-perd>Perdonar faltas</button>' : ''}</div>
-    </div>`).join('') : `<div class="vacio-a">${P.pasajeros.length ? 'Nadie coincide con la búsqueda.' : 'Todavía no hay pasajeros registrados.'}</div>`;
-    $$('#lista .acc').forEach(a => {
-      const p = M[a.dataset.id];
-      a.querySelector('[data-e]').onclick = e => { const es = e.target.dataset.e; if (es === 'suspendido' && !confirmar(`¿Bloquear a ${p.nombre}? No podrá pedir viajes.`)) return; accion(e.target, async () => { await api('POST', '/api/admin/usuario', { id: p.id, accion: 'estado', estado: es }); toast(es === 'activo' ? 'Pasajero desbloqueado.' : 'Pasajero bloqueado.'); pasajeros(); }); };
-      a.querySelector('[data-pin]').onclick = e => nuevoPin(p, e.target);
-      const pf = a.querySelector('[data-perd]'); if (pf) pf.onclick = e => accion(e.target, async () => { await api('POST', '/api/admin/usuario', { id: p.id, accion: 'perdonar' }); p.faltas = 0; toast('Faltas perdonadas.'); pinta(); });
-    });
-  };
-  $('#bus').oninput = pinta; pinta();
-};
-
-/* ---------- errores de la app (pantallas de la app y de la web) ---------- */
-/* ---------- registro facial: archivo interno de seguridad ---------- */
-VISTAS.seguridad = async function seguridad() {
-  let R; try { R = await api('GET', '/api/admin/rostros'); } catch (e) { return falloEn(e); }
-  if (actual() !== 'seguridad') return;
-  const alerta = x => (x.parecidos && x.parecidos.length) || (x.perfil != null && x.perfil > 0.6) || (x.vivo && (!x.vivo.ojos || !x.vivo.giro));
-  const lista = [...R.rostros].sort((a, b) => (alerta(b) ? 1 : 0) - (alerta(a) ? 1 : 0));
-  const sin = R.sin_registro || {};
-  $('#m').innerHTML = `<div class="caja"><h2>Registro facial</h2>
-    <p class="nota">Archivo interno de seguridad: la selfie en vivo de cada pasajero y piloto. Solo se ve aquí. ${R.obligatorio ? 'Es obligatorio antes de pedir un viaje o conectarse.' : '<b>Ahora no es obligatorio</b> (se cambia en Ajustes).'} Sin registro: ${sin.pasajero || 0} pasajeros y ${sin.piloto || 0} pilotos.</p>
-    <p class="nota">Avisos: <b>cara repetida</b> = se parece mucho a la de otra cuenta (posible persona con dos cuentas); <b>no coincide con su foto</b> = el rostro del piloto no se parece a su foto de perfil; <b>prueba incompleta</b> = no se detectó el parpadeo o el giro.</p>
-    ${lista.length ? `<div class="rostros">${lista.map(x => `<div class="rostro${alerta(x) ? ' alerta' : ''}" data-id="${x.id}">
-      <img alt="Registro facial de ${esc(x.nombre)}" data-rf="${x.id}">
-      <div><b>${esc(x.nombre)}</b><div class="mut peq">${x.rol === 'piloto' ? 'Piloto' : 'Pasajero'} · ${esc(x.telefono)} · ${fecha(x.actualizado)}</div>
-        ${(x.parecidos || []).map(o => `<div style="margin-top:6px"><span class="est r">Cara repetida: ${esc(o.nombre)} (${o.rol}) · ${o.d}</span></div>`).join('')}
-        ${x.perfil != null ? `<div style="margin-top:6px"><span class="est ${x.perfil > 0.6 ? 'r' : x.perfil > 0.5 ? 'a' : 'v'}">${x.perfil > 0.6 ? 'No coincide con su foto' : x.perfil > 0.5 ? 'Dudoso con su foto' : 'Coincide con su foto'} · ${x.perfil}</span></div>` : ''}
-        ${x.vivo && (!x.vivo.ojos || !x.vivo.giro) ? `<div style="margin-top:6px"><span class="est a">Prueba incompleta: ${!x.vivo.ojos ? 'sin parpadeo' : ''}${!x.vivo.ojos && !x.vivo.giro ? ' y ' : ''}${!x.vivo.giro ? 'sin giro' : ''}</span></div>` : ''}
-        <div class="acc" style="margin-top:8px"><button class="no" data-borra="${x.id}">Borrar registro</button></div></div>
-    </div>`).join('')}</div>` : '<p class="nota">Todavía nadie ha hecho su registro facial.</p>'}</div>`;
-  // las fotos piden la sesión del panel: se cargan con fetch
-  for (const img of $$('[data-rf]')) {
-    fetch(`${API}/api/admin/rostro/${img.dataset.rf}/foto`, { headers: { Authorization: 'Bearer ' + token } }).then(r => r.ok ? r.blob() : null).then(b => { if (b) img.src = URL.createObjectURL(b); }).catch(() => {});
-  }
-  $$('[data-borra]').forEach(b => b.onclick = () => {
-    if (!confirm('¿Borrar este registro facial? La persona tendrá que hacerlo de nuevo y ya no podrá entrar con su rostro hasta repetirlo.')) return;
-    accion(b, async () => { await api('POST', `/api/admin/rostro/${b.dataset.borra}/borrar`); toast('Registro borrado.'); VISTAS.seguridad(); });
-  });
-};
-VISTAS.errores = async function errores() {
-  let E; try { E = await api('GET', '/api/admin/errores'); } catch (e) { return falloEn(e); }
-  if (actual() !== 'errores') return;
-  $('#m').innerHTML = `<div class="caja"><h2>Errores recientes</h2><p class="nota">Fallas que ocurrieron en los teléfonos de pasajeros y pilotos (últimos 30 días). En la app instalada también quedan en Firebase Crashlytics.</p>
-    ${E.errores.length ? `<div class="tabla"><table><thead><tr><th>Último</th><th>Veces</th><th>Error</th><th>Dónde</th><th>Versión</th><th>Pantalla</th></tr></thead><tbody>
-    ${E.errores.map(x => `<tr><td>${fecha(x.ultimo)}</td><td>${x.veces}</td><td>${esc(x.mensaje)}</td><td>${esc(x.donde || '')}</td><td>${esc(x.version || '')} · ${esc(x.origen || '')}</td><td>${esc(x.ruta || '')}</td></tr>`).join('')}
-    </tbody></table></div>` : '<p class="nota">Sin errores registrados. 👍</p>'}</div>`;
-};
-/* ---------- comentarios y sugerencias ---------- */
-const TC = { sugerencia: ['Sugerencia', 'a'], comentario: ['Comentario', 'g'], problema: ['Problema', 'r'], felicitacion: ['Felicitación', 'v'] };
-const ECOM = { nuevo: ['Nuevo', 'a'], leido: ['Leído', 'g'], respondido: ['Respondido', 'v'], archivado: ['Archivado', 'g'] };
-VISTAS.comentarios = async function comentarios() {
-  let C; try { C = await api('GET', '/api/admin/comentarios'); } catch (e) { return falloEn(e); }
-  if (actual() !== 'comentarios') return;
-  comNuevos = C.nuevos; pintarPest();
-  const M = Object.fromEntries(C.comentarios.map(c => [c.id, c]));
-  const cal = C.comentarios.filter(c => c.calificacion), prom = cal.length ? (cal.reduce((a, c) => a + c.calificacion, 0) / cal.length).toFixed(1) : null;
-  $('#m').innerHTML = `<div class="filtros"><select class="inp" id="ft"><option value="">Todos los tipos</option>${Object.entries(TC).map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select>
-    <select class="inp" id="fe"><option value="activos">Sin archivar</option><option value="nuevo">Solo nuevos</option><option value="">Todos</option></select>
-    <span class="nota">${pl(C.comentarios.length, 'mensaje')}${prom ? ` · calificación promedio de la app: ★ ${prom} (${cal.length})` : ''}</span></div><div class="fichas" id="lista"></div>`;
-  const pinta = () => {
-    const ft = $('#ft').value, fe = $('#fe').value;
-    const l = C.comentarios.filter(c => (!ft || c.tipo === ft) && (fe === '' || (fe === 'activos' ? c.estado !== 'archivado' : c.estado === fe)));
-    $('#lista').innerHTML = l.length ? l.map(c => `<div class="fi">
-      <div class="t"><b>${esc(c.nombre)}</b>${chip(TC, c.tipo)}${chip(ECOM, c.estado)}</div>
-      <div class="d">${c.rol === 'piloto' ? 'Piloto' + (c.placa ? ' · placa ' + esc(c.placa) : '') : 'Pasajero'} · <a href="${wa(c.telefono)}" target="_blank" rel="noopener">${tel(c.telefono)}</a> · ${fecha(c.creado)}${c.calificacion ? ' · ' + '★'.repeat(c.calificacion) : ''}</div>
-      <div class="m" style="white-space:pre-wrap;color:var(--blanco,#F7F8F9)">${esc(c.texto)}</div>
-      ${c.respuesta ? `<div class="m" style="white-space:pre-wrap"><b>Su respuesta:</b> ${esc(c.respuesta)}</div>` : ''}
-      <div class="acc" data-id="${c.id}"><button data-r>${c.respuesta ? 'Responder de nuevo' : 'Responder'}</button>${c.estado === 'nuevo' ? '<button data-e="leido">Marcar leído</button>' : ''}${c.estado !== 'archivado' ? '<button class="no" data-e="archivado">Archivar</button>' : '<button data-e="leido">Desarchivar</button>'}</div>
-    </div>`).join('') : '<div class="vacio-a">No hay mensajes con ese filtro.</div>';
-    $$('#lista .acc').forEach(a => {
-      const c = M[a.dataset.id];
-      $$('[data-e]', a).forEach(b => b.onclick = () => accion(b, async () => { await api('POST', '/api/admin/comentarios/' + c.id, { estado: b.dataset.e }); c.estado = b.dataset.e; comNuevos = C.comentarios.filter(x => x.estado === 'nuevo').length; pintarPest(); pinta(); }));
-      a.querySelector('[data-r]').onclick = () => {
-        const w = modal('Responder a ' + c.nombre, `<form class="col" style="gap:12px;padding:16px"><p class="nota" style="white-space:pre-wrap">${esc(c.texto)}</p>
-          <textarea class="inp" id="resp" maxlength="1000" style="height:140px;padding:10px 12px" placeholder="Escriba su respuesta. Le llega como notificación y la ve en la app."></textarea>
-          <button class="btn rojo" id="envr">Enviar respuesta</button></form>`);
-        const f = w.querySelector('form'); setTimeout(() => f.querySelector('#resp').focus(), 50);
-        f.onsubmit = e => { e.preventDefault(); const t = f.querySelector('#resp').value.trim(); if (t.length < 2) return;
-          accion(f.querySelector('#envr'), async () => { await api('POST', '/api/admin/comentarios/' + c.id, { respuesta: t }); c.respuesta = t; c.estado = 'respondido'; w.cerrar(); toast('Respuesta enviada.'); comNuevos = C.comentarios.filter(x => x.estado === 'nuevo').length; pintarPest(); pinta(); }); };
-      };
-    });
-  };
-  $('#ft').onchange = pinta; $('#fe').onchange = pinta; pinta();
-};
-
-/* ---------- viajes ---------- */
-const hoyGT = () => { const d = new Date(Date.now() - 6 * 3600e3); return d.toISOString().slice(0, 10); };
-const tsGT = s => Date.parse(s + 'T00:00:00-06:00');
-VISTAS.viajes = async function viajes() {
-  let V; try { V = await api('GET', '/api/admin/viajes?limite=100'); } catch (e) { return falloEn(e); }
-  const ini = new Date(Date.now() - 6 * 3600e3); ini.setUTCDate(1);
-  $('#m').innerHTML = `
-    <div class="caja"><h2>Descargar para Excel</h2>
-      <div class="filtros"><label class="nota" for="d1">Desde</label><input class="inp" type="date" id="d1" value="${ini.toISOString().slice(0, 10)}"><label class="nota" for="d2">Hasta</label><input class="inp" type="date" id="d2" value="${hoyGT()}"></div>
-      <div class="acc" style="margin-top:10px"><button class="pri" id="xv">Viajes y comisiones</button><button id="xp">Pagos de comisión</button></div>
-      <p class="nota" style="margin-top:8px">Se descarga un archivo .csv que abre directamente en Excel o Google Sheets.</p></div>
-    <div class="caja"><h2>Últimos 100 viajes <select class="inp" id="fe" style="height:38px;width:auto;font-size:13px"><option value="">Todos</option><option value="activos">En curso</option><option value="completado">Completados</option><option value="cancelado">Cancelados</option><option value="sin_piloto">Sin piloto</option></select></h2><div class="tabla" id="tv"></div></div>`;
-  const pinta = () => {
-    const fe = $('#fe').value;
-    const l = V.viajes.filter(v => !fe || (fe === 'activos' ? ACTIVOS.includes(v.estado) : v.estado === fe));
-    $('#tv').innerHTML = `<table><thead><tr><th>Fecha</th><th>Pasajero</th><th>Piloto</th><th>Tipo</th><th>Ruta</th><th>Precio</th><th>Estado</th></tr></thead><tbody>${l.length ? l.map(v => `<tr><td>${fecha(v.creado)}</td><td>${esc(v.pasajero)}</td><td>${esc(v.piloto || '—')}</td><td>${TIPO[v.tipo]}</td><td>${esc(v.origen_txt)} → ${esc(v.destino_txt)}<div class="mut peq">${v.distancia_km} km${v.recoger === 'casa' ? ' · recoger en casa' : ''}</div></td><td><b>${q(v.precio_final ?? v.oferta)}</b>${v.precio_final == null ? '<div class="mut peq">oferta</div>' : ''}</td><td>${chip(EST, v.estado)}${v.calificacion ? `<div class="mut peq">★ ${v.calificacion}</div>` : ''}${v.cancelado_por ? `<div class="mut peq">${v.cancelado_por === 'no_presento' ? 'el pasajero no se presentó' : 'por ' + esc(v.cancelado_por)}</div>` : ''}<div class="acc" style="margin-top:6px">${v.piloto ? `<button data-rec="${v.id}">Recorrido</button>` : ''}${ACTIVOS.includes(v.estado) ? `<button class="no" data-cv="${v.id}">Cancelar</button>` : ''}</div></td></tr>`).join('') : '<tr><td colspan="7" class="mut">No hay viajes con ese filtro.</td></tr>'}</tbody></table>`;
-    $$('[data-rec]').forEach(b => b.onclick = () => recorrido(b.dataset.rec));
-    $$('[data-cv]').forEach(b => b.onclick = () => cancelarViaje(b.dataset.cv, b, viajes));
-  };
-  $('#fe').onchange = pinta; pinta();
-  const rango = () => { const a = tsGT($('#d1').value), b = tsGT($('#d2').value) + 864e5; if (!a || !b || b <= a) throw new Error('Revise las fechas.'); return [a, b]; };
-  $('#xv').onclick = e => accion(e.target, async () => { const [a, b] = rango(); const j = await api('GET', `/api/admin/exportar?desde=${a}&hasta=${b}`);
-    csv(`gea-drive-viajes-${$('#d1').value}-a-${$('#d2').value}.csv`, ['Fecha', 'Hora', 'Estado', 'Tipo', 'Pasajero', 'Teléfono pasajero', 'Piloto', 'Placa', 'Origen', 'Recoger en', 'Destino', 'Km', 'Oferta (Q)', 'Precio final (Q)', 'Comisión GEA (Q)', 'Para el piloto (Q)', 'Calificación', 'Cancelado por'],
-      j.viajes.map(v => { const d = new Date(v.creado); return [d.toLocaleDateString('es-GT'), d.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit' }), (EST[v.estado] || [v.estado])[0], TIPO[v.tipo], v.pasajero, v.tel_pasajero, v.piloto || '', v.placa || '', v.origen_txt, v.recoger === 'casa' ? 'Puerta de la casa' : 'Calle o lugar público', v.destino_txt, v.distancia_km, v.oferta, v.precio_final ?? '', v.comision ?? '', v.precio_final != null && v.comision != null ? Math.round((v.precio_final - v.comision) * 100) / 100 : '', v.calificacion ?? '', v.cancelado_por || '']; }));
-  });
-  $('#xp').onclick = e => accion(e.target, async () => { const [a, b] = rango(); const j = await api('GET', `/api/admin/exportar?desde=${a}&hasta=${b}`);
-    csv(`gea-drive-pagos-${$('#d1').value}-a-${$('#d2').value}.csv`, ['Fecha', 'Piloto', 'Placa', 'Monto (Q)', 'Nota', 'Anulado'],
-      j.pagos.map(p => [new Date(p.creado).toLocaleString('es-GT'), p.piloto, p.placa, p.monto, p.nota || '', p.anulado ? 'Sí' : 'No']));
-  });
-};
-function csv(nombre, cab, filas) {
-  if (!filas.length) { toast('No hay datos en esas fechas.'); return; }
-  const c = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const texto = '﻿' + [cab, ...filas].map(f => f.map(c).join(',')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texto], { type: 'text/csv;charset=utf-8' })); a.download = nombre;
-  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  toast(`Descargado: ${pl(filas.length, 'fila')}.`);
-}
-async function recorrido(id) {
-  const caja = modal('Recorrido del viaje', '<div class="mapa-rec" id="mr"></div><div class="ley" id="ley"><span>Cargando…</span></div>', true);
-  let j; try { j = await api('GET', `/api/admin/viajes/${id}/recorrido`); } catch (e) { caja.querySelector('#ley').textContent = e.message; return; }
-  const v = j.viaje, pil = j.puntos.filter(p => p.quien === 'piloto'), pas = j.puntos.filter(p => p.quien === 'pasajero');
-  const hora = ts => ts ? new Date(ts).toLocaleTimeString('es-GT', { hour: 'numeric', minute: '2-digit' }) : '—';
-  caja.querySelector('header b').textContent = `${v.pasajero} con ${v.piloto || '—'}${v.placa ? ' (' + v.placa + ')' : ''} · ${fecha(v.creado)}`;
-  caja.querySelector('#ley').innerHTML = `<span><i style="background:#D73A2E"></i>Piloto: ${pil.length} puntos</span><span><i style="background:#C3CAD1"></i>Pasajero: ${pas.length} puntos</span>
-    <span>Aceptado ${hora(v.aceptado_ts)} · Llegó ${hora(v.llego_ts)} · Inició ${hora(v.inicio_ts)} · Terminó ${hora(v.fin_ts)}</span>
-    ${j.puntos.length ? '' : '<span>Este viaje no tiene puntos registrados (sin ubicación activa, o tiene más de 90 días).</span>'}`;
-  if (!window.L) { caja.querySelector('#mr').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa.</p>'; return; }
-  const mapa = caja.mapa = L.map(caja.querySelector('#mr')).setView([v.origen.lat, v.origen.lng], 15);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
-  const pin = (ll, c, t) => L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1 }).bindTooltip(t).addTo(mapa);
-  const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
-  pin(o, '#141517', 'Partida: ' + v.origen.txt); pin(d, '#D73A2E', 'Destino: ' + v.destino.txt);
-  if (pas.length) L.polyline(pas.map(p => [p.lat, p.lng]), { color: '#C3CAD1', weight: 4, dashArray: '4 6' }).addTo(mapa);
-  if (pil.length) L.polyline(pil.map(p => [p.lat, p.lng]), { color: '#D73A2E', weight: 4 }).addTo(mapa);
-  mapa.fitBounds(L.latLngBounds([o, d, ...j.puntos.map(p => [p.lat, p.lng])]), { padding: [30, 30], maxZoom: 17 });
-}
-
-/* ---------- comisiones ---------- */
-VISTAS.comisiones = async function comisiones() {
-  let C; try { C = await api('GET', '/api/admin/comisiones'); } catch (e) { return falloEn(e); }
-  const M = Object.fromEntries(C.pilotos.map(p => [p.id, p]));
-  const tot = C.pilotos.reduce((a, p) => ({ g: a.g + p.generada, p: a.p + p.pagada, d: a.d + Math.max(0, -p.saldo), b: a.b + (p.bloqueado ? 1 : 0) }), { g: 0, p: 0, d: 0, b: 0 });
-  $('#m').innerHTML = `
-    <div class="kp"><div><small>Comisión generada</small><b>${q(tot.g)}</b><em>Desde el inicio · ${C.comision_pct} % actual</em></div><div><small>Recargas recibidas</small><b>${q(tot.p)}</b><em>&nbsp;</em></div><div class="${tot.d > 0 ? 'alerta' : ''}"><small>Saldos negativos</small><b>${q(tot.d)}</b><em>Lo que deben los pilotos</em></div><div class="${tot.b ? 'alerta' : ''}"><small>Pilotos bloqueados</small><b>${tot.b}</b><em>Sin saldo para tomar viajes</em></div></div>
-    <p class="nota">Saldo prepago: el piloto recarga por adelantado y cada viaje completado descuenta la comisión sola. Puede quedar negativo hasta ${q(C.limite_credito)} (cámbielo en Ajustes); debajo de eso no puede tomar viajes hasta recargar.</p>
-    <div class="fichas" id="lista">${C.pilotos.length ? C.pilotos.map(p => `<div class="fi">
-      <div class="t"><b>${esc(p.nombre)}</b>${p.bloqueado ? '<span class="est r">Sin saldo</span>' : chip(EP, p.estado)}</div>
-      <div class="d">${esc(p.placa)} · ${pl(p.viajes, 'viaje completado', 'viajes completados')}${p.ultimo_pago ? ' · última recarga ' + dia(p.ultimo_pago) : ' · sin recargas aún'}</div>
-      <div class="saldo"><div><small>Comisiones</small><b>${q(p.generada)}</b></div><div><small>Recargas</small><b>${q(p.pagada)}</b></div><div class="${p.saldo < 0 ? 'debe' : ''}"><small>Saldo</small><b>${q(p.saldo)}</b></div></div>
-      <div class="acc" data-id="${p.id}"><button class="pri" data-pago>Registrar recarga</button>${p.saldo < 0 ? `<a href="${wa(p.telefono, `Hola ${p.nombre.split(' ')[0]}, le saluda GEAdrive. Su saldo es ${q(p.saldo)}. Recargue para seguir tomando viajes${C.recarga && C.recarga.transferencia ? `. Puede transferir aquí: ${C.recarga.transferencia}` : ''}. ¡Gracias por manejar con nosotros!`)}" target="_blank" rel="noopener">Recordar por WhatsApp</a>` : ''}</div>
-    </div>`).join('') : '<div class="vacio-a">Todavía no hay pilotos.</div>'}</div>
-    <div class="caja"><h2>Recargas recibidas</h2><div class="tabla"><table><thead><tr><th>Fecha</th><th>Piloto</th><th>Monto</th><th>Nota</th><th></th></tr></thead><tbody>${C.pagos.length ? C.pagos.map(g => `<tr style="${g.anulado ? 'opacity:.5' : ''}"><td>${fecha(g.creado)}</td><td>${esc(g.nombre)}</td><td><b>${q(g.monto)}</b></td><td>${g.tipo === 'bono' ? '<span class="est a">Bono</span> ' : g.tipo === 'descuento' ? '<span class="est g">Abono por bono</span> ' : ''}${esc(g.nota || '')}${g.anulado ? ' <span class="est r">Anulada</span>' : ''}</td><td>${g.anulado ? '' : `<div class="acc"><button data-anu="${g.id}">Anular</button></div>`}</td></tr>`).join('') : '<tr><td colspan="5" class="mut">Todavía no hay recargas.</td></tr>'}</tbody></table></div></div>`;
-  $$('#lista .acc').forEach(a => { const p = M[a.dataset.id]; a.querySelector('[data-pago]').onclick = () => registrarPago(p); });
-  $$('[data-anu]').forEach(b => b.onclick = () => { if (!confirmar('¿Anular esta recarga? Se restará del saldo del piloto.')) return; accion(b, async () => { await api('POST', `/api/admin/pagos/${b.dataset.anu}/anular`); toast('Recarga anulada.'); comisiones(); }); });
-};
-function registrarPago(p) {
-  const c = modal('Registrar recarga', `<form class="cuerpo form" id="fpg">
-    <p class="nota">${esc(p.nombre)} · saldo actual <b style="color:var(--blanco)">${q(p.saldo)}</b></p>
-    <div><label for="pm">Monto recibido (Q)</label><input class="inp" id="pm" type="number" inputmode="decimal" step="0.01" min="0.01" value="${p.saldo < 0 ? -p.saldo : ''}" required></div>
-    <div><label for="pn">Nota (opcional)</label><input class="inp" id="pn" maxlength="200" placeholder="Efectivo, depósito, transferencia…"></div>
-    <div id="pe"></div><button class="btn rojo" id="pg">Guardar recarga</button></form>`);
-  c.querySelector('#fpg').onsubmit = e => {
-    e.preventDefault();
-    accion(c.querySelector('#pg'), async () => {
-      let j; try { j = await api('POST', '/api/admin/pagos', { piloto_id: p.id, monto: Number(c.querySelector('#pm').value), nota: c.querySelector('#pn').value.trim() || undefined }); }
-      catch (er) { c.querySelector('#pe').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
-      c.cerrar(); toast(`Recarga guardada. Nuevo saldo: ${q(j.cuenta.saldo)}. Se le avisó al piloto.`); VISTAS.comisiones();
-    });
-  };
-}
-
-/* ---------- ajustes ---------- */
-VISTAS.ajustes = async function ajustes() {
-  let A, PR; try { [A, PR] = await Promise.all([api('GET', '/api/ajustes'), api('GET', '/api/admin/promo')]); } catch (e) { return falloEn(e); }
-  const T = A.tarifas, P = PR.promo;
-  $('#m').innerHTML = `<form class="caja form" id="fa" style="max-width:640px">
-    <h2>Vehículos con servicio</h2>
-    <p class="nota" style="margin-top:-6px">Solo los tipos marcados aparecen en la app para pedir viaje y para registrarse como piloto. Puede activar los demás cuando tenga pilotos suficientes.</p>
-    <div class="tipos-on">${Object.entries(TIPO).map(([k, n]) => `<label class="chk"><input type="checkbox" data-tipo="${k}" ${(A.tipos || ['mototaxi']).includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
-    <h2 style="margin-top:8px">Tarifas sugeridas</h2>
-    <p class="nota" style="margin-top:-6px">Precio por tramos: el <b>mínimo</b> cubre los primeros km (viajes dentro de la misma zona) y luego sube el <b>aumento</b> cada tantos km. El pasajero y el piloto solo pueden ofrecer precios que suban de ese aumento en ese aumento (Q10, Q15, Q20…).</p>
-    <div class="tar tar4"><span></span><span class="h">Mínimo (Q)</span><span class="h">Cubre (km)</span><span class="h">Aumento (Q)</span><span class="h">Cada (km)</span>
-      ${Object.entries(TIPO).map(([k, n]) => `<b>${n}</b>${['minimo', 'incluye_km', 'paso', 'cada_km'].map(c => `<input class="inp" type="number" inputmode="decimal" step="${c === 'minimo' || c === 'paso' ? 1 : 0.5}" min="0" data-t="${k}" data-c="${c}" value="${(T[k] || {})[c] ?? ''}" aria-label="${n} ${c}">`).join('')}`).join('')}</div>
-    <div class="nota" id="ej"></div>
-    <div><label for="arc">Recargo por recoger en la puerta de la casa (Q)</label><input class="inp" id="arc" type="number" inputmode="numeric" step="1" min="0" max="100" value="${A.recargo_casa ?? 5}"><p class="nota" style="margin-top:6px">Al pedir, el pasajero elige si lo recogen en la calle o lugar público, o en la puerta de su casa. Con casa, la app le sugiere el precio con este recargo. Puede ofrecer menos y el piloto decide si acepta o contraoferta. Use un múltiplo del aumento de la tarifa. Q0 = sin recargo; el piloto igual ve que es en la casa.</p></div>
-    <h2 style="margin-top:8px">Registro facial</h2>
-    <div class="chk" style="grid-template-columns:1fr"><label><input type="checkbox" id="arf" ${A.rostro_obligatorio !== false ? 'checked' : ''}>Obligatorio antes de pedir un viaje o conectarse</label></div>
-    <p class="nota" style="margin-top:-6px">Pasajeros y pilotos se toman una selfie en vivo que queda en el archivo interno (pestaña Registro facial). Apáguelo solo si hay problemas con la cámara de muchos teléfonos.</p>
-    <h2 style="margin-top:8px">Comisión y soporte</h2>
-    <div><label for="ac">Comisión de GEAdrive (%)</label><input class="inp" id="ac" type="number" inputmode="decimal" step="0.5" min="0" max="50" value="${A.comision}"><p class="nota" style="margin-top:6px">Se aplica a los viajes que terminen desde ahora. Los viajes anteriores conservan la comisión con que se hicieron. Con 0 %, la app se lo muestra a los pilotos como promoción por tiempo limitado.</p></div>
-    <div><label for="as">WhatsApp de soporte (8 números)</label><input class="inp" id="as" inputmode="numeric" maxlength="9" value="${esc(A.soporte)}" placeholder="Ej. 42790000"><p class="nota" style="margin-top:6px">Aparece en la pantalla Cuenta de pasajeros y pilotos. Vacío = no se muestra.</p></div>
-    <h2 style="margin-top:8px">Saldo prepago de pilotos</h2>
-    <div><label for="al">Límite de crédito (Q)</label><input class="inp" id="al" type="number" inputmode="decimal" step="1" min="0" max="1000" value="${A.limite_credito}"><p class="nota" style="margin-top:6px">Cuánto puede quedar debiendo un piloto antes de que se bloquee. Con Q0 solo trabaja con saldo a favor.</p></div>
-    <div><label for="ai">Cómo recargar (lo ve el piloto)</label><textarea class="inp" id="ai" maxlength="600" style="height:96px;padding:10px 14px;resize:vertical" placeholder="Ej. Deposite o transfiera a Banco Industrial, cuenta monetaria 000-000000-0 a nombre de GEA Grupo Empresarial Armas, y envíe la foto del comprobante por WhatsApp.">${esc(A.recarga.instrucciones)}</textarea></div>
-    <div><label for="at2">Enlace de transferencia · Banco Industrial (GEA Grupo Empresarial Armas)</label><input class="inp" id="at2" inputmode="url" maxlength="300" value="${esc(A.recarga.transferencia || '')}" placeholder="https://belappgt.bi.com.gt/qr?…"><p class="nota" style="margin-top:6px">El piloto ve el botón «Transferir con Banco Industrial» en su pantalla Saldo. Vacío = no se muestra.</p></div>
-    <div><label for="az">Número Zigi para recargas (8 números)</label><input class="inp" id="az" inputmode="numeric" maxlength="9" value="${esc(A.recarga.zigi || '')}" placeholder="Ej. 55876303"><p class="nota" style="margin-top:6px">El piloto lo ve junto al código QR y lo puede copiar. Vacío = no se muestra.</p></div>
-    <div><label for="ae2">Enlace de pago con tarjeta (opcional)</label><input class="inp" id="ae2" inputmode="url" maxlength="300" value="${esc(A.recarga.enlace)}" placeholder="https://… (link de cobro de su banco)"><p class="nota" style="margin-top:6px">Si su banco le da un link de cobro, péguelo aquí y el piloto verá el botón "Pagar con tarjeta".</p></div>
-    <h2 style="margin-top:8px">Promoción de bienvenida</h2>
-    <p class="nota" style="margin-top:-6px">Usos: ${PR.usos.pasajero} pasajeros y ${PR.usos.piloto} pilotos${P.usos_max ? ` de ${P.usos_max}` : ''}. Costo hasta hoy: ${q(PR.gastado.descuentos_viajes)} en descuentos de viajes y ${q(PR.gastado.bonos_pilotos)} en saldo regalado a pilotos. Bonos de pasajeros sin usar: ${q(PR.bono_pendiente)}.</p>
-    <div class="chk" style="grid-template-columns:1fr"><label><input type="checkbox" id="pa" ${P.activa ? 'checked' : ''}>Promoción activa</label></div>
-    <div><label for="pc">Código</label><input class="inp" id="pc" maxlength="20" value="${esc(P.codigo)}" style="text-transform:uppercase"></div>
-    <div class="tar" style="grid-template-columns:repeat(3,1fr)"><span class="h">Bono pasajero (Q)</span><span class="h">Máx. por viaje (Q)</span><span class="h">Saldo piloto (Q)</span>
-      <input class="inp" id="pp" type="number" min="0" step="1" value="${P.pasajero}"><input class="inp" id="pv" type="number" min="0" step="1" value="${P.por_viaje}"><input class="inp" id="pi" type="number" min="0" step="1" value="${P.piloto}"></div>
-    <div class="tar" style="grid-template-columns:1fr 1fr"><span class="h">Vence</span><span class="h">Límite de usos</span>
-      <input class="inp" id="pf" type="date" value="${esc(P.vence)}" style="color-scheme:dark"><input class="inp" id="pu" type="number" min="0" step="1" value="${P.usos_max}"></div>
-    <p class="nota">El bono del pasajero se descuenta al aceptar un piloto; GEAdrive le abona ese descuento al saldo del piloto. Solo cuentas nuevas, un uso por número.</p>
-    <div id="ae"></div><button class="btn rojo" id="ag">Guardar ajustes</button></form>`;
-  const leerT = () => Object.fromEntries(Object.keys(TIPO).map(k => [k, Object.fromEntries(['minimo', 'incluye_km', 'paso', 'cada_km'].map(c => [c, Number($(`[data-t="${k}"][data-c="${c}"]`).value)]))]));
-  const ejemplo = () => { const t = leerT().mototaxi, p = d => t.minimo + t.paso * Math.ceil(Math.max(0, d - t.incluye_km) / t.cada_km); $('#ej').textContent = `Mototaxi: 2 km ${q(p(2))} · 4 km ${q(p(4))} · 6 km ${q(p(6))} · 8 km ${q(p(8))} · 10 km ${q(p(10))}`; };
-  $$('[data-t]').forEach(i => i.oninput = ejemplo); ejemplo();
-  $('#fa').onsubmit = e => {
-    e.preventDefault();
-    accion($('#ag'), async () => {
-      try { await api('POST', '/api/admin/ajustes', { tipos: [...document.querySelectorAll('[data-tipo]')].filter(x => x.checked).map(x => x.dataset.tipo), tarifas: leerT(), recargo_casa: Number($('#arc').value), rostro_obligatorio: $('#arf').checked, comision: Number($('#ac').value), soporte: $('#as').value, limite_credito: Number($('#al').value), recarga: { instrucciones: $('#ai').value, enlace: $('#ae2').value, transferencia: $('#at2').value, zigi: $('#az').value }, promo: { activa: $('#pa').checked, codigo: $('#pc').value, pasajero: Number($('#pp').value), por_viaje: Number($('#pv').value), piloto: Number($('#pi').value), vence: $('#pf').value, usos_max: Number($('#pu').value) } }); }
-      catch (er) { $('#ae').innerHTML = `<div class="error">${esc(er.message)}</div>`; return; }
-      $('#ae').innerHTML = ''; toast('Ajustes guardados. Ya se aplican en la app.');
-    });
-  };
-};
-
-token ? panel() : login();
-})();
-</script>
+<script src="admin.js?v=1"></script>
 </body>
 </html>

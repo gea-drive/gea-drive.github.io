@@ -53,20 +53,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Puente desde la app web: activa o detiene el servicio del piloto -->
+        <!-- Puente desde la app web: activa o detiene el servicio del piloto.
+             No exportado: solo lo abre esta app (así ningún sitio ni otra app puede encender el servicio con otra sesión). -->
         <activity
             android:name=".PuenteActivity"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="geadrive" android:host="piloto" />
-            </intent-filter>
-        </activity>
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".ServicioFcm"

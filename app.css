@@ -130,7 +130,8 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .monto-of{font-size:22px;font-weight:800;text-align:right;flex:none}
 .monto-of small{display:block;font-size:11.5px;color:var(--acero);font-weight:600}
 
-.placa{display:inline-block;border:2px solid var(--carbon);border-radius:6px;padding:1px 8px;font-weight:800;font-size:13px;letter-spacing:.06em;background:#fff;color:var(--carbon)}
+/* placa: siempre blanca con letras negras, como la real (con el tema claro --carbon es blanco y no se veía) */
+.placa{display:inline-block;border:2px solid #141517;border-radius:6px;padding:1px 8px;font-weight:800;font-size:13px;letter-spacing:.06em;background:#fff;color:#141517;white-space:nowrap}
 .estado-viaje{background:var(--blanco);color:var(--carbon);border-radius:16px;padding:12px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .estado-viaje b{font-size:16.5px;display:block}
 .codigo{font-size:28px;font-weight:800;letter-spacing:.3em}
@@ -722,3 +723,40 @@ input[type=date].inp{color-scheme:inherit}
 .rf-pasos i{width:34px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);transition:background .2s}
 .rf-pasos i.on{background:#2FA36B}
 .rf-nota{font-size:12.5px;color:rgba(255,255,255,.66);text-align:center;max-width:340px;line-height:1.45}
+
+/* 5.2: emergencia, reportes, documentos, seguridad de la cuenta */
+.aviso-ok{display:flex;gap:12px;align-items:flex-start;background:var(--verde-bg);border-radius:14px;padding:14px 16px;box-shadow:inset 0 0 0 1.5px rgba(47,163,107,.4)}
+.aviso-ok .ico{flex:none;width:22px;height:22px;color:#5fd39a}
+.aviso-ok b{display:block;font-size:15px;margin-bottom:2px}
+.aviso-ok span{font-size:13px;color:var(--acero3)}
+.tels-emerg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tels-emerg a{display:flex;flex-direction:column;gap:2px;align-items:center;text-align:center;background:var(--carbon2);border-radius:12px;padding:10px 6px;text-decoration:none;font-size:11.5px;font-weight:600;color:var(--acero2)}
+.tels-emerg b{font-size:18px;color:var(--blanco)}
+.enlace-placa{display:flex;align-items:center;gap:8px;background:none;border:0;padding:4px 0;font-size:13.5px;font-weight:700;color:var(--acero2);text-align:left;cursor:pointer}
+.enlace-placa .ico{width:18px;height:18px;flex:none}
+.rep-v{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;color:var(--acero2)}
+.opciones-inc{display:flex;flex-direction:column;gap:8px}
+.op-inc{display:flex;align-items:center;gap:12px;background:var(--carbon2);border-radius:12px;padding:12px 14px;font-size:14.5px;font-weight:600;cursor:pointer}
+.op-inc input{accent-color:var(--rojo2);width:18px;height:18px;flex:none}
+.op-inc:has(input:checked){box-shadow:inset 0 0 0 2px var(--rojo2)}
+.inc-c{margin-bottom:12px;display:flex;flex-direction:column;gap:4px}
+.hilo{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.hilo>div{background:var(--carbon3);border-radius:12px;padding:8px 12px;max-width:92%}
+.hilo>div.yo{align-self:flex-end;background:var(--rojo-bg)}
+.hilo small{display:block;font-size:11px;font-weight:700;color:var(--acero);margin-bottom:2px}
+.hilo span{font-size:13.5px}
+.doc-c{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.doc-form{display:flex;flex-direction:column;gap:10px}
+.motivo{display:flex;gap:8px;align-items:flex-start;background:var(--rojo-bg);color:#ffb4ab;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:600}
+.motivo .ico{width:18px;height:18px;flex:none}
+.foto-in.ancha{width:100%;flex-direction:row;align-items:center;gap:12px}
+.foto-in.ancha>span,.foto-in.ancha img{width:64px;height:64px;border-radius:14px;flex:none}
+.foto-in.ancha small{text-align:left}
+.li.act.alerta .ico{color:#ff8a80}
+.li.act.alerta b{color:#ff8a80}
+.esta{font-style:normal;color:#5fd39a;font-weight:700}
+.flot select.inp{padding-top:18px}
+.flot select.inp+label{top:8px;font-size:11.5px;font-weight:700}
+:root:not([data-t="oscuro"]) .aviso-ok .ico,:root:not([data-t="oscuro"]) .esta{color:#0b7a46}
+:root:not([data-t="oscuro"]) .motivo,:root:not([data-t="oscuro"]) .li.act.alerta b,:root:not([data-t="oscuro"]) .li.act.alerta .ico{color:#b3261e}
+:root:not([data-t="oscuro"]) .tels-emerg b{color:#141517}
