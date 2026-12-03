@@ -434,8 +434,16 @@ function sugerido(tipo, km) { const t = tarifa(tipo); return t.minimo + t.paso *
 let pideInstalar = null;
 const DIA_MS = 864e5;
 const enApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || enApk();
-// ¿Abierta desde la app Android (APK)? La app abre ?app=android o llega con referrer android-app://
-try { if (/[?&]app=android/.test(location.search) || document.referrer.startsWith('android-app://com.geadrive.app')) localStorage.setItem('geadrive.apk', '1'); const v = new URLSearchParams(location.search).get('v'); if (v && /^\d+(\.\d+){0,2}$/.test(v)) localStorage.setItem('geadrive.apkv', v); } catch {}
+// ¿Abierta desde la app Android (APK)? La app abre ?app=android&v=<versión>, llega con referrer android-app://
+// y se identifica como GEAdriveApp/<versión>. Las versiones tienen hasta 5 números (ej. 5.1.1.2).
+try {
+  const VER = /^\d+(\.\d+){0,4}$/, ua = /GEAdriveApp\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent), deApk = /[?&]app=android/.test(location.search);
+  if (ua || deApk || document.referrer.startsWith('android-app://com.geadrive.app')) localStorage.setItem('geadrive.apk', '1');
+  // versión instalada: primero la que dice la app misma (también al abrir desde una notificación); si no, la del enlace de inicio
+  let v = ''; try { v = window.GEAnativo && GEAnativo.version ? String(GEAnativo.version() || '') : ''; } catch {}
+  if (!VER.test(v)) v = ua ? ua[1] : deApk ? new URLSearchParams(location.search).get('v') || '' : '';
+  if (VER.test(v)) localStorage.setItem('geadrive.apkv', v);
+} catch {}
 function enApk() { try { return localStorage.getItem('geadrive.apk') === '1'; } catch { return false; } }
 // Servicio nativo del piloto (pantalla apagada + alarma de solicitudes), solo dentro del APK
 const intentoPiloto = (accion, token) => `intent://piloto?accion=${accion}${token ? '&token=' + encodeURIComponent(token) : ''}#Intent;scheme=geadrive;package=com.geadrive.app;end`;
@@ -1892,8 +1900,8 @@ async function vSaldo() {
   const zigiTxt = rc.zigi ? `${rc.zigi.slice(0, 4)}-${rc.zigi.slice(4)}` : '';
   $('#g').innerHTML = `
     <div class="tarjeta saldo-g"><div class="mut peq">Su saldo</div><b style="color:${color}">${q(c.saldo)}</b>
-      <div class="mut peq">${c.bloqueado ? 'Sin saldo: recargue para volver a tomar viajes.' : c.saldo < 0 ? `Puede seguir trabajando hasta −${q(c.limite_credito)}. Le quedan ${q(c.disponible)}.` : 'Al día. Cada viaje completado descuenta la comisión de su saldo.'}</div></div>
-    <div class="tarjeta"><p class="etq">Cómo funciona</p><p class="peq" style="color:var(--acero3)">Usted cobra el viaje completo en efectivo. GEAdrive descuenta de su saldo la comisión del ${r.comision_pct} % de cada viaje completado. Recargue por adelantado para trabajar sin interrupciones.</p></div>
+      <div class="mut peq">${c.bloqueado ? 'Sin saldo: recargue para volver a tomar viajes.' : c.saldo < 0 ? `Puede seguir trabajando hasta −${q(c.limite_credito)}. Le quedan ${q(c.disponible)}.` : r.comision_pct === 0 ? 'Al día. Por tiempo limitado, sus viajes no pagan comisión.' : 'Al día. Cada viaje completado descuenta la comisión de su saldo.'}</div></div>
+    <div class="tarjeta"><p class="etq">Cómo funciona</p><p class="peq" style="color:var(--acero3)">Usted cobra el viaje completo en efectivo. ${r.comision_pct === 0 ? '<b>Por tiempo limitado, la comisión es de 0 %</b>: todo lo que cobre es para usted. Cuando termine la promoción, cada viaje completado descontará de su saldo la comisión vigente; tenga saldo para trabajar sin interrupciones.' : `GEAdrive descuenta de su saldo la comisión del ${r.comision_pct} % de cada viaje completado. Recargue por adelantado para trabajar sin interrupciones.`}</p></div>
     <div class="tarjeta"><p class="etq">Recargar saldo</p>
       ${instrRecarga ? `<p class="peq" style="color:var(--acero3);white-space:pre-line">${esc(instrRecarga)}</p>` : '<p class="peq mut">Pague en efectivo a GEAdrive o pregunte por WhatsApp la cuenta para depositar.</p>'}
       <div class="col" style="margin-top:12px">
@@ -1904,7 +1912,7 @@ async function vSaldo() {
         ${sop ? `<a class="btn ${rc.transferencia || rc.enlace ? 'borde' : 'rojo'}" href="https://wa.me/502${sop}?text=${msj}" target="_blank" rel="noopener">${ic('chat')}Enviar comprobante por WhatsApp</a>` : ''}
       </div><p class="mut peq" style="margin-top:10px">Cuando GEAdrive registre su recarga le llega una notificación con su nuevo saldo.</p></div>
     <p class="etq" style="margin:6px 0 0">Movimientos</p>
-    ${r.movimientos.length ? r.movimientos.map(m => `<div class="mov"><span class="ic ${m.tipo}">${ic(m.tipo === 'comision' ? 'porcentaje' : m.tipo === 'recarga' ? 'mas' : 'regalo')}</span><div><b>${{ recarga: 'Recarga', comision: 'Comisión', bono: 'Bono de bienvenida', abono: 'Abono por bono del pasajero' }[m.tipo] || 'Movimiento'}</b><small>${esc(m.detalle)} · ${fecha(m.ts)}</small></div><b class="${m.monto >= 0 ? 'pos' : 'neg'}">${m.monto >= 0 ? '+' : '−'}${q(Math.abs(m.monto))}</b></div>`).join('') : '<p class="mut peq">Todavía no hay movimientos.</p>'}`;
+    ${r.movimientos.length ? r.movimientos.map(m => `<div class="mov"><span class="ic ${m.tipo}">${ic(m.tipo === 'comision' ? 'porcentaje' : m.tipo === 'recarga' ? 'mas' : 'regalo')}</span><div><b>${m.tipo === 'comision' && !m.monto ? 'Comisión 0 % · por tiempo limitado' : { recarga: 'Recarga', comision: 'Comisión', bono: 'Bono de bienvenida', abono: 'Abono por bono del pasajero' }[m.tipo] || 'Movimiento'}</b><small>${esc(m.detalle)} · ${fecha(m.ts)}</small></div><b class="${m.monto >= 0 ? 'pos' : 'neg'}">${m.monto >= 0 ? '+' : '−'}${q(Math.abs(m.monto))}</b></div>`).join('') : '<p class="mut peq">Todavía no hay movimientos.</p>'}`;
   $('#cz') && ($('#cz').onclick = () => copiarTexto(rc.zigi, 'Número Zigi copiado.'));
 }
 
@@ -1919,7 +1927,7 @@ async function vGanancias() {
         <div class="barras">${r.por_dia.map((d, i) => `<div class="${i === 6 ? 'hoy' : ''}"><i style="height:${Math.round(d.total / max * 100)}%" title="${q(d.total)}"></i><small>${dias[new Date(d.dia + 6 * 3600e3).getUTCDay()]}</small></div>`).join('')}</div></div>
       <div class="tarjeta"><p class="etq">Detalle de la semana</p>
         <div class="linea"><span>Cobrado a pasajeros</span><b>${q(r.semana.cobrado)}</b></div>
-        <div class="linea"><span>Comisión GEAdrive (${r.comision_pct} %)</span><b style="color:#ff8a80">−${q(r.semana.comision)}</b></div>
+        <div class="linea"><span>Comisión GEAdrive (${r.comision_pct === 0 ? '0 %, por tiempo limitado' : r.comision_pct + ' %'})</span><b style="color:#ff8a80">−${q(r.semana.comision)}</b></div>
         <div class="linea total"><span>Para usted</span><span>${q(r.semana.neto)}</span></div></div>
       <div class="tarjeta"><p class="etq">Hoy</p>
         <div class="linea"><span>Viajes</span><b>${r.hoy.viajes}</b></div><div class="linea"><span>Cobrado</span><b>${q(r.hoy.cobrado)}</b></div><div class="linea"><span>Comisión</span><b>${q(r.hoy.comision)}</b></div></div>
@@ -2215,7 +2223,7 @@ function vLegal() {
 function vSerPiloto() {
   const com = leer('geadrive.ajustes')?.comision;
   app.innerHTML = `<section class="pant">${cab('Genere ganancias a su manera', 'cuenta')}<div class="scroll"><div class="sec" style="padding-bottom:110px">
-    ${liInfo('reloj2', 'Maneje cuando quiera', '')}${liInfo('billetera', 'Usted decide qué viajes acepta y a qué precio', '')}${liInfo('porcentaje', `Comisión baja${com != null ? ': solo ' + com + ' %' : ''}`, 'El pasajero le paga en efectivo.')}${C.promo ? liInfo('regalo', `Q${C.promo.piloto} de saldo de regalo`, `Con el código ${esc(C.promo.codigo)}`) : ''}
+    ${liInfo('reloj2', 'Maneje cuando quiera', '')}${liInfo('billetera', 'Usted decide qué viajes acepta y a qué precio', '')}${com === 0 ? liInfo('porcentaje', '0 % de comisión por tiempo limitado', 'Promoción temporal. El pasajero le paga en efectivo.') : liInfo('porcentaje', `Comisión baja${com != null ? ': solo ' + com + ' %' : ''}`, 'El pasajero le paga en efectivo.')}${C.promo ? liInfo('regalo', `Q${C.promo.piloto} de saldo de regalo`, `Con el código ${esc(C.promo.codigo)}`) : ''}
     <label class="l" style="margin-top:20px">¿Dónde quiere generar ganancias?</label><div class="inp" style="display:flex;align-items:center">Retalhuleu, Guatemala</div>
     <p class="mut" style="margin-top:28px;font-size:14.5px;line-height:1.5">Al continuar, acepto que GEAdrive o sus representantes pueden ponerse en contacto conmigo por teléfono o WhatsApp para completar mi registro y activar mi cuenta.</p>
   </div></div>
