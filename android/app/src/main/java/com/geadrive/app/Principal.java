@@ -27,6 +27,7 @@ import android.content.res.Configuration;
 import android.view.Gravity;
 
 import androidx.core.app.NotificationManagerCompat;
+import androidx.fragment.app.FragmentActivity;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -46,7 +47,7 @@ import java.util.ArrayList;
  * sin Google Chrome. Resuelve los permisos de ubicación, micrófono y cámara, compartir,
  * y enlaza con el servicio nativo del piloto (ServicioPiloto) mediante geadrive://piloto.
  */
-public class Principal extends Activity {
+public class Principal extends FragmentActivity {
     private static final String HOST = "gea-drive.github.io";
     private static final int PEDIR_PERMISOS = 51, ELEGIR_ARCHIVO = 52;
 
@@ -61,6 +62,7 @@ public class Principal extends Activity {
     private File apkListo;
     private View portada;
     private boolean esperandoAjustes = false;
+    private Huella huella;
     private static final int FONDO_CLARO = 0xFFFFFFFF, FONDO_OSCURO = 0xFF1B1B1B;
 
     @Override
@@ -97,6 +99,8 @@ public class Principal extends Activity {
         s.setAllowContentAccess(false);
         s.setUserAgentString(s.getUserAgentString() + " GEAdriveApp/" + getString(R.string.version_app));
 
+        // huella: la respuesta (firma o motivo del error) vuelve a la pantalla como window.__huellaRes({...})
+        huella = new Huella(this, r -> runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.__huellaRes&&window.__huellaRes(" + r + ")", null); }));
         web.addJavascriptInterface(new Puente(), "GEAnativo");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, android.webkit.WebResourceRequest r) {
@@ -118,13 +122,21 @@ public class Principal extends Activity {
                 geoCb = cb; geoOrigen = origen;
                 pedir(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION);
             }
+            // micrófono (llamadas por la app) y cámara (registro facial y entrar con el rostro)
             @Override public void onPermissionRequest(PermissionRequest req) {
-                boolean audio = false;
-                for (String r : req.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) audio = true;
-                if (!audio) { req.deny(); return; }
-                if (tiene(Manifest.permission.RECORD_AUDIO)) { req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); return; }
+                boolean audio = false, video = false;
+                for (String r : req.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) audio = true;
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) video = true;
+                }
+                if (!audio && !video) { req.deny(); return; }
+                ArrayList<String> faltan = new ArrayList<>();
+                if (audio && !tiene(Manifest.permission.RECORD_AUDIO)) faltan.add(Manifest.permission.RECORD_AUDIO);
+                if (video && !tiene(Manifest.permission.CAMERA)) faltan.add(Manifest.permission.CAMERA);
+                if (faltan.isEmpty()) { concederWeb(req); return; }
+                if (permWeb != null) permWeb.deny();
                 permWeb = req;
-                pedir(Manifest.permission.RECORD_AUDIO);
+                pedir(faltan.toArray(new String[0]));
             }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (archivoCb != null) archivoCb.onReceiveValue(null);
@@ -203,6 +215,16 @@ public class Principal extends Activity {
         }).start();
     }
 
+    /** Da a la pantalla solo lo que el teléfono ya permitió (micrófono y/o cámara). */
+    private void concederWeb(PermissionRequest req) {
+        ArrayList<String> ok = new ArrayList<>();
+        for (String r : req.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && tiene(Manifest.permission.RECORD_AUDIO)) ok.add(r);
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && tiene(Manifest.permission.CAMERA)) ok.add(r);
+        }
+        if (ok.isEmpty()) req.deny(); else req.grant(ok.toArray(new String[0]));
+    }
+
     private boolean tiene(String p) { return Build.VERSION.SDK_INT < 23 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
     private void pedir(String... ps) { if (Build.VERSION.SDK_INT >= 23) requestPermissions(ps, PEDIR_PERMISOS); }
@@ -211,10 +233,7 @@ public class Principal extends Activity {
     public void onRequestPermissionsResult(int codigo, String[] ps, int[] res) {
         super.onRequestPermissionsResult(codigo, ps, res);
         if (geoCb != null) { geoCb.invoke(geoOrigen, tiene(Manifest.permission.ACCESS_FINE_LOCATION) || tiene(Manifest.permission.ACCESS_COARSE_LOCATION), false); geoCb = null; }
-        if (permWeb != null) {
-            if (tiene(Manifest.permission.RECORD_AUDIO)) permWeb.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else permWeb.deny();
-            permWeb = null;
-        }
+        if (permWeb != null) { concederWeb(permWeb); permWeb = null; }
         for (String p : ps) if (p.endsWith("POST_NOTIFICATIONS")) avisarEstadoAvisos();
     }
 
@@ -367,6 +386,15 @@ public class Principal extends Activity {
         }
         @JavascriptInterface
         public String version() { return getString(R.string.version_app); }
+        /** Huella: {"disponible":bool,"motivo":"ok|sin_huella|sin_sensor|version|no_disponible","llave":bool} */
+        @JavascriptInterface
+        public String huella() { return huella.estado(); }
+        @JavascriptInterface
+        public void huellaActivar(String reto) { runOnUiThread(() -> huella.activar(reto)); }
+        @JavascriptInterface
+        public void huellaFirmar(String reto, String titulo) { runOnUiThread(() -> huella.firmar(reto, titulo)); }
+        @JavascriptInterface
+        public void huellaBorrar() { huella.borrar(); }
         /** Estado real de los avisos en este teléfono: permiso del sistema y llave de Firebase. */
         @JavascriptInterface
         public String avisos() {
