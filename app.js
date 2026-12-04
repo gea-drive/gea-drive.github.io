@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.2.0.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.2.1.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -95,7 +95,9 @@ const I = {
   billetera: '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4z"/><path d="M4 7l11-3v3M16 13h2"/>'
 };
 const ic = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
-const icV = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+// moto, mototaxi y auto usan sus ilustraciones (vehiculos/*.webp); true = la imagen mira a la izquierda (el mapa las voltea según el rumbo)
+const VEH_IMG = { moto: false, mototaxi: true, auto: true };
+const icV = n => n in VEH_IMG ? `<img class="vimg${VEH_IMG[n] ? ' f-izq' : ''}" src="vehiculos/${n}.webp?v=1" alt="" draggable="false" decoding="async">` : `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 // vehículos con servicio activo (los define el panel); para arrancar, solo mototaxi
 let TIPOS_ON = ['mototaxi'];
 const tiposOn = () => Object.entries(TIPOS).filter(([k]) => TIPOS_ON.includes(k));
@@ -361,7 +363,7 @@ function crearMapa(caja, { centro = CENTRO, zoom = 15, mira = false } = {}) {
 // pin-p = vehículo del piloto: se desliza suave y mira hacia donde avanza
 function marcar(m, latlng, cls, t = 18, tipo) {
   if (!m || !latlng) return null;
-  if (cls === 'pin-p') return m.marca(latlng, `<div class="veh">${icV(TIPOS[tipo]?.ic || TIPOS[S.sesion?.usuario?.tipo]?.ic || 'mototaxi')}</div>`, { rotar: true, animar: true, z: 3 });
+  if (cls === 'pin-p') { const ic = TIPOS[tipo]?.ic || TIPOS[S.sesion?.usuario?.tipo]?.ic || 'mototaxi'; return m.marca(latlng, `<div class="veh${ic in VEH_IMG ? ' veh-img' : ''}">${icV(ic)}</div>`, { rotar: true, animar: true, z: 3 }); }
   return m.marca(latlng, `<div class="${cls}" style="width:${t}px;height:${t}px"></div>`, { animar: cls === 'pin-yo', z: cls === 'pin-yo' ? 2 : 1 });
 }
 function encuadrar(m, puntos) { if (m) m.encuadrar(puntos.filter(Boolean)); }

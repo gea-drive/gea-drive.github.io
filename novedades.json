@@ -1,14 +1,8 @@
 {
-  "version": "5.2.0.0",
+  "version": "5.2.1.0",
   "fecha": "2026-12-03",
   "apk_minima": "5.2.0.0",
   "cambios": [
-    "Botón de emergencia en cada viaje: llame a la PNC o avise a GEAdrive con su ubicación",
-    "¿El vehículo o la placa no coinciden? Cancele sin falta y GEAdrive lo revisa",
-    "Reporte un problema de un viaje y vea la respuesta de GEAdrive en «Mis reportes»",
-    "Seguridad de la cuenta: vea en qué teléfonos está abierta su sesión, ciérrelas y cambie su PIN",
-    "Pilotos: «Mis documentos» con DPI, licencia, tarjeta de circulación y placa, revisados uno por uno",
-    "Pilotos: avise su recarga desde la app y vea cuánto le queda después del combustible",
-    "Más privacidad: su teléfono y su ubicación solo se comparten durante el viaje, y puede eliminar su cuenta desde la app"
+    "Nuevas ilustraciones para la moto, el mototaxi y el auto, en la elección del vehículo y en el mapa"
   ]
 }

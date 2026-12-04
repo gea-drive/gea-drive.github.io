@@ -760,3 +760,17 @@ input[type=date].inp{color-scheme:inherit}
 :root:not([data-t="oscuro"]) .aviso-ok .ico,:root:not([data-t="oscuro"]) .esta{color:#0b7a46}
 :root:not([data-t="oscuro"]) .motivo,:root:not([data-t="oscuro"]) .li.act.alerta b,:root:not([data-t="oscuro"]) .li.act.alerta .ico{color:#b3261e}
 :root:not([data-t="oscuro"]) .tels-emerg b{color:#141517}
+
+/* ilustraciones de vehículos (moto, mototaxi, auto) */
+.vimg{display:block;width:44px;height:44px;border-radius:12px;object-fit:contain;flex:none}
+.ic-veh{background:none}.ic-veh .vimg{width:72px;height:72px;border-radius:18px}
+.tipo-unico .vimg{width:42px;height:42px;border-radius:11px}
+.tab-v .vimg{width:42px;height:42px;border-radius:11px;opacity:.72;transition:opacity .2s,transform .2s}
+.tab-v.on .vimg{opacity:1;transform:scale(1.06)}
+.cuad .vimg{width:56px;height:56px;border-radius:15px}
+.vehs .vimg{width:36px;height:36px;border-radius:10px;margin-right:-4px}
+.veh.veh-img{width:46px;height:46px;border-radius:13px;background:none;border:0;box-shadow:0 3px 10px rgba(0,0,0,.45)}
+.veh .vimg{width:100%;height:100%;border-radius:13px;transition:transform .35s}
+.veh .vimg.f-izq{transform:scaleX(-1)}
+.marca-mapa.izq .veh .vimg{transform:scaleX(-1)}
+.marca-mapa.izq .veh .vimg.f-izq{transform:none}
