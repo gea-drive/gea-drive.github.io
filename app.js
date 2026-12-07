@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.2.1.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '5.2.2.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -456,12 +456,15 @@ const enApp = () => matchMedia('(display-mode: standalone)').matches || navigato
 try {
   const VER = /^\d+(\.\d+){0,4}$/, ua = /GEAdriveApp\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent), deApk = /[?&]app=android/.test(location.search);
   if (ua || deApk || document.referrer.startsWith('android-app://com.geadrive.app')) localStorage.setItem('geadrive.apk', '1');
+  // instalada desde Google Play: las actualizaciones de la app se hacen en la tienda
+  if (/GEAdrivePlay/.test(navigator.userAgent) || /[?&]tienda=play/.test(location.search)) localStorage.setItem('geadrive.tienda', 'play');
   // versión instalada: primero la que dice la app misma (también al abrir desde una notificación); si no, la del enlace de inicio
   let v = ''; try { v = window.GEAnativo && GEAnativo.version ? String(GEAnativo.version() || '') : ''; } catch {}
   if (!VER.test(v)) v = ua ? ua[1] : deApk ? new URLSearchParams(location.search).get('v') || '' : '';
   if (VER.test(v)) localStorage.setItem('geadrive.apkv', v);
 } catch {}
 function enApk() { try { return localStorage.getItem('geadrive.apk') === '1'; } catch { return false; } }
+function dePlay() { try { return localStorage.getItem('geadrive.tienda') === 'play'; } catch { return false; } }
 // Servicio nativo del piloto (pantalla apagada + alarma de solicitudes), solo dentro del APK
 const intentoPiloto = (accion, token) => `intent://piloto?accion=${accion}${token ? '&token=' + encodeURIComponent(token) : ''}#Intent;scheme=geadrive;package=com.geadrive.app;end`;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pideInstalar = e; });
@@ -1733,6 +1736,11 @@ async function actualizarContenido() {
   location.reload();
 }
 function descargarApk() {
+  // instalada desde Google Play: se actualiza en la tienda
+  if (dePlay()) {
+    try { if (window.GEAnativo && GEAnativo.instalarApk) { GEAnativo.instalarApk(''); return; } } catch {}
+    location.href = 'https://play.google.com/store/apps/details?id=com.geadrive.app'; return;
+  }
   // En la app Android la actualización se descarga e instala sin salir de la app
   if (window.GEAnativo && GEAnativo.instalarApk) {
     window.__apkProg = p => { const b = $('#apk'); if (b) b.textContent = p < 0 ? 'No se pudo descargar. Toque para reintentar' : p < 100 ? `Descargando ${p}%…` : 'Abriendo el instalador…'; };
@@ -1749,7 +1757,9 @@ async function vActualizar() {
     <div class="avi-estado ${al ? 'on' : ''}" style="margin-top:4px">${al ? CAMPANA_OK.replace('campana-ok', 'campana-ok ok-ver') : `<svg class="campana-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I.descargar}</svg>`}
       <b>${al ? 'Tiene la última versión' : `Versión ${esc(n.version)} disponible`}</b>
       <span>Instalada: ${esc(VERSION_APP)}${enApk() ? ` · app Android ${esc(versionApk() || 'anterior a 2.4')}` : ''}</span></div>
-    ${apk ? `<button class="btn rojo" id="apk">${ic('descargar')}Descargar actualización</button>
+    ${apk && dePlay() ? `<button class="btn rojo" id="apk">${ic('descargar')}Actualizar en Play Store</button>
+      <div class="pasos-act"><b>Se abre Google Play</b><ol><li>Toque <strong>Actualizar</strong>. No pierde su sesión ni sus datos.</li><li>Si todavía no aparece, la tienda la publicará en unas horas.</li></ol></div>`
+      : apk ? `<button class="btn rojo" id="apk">${ic('descargar')}Descargar actualización</button>
       <div class="pasos-act"><b>Al terminar la descarga</b><ol><li>Toque <strong>Abrir</strong> en el aviso, o abra <strong>gea-drive.apk</strong> desde Descargas.</li><li>Toque <strong>Actualizar</strong>. No pierde su sesión ni sus datos.</li><li>Si Play Protect avisa, toque <strong>Más detalles → Instalar de todas formas</strong>.</li></ol></div>`
       : web ? '<button class="btn rojo" id="web">Actualizar ahora</button>' : '<button class="btn borde" id="bus">Buscar actualizaciones</button>'}
     <p class="etq" style="margin-top:8px">Novedades de la versión ${esc(n.version)}</p>

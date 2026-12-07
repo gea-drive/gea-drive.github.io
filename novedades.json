@@ -1,8 +1,10 @@
 {
-  "version": "5.2.1.0",
-  "fecha": "2026-12-03",
+  "version": "5.2.2.0",
+  "fecha": "2026-12-07",
   "apk_minima": "5.2.0.0",
   "cambios": [
-    "Nuevas ilustraciones para la moto, el mototaxi y el auto, en la elección del vehículo y en el mapa"
+    "Versión preparada para Google Play y para Android 16",
+    "La pantalla ya no queda tapada por la barra de estado, la de navegación ni el teclado en los teléfonos nuevos",
+    "La app anuncia los tres servicios: mototaxi, moto y auto"
   ]
 }

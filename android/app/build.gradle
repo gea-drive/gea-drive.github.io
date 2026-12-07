@@ -12,17 +12,33 @@ def archivoFirma = System.getenv('FIRMA_ARCHIVO')
 
 android {
     namespace 'com.geadrive.app'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.geadrive.app'
         minSdk 21
-        targetSdk 34
+        targetSdk 36
         versionCode codigoVersion
         versionName nombreVersion
         // la app abre la web indicando su versión, para avisar cuando haya que descargar una nueva
         resValue 'string', 'url_inicio', "https://gea-drive.github.io/?app=android&v=${nombreVersion}"
         resValue 'string', 'version_app', nombreVersion
+        buildConfigField 'boolean', 'PLAY', 'false'
+    }
+
+    buildFeatures { buildConfig true }
+
+    // dos versiones de la misma app:
+    //  directo: el APK del enlace de descarga (se actualiza sola desde GitHub)
+    //  play: el paquete .aab para Google Play (las actualizaciones las hace Play Store)
+    flavorDimensions 'tienda'
+    productFlavors {
+        directo { dimension 'tienda' }
+        play {
+            dimension 'tienda'
+            buildConfigField 'boolean', 'PLAY', 'true'
+            resValue 'string', 'url_inicio', "https://gea-drive.github.io/?app=android&tienda=play&v=${nombreVersion}"
+        }
     }
 
     signingConfigs {

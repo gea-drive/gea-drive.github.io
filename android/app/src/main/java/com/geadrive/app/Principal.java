@@ -29,7 +29,10 @@ import android.view.Gravity;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.fragment.app.FragmentActivity;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
@@ -63,6 +66,7 @@ public class Principal extends FragmentActivity {
     private View portada;
     private boolean esperandoAjustes = false;
     private Huella huella;
+    private FrameLayout raiz;
     private static final int FONDO_CLARO = 0xFFFFFFFF, FONDO_OSCURO = 0xFF1B1B1B;
 
     @Override
@@ -71,9 +75,17 @@ public class Principal extends FragmentActivity {
         try { FirebaseCrashlytics.getInstance().setCustomKey("version_app", getString(R.string.version_app)); } catch (Exception ignored) {}
         boolean osc = temaOscuro();
         int fondo = osc ? FONDO_OSCURO : FONDO_CLARO;
+        // Android 15+ dibuja la app detrás de las barras del sistema: la pantalla se corre para no quedar tapada
+        // por la barra de estado, la de navegación, el recorte de la cámara ni el teclado
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         aplicarBarras(osc);
-        FrameLayout raiz = new FrameLayout(this);
+        raiz = new FrameLayout(this);
         raiz.setBackgroundColor(fondo);
+        ViewCompat.setOnApplyWindowInsetsListener(raiz, (v, ins) -> {
+            Insets m = ins.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            v.setPadding(m.left, m.top, m.right, m.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
         web = new WebView(this);
         web.setBackgroundColor(fondo);
         raiz.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -88,6 +100,15 @@ public class Principal extends FragmentActivity {
         raiz.addView(capa, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         portada = capa;
         setContentView(raiz);
+        // atrás: primero regresa dentro de la app; en la primera pantalla sale (Android 16 ya no usa onBackPressed)
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (web != null && web.canGoBack()) { web.goBack(); return; }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
         raiz.postDelayed(this::quitarPortada, 6000);
 
         WebSettings s = web.getSettings();
@@ -97,7 +118,7 @@ public class Principal extends FragmentActivity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        s.setUserAgentString(s.getUserAgentString() + " GEAdriveApp/" + getString(R.string.version_app));
+        s.setUserAgentString(s.getUserAgentString() + " GEAdriveApp/" + getString(R.string.version_app) + (BuildConfig.PLAY ? " GEAdrivePlay" : ""));
 
         // huella: la respuesta (firma o motivo del error) vuelve a la pantalla como window.__huellaRes({...})
         huella = new Huella(this, r -> runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.__huellaRes&&window.__huellaRes(" + r + ")", null); }));
@@ -181,6 +202,14 @@ public class Principal extends FragmentActivity {
     /** ¿El origen es la app web de GEAdrive (con https)? */
     private static boolean esPropio(String origen) {
         return origen != null && (origen.equals("https://" + HOST) || origen.startsWith("https://" + HOST + "/"));
+    }
+
+    private void abrirPlayStore() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (ActivityNotFoundException e) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            catch (ActivityNotFoundException ignored) {}
+        }
     }
 
     private boolean manejar(Uri u) {
@@ -386,7 +415,6 @@ public class Principal extends FragmentActivity {
         }).start();
     }
     @Override protected void onPause() { web.onPause(); super.onPause(); }
-    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
     @Override protected void onDestroy() { ViewGroup p = (ViewGroup) web.getParent(); if (p != null) p.removeView(web); web.destroy(); super.onDestroy(); }
 
     private class Puente {
@@ -397,7 +425,7 @@ public class Principal extends FragmentActivity {
         public void tema(String t) {
             boolean osc = "oscuro".equals(t);
             getSharedPreferences(ServicioPiloto.PREFS, MODE_PRIVATE).edit().putString("tema", osc ? "oscuro" : "claro").apply();
-            runOnUiThread(() -> { aplicarBarras(osc); web.setBackgroundColor(osc ? FONDO_OSCURO : FONDO_CLARO); });
+            runOnUiThread(() -> { aplicarBarras(osc); web.setBackgroundColor(osc ? FONDO_OSCURO : FONDO_CLARO); if (raiz != null) raiz.setBackgroundColor(osc ? FONDO_OSCURO : FONDO_CLARO); });
         }
         /** Errores de la pantalla: quedan registrados en Firebase Crashlytics. */
         @JavascriptInterface
@@ -435,6 +463,8 @@ public class Principal extends FragmentActivity {
         public void ajustesApp() { runOnUiThread(Principal.this::abrirAjustesApp); }
         @JavascriptInterface
         public void instalarApk(String url) {
+            // la versión de Play Store se actualiza desde la tienda
+            if (BuildConfig.PLAY) { runOnUiThread(Principal.this::abrirPlayStore); return; }
             if (url == null || !url.startsWith("https://github.com/gea-drive/gea-drive.github.io/releases/")) return;
             descargarApk(url);
         }

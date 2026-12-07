@@ -1,4 +1,5 @@
-# Construye la app Android de GEA Drive (APK) y la publica en "Releases" con enlace de descarga directo.
+# Construye la app Android de GEA Drive: el APK de descarga directa y el paquete .aab para Google Play,
+# y los publica en "Releases".
 # Sin el secreto APK_CLAVE compila solo una versión de prueba (no se publica).
 name: App Android
 
@@ -28,7 +29,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
       - name: Preparar la firma de la app
         id: firma
@@ -72,8 +73,8 @@ jobs:
           APK_CLAVE: ${{ secrets.APK_CLAVE }}
         run: |
           set -o pipefail
-          if [ "${{ steps.firma.outputs.hay }}" = "si" ]; then TAREA=assembleRelease; else TAREA=assembleDebug; fi
-          gradle -p android "$TAREA" -PcodigoVersion=${{ github.run_number }} -PnombreVersion="$(cat version.txt)" --no-daemon --stacktrace 2>&1 | tee build.log
+          if [ "${{ steps.firma.outputs.hay }}" = "si" ]; then TAREA="assembleDirectoRelease bundlePlayRelease"; else TAREA="assembleDirectoDebug bundlePlayDebug"; fi
+          gradle -p android $TAREA -PcodigoVersion=${{ github.run_number }} -PnombreVersion="$(cat version.txt)" --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Mostrar el error de compilación
         if: failure()
@@ -88,16 +89,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk gea-drive.apk
+          cp android/app/build/outputs/apk/directo/release/app-directo-release.apk gea-drive.apk
           VER=$(cat version.txt)
+          cp android/app/build/outputs/bundle/playRelease/app-play-release.aab "gea-drive-play-$VER.aab"
           gh release delete "v$VER" --cleanup-tag -y 2>/dev/null || true
-          gh release create "v$VER" gea-drive.apk \
+          gh release create "v$VER" gea-drive.apk "gea-drive-play-$VER.aab" \
             --title "GEAdrive $VER" --latest \
-            --notes "App Android de GEA Drive. Descarga directa: https://github.com/${{ github.repository }}/releases/latest/download/gea-drive.apk · Huella SHA-256: ${{ steps.firma.outputs.huella }}"
+            --notes "App Android de GEA Drive (código de versión ${{ github.run_number }}). El archivo .aab es para subir a Google Play. Descarga directa: https://github.com/${{ github.repository }}/releases/latest/download/gea-drive.apk · Huella SHA-256: ${{ steps.firma.outputs.huella }}"
 
       - name: Guardar la versión de prueba
         if: steps.firma.outputs.hay != 'si'
         uses: actions/upload-artifact@v4
         with:
           name: gea-drive-prueba
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/directo/debug/*.apk
