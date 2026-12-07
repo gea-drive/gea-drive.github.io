@@ -42,13 +42,13 @@ function motor() {
 function motorLeaflet() { cargarCss(URLS.lfcss); return window.L ? Promise.resolve(window.L) : cargarScript(URLS.lfjs).then(() => window.L); }
 const oscuro = () => document.documentElement.dataset.t === 'oscuro';
 // colores propios de GEAdrive sobre la base de Protomaps: noche grafito-azul y día gris claro, calles nítidas
-const GEA_NOCHE = { background: '#0d131d', earth: '#111925', park_a: '#0f211c', park_b: '#10261f', wood_a: '#0f1d1a', wood_b: '#0f1d1a', scrub_a: '#111a1a', scrub_b: '#111a1a',
-  hospital: '#1d1418', industrial: '#141922', school: '#161a24', pedestrian: '#141a24', aerodrome: '#141922', water: '#0a2030', sand: '#16181c', beach: '#16181c',
-  buildings: '#1b2433', other: '#242e3e', minor_service: '#242e3e', minor_a: '#2c3749', minor_b: '#283244', link: '#364660', major: '#3d4f6e', highway: '#4b6087',
+const GEA_NOCHE = { background: '#141c2a', earth: '#17202f', park_a: '#15302a', park_b: '#173528', wood_a: '#142a24', wood_b: '#142a24', scrub_a: '#111a1a', scrub_b: '#111a1a',
+  hospital: '#1d1418', industrial: '#141922', school: '#161a24', pedestrian: '#141a24', aerodrome: '#141922', water: '#0e2c44', sand: '#16181c', beach: '#16181c',
+  buildings: '#222d40', other: '#2f3b50', minor_service: '#2f3b50', minor_a: '#3a4862', minor_b: '#35435b', link: '#4a5d80', major: '#52678e', highway: '#6178a6',
   minor_service_casing: '#0b0f16', minor_casing: '#0b0f16', link_casing: '#0b0f16', major_casing_early: '#0b0f16', major_casing_late: '#0b0f16', highway_casing_early: '#0b0f16', highway_casing_late: '#0b0f16',
-  bridges_minor: '#2c3749', bridges_link: '#364660', bridges_major: '#3d4f6e', bridges_highway: '#4b6087', bridges_other: '#242e3e',
-  roads_label_minor: '#7d889c', roads_label_minor_halo: '#0b0f16', roads_label_major: '#9aa5b8', roads_label_major_halo: '#0b0f16',
-  subplace_label: '#8893a8', subplace_label_halo: '#0b0f16', city_label: '#d5dbe5', city_label_halo: '#0b0f16', address_label: '#6b7589', address_label_halo: '#0b0f16', boundaries: '#3a4357' };
+  bridges_minor: '#3a4862', bridges_link: '#4a5d80', bridges_major: '#52678e', bridges_highway: '#6178a6', bridges_other: '#2f3b50',
+  roads_label_minor: '#a3aec2', roads_label_minor_halo: '#141c2a', roads_label_major: '#c2cbda', roads_label_major_halo: '#141c2a',
+  subplace_label: '#a3aec2', subplace_label_halo: '#141c2a', city_label: '#e6ebf2', city_label_halo: '#141c2a', address_label: '#8590a6', address_label_halo: '#141c2a', boundaries: '#3a4357' };
 const GEA_DIA = { background: '#e9ecf1', earth: '#eef0f4', park_a: '#dcefe0', park_b: '#d3ead8', wood_a: '#d9ecdc', wood_b: '#d9ecdc', water: '#b9d3ea',
   buildings: '#dfe3ea', other: '#ffffff', minor_service: '#ffffff', minor_a: '#ffffff', minor_b: '#ffffff', link: '#ffffff', major: '#ffffff', highway: '#fde9e7',
   minor_service_casing: '#d6dbe3', minor_casing: '#d6dbe3', link_casing: '#cdd3dc', major_casing_early: '#c9cfd9', major_casing_late: '#c9cfd9', highway_casing_early: '#f0b7b2', highway_casing_late: '#f0b7b2',
@@ -85,10 +85,17 @@ class Mapa {
       });
     } catch (e) { this.ml = null; return motorLeaflet().then(L => this.conLeaflet(L)).catch(() => this.falla()); }
     m.touchZoomRotate.disableRotation();
-    m.on('error', e => { if (e && e.error && /glyph|font|sprite/i.test(String(e.error.message || ''))) return; });
+    let fallas = 0;
+    m.on('error', e => {
+      if (e && e.error && /glyph|font|sprite/i.test(String(e.error.message || ''))) return;
+      // las calles no cargaron (señal débil o corte): se reintenta unas veces sin que la persona haga nada
+      if (e && e.sourceId === 'protomaps' && fallas < 4) { fallas++; clearTimeout(this.reintento); this.reintento = setTimeout(() => { try { m.setStyle(estilo(oscuro())); } catch {} }, 1500 * fallas); }
+    });
     this.eventos.forEach(([e, f]) => m.on(e, f));
     m.once('load', () => {
       this.listo = true;
+      // si a los 12 s las calles siguen sin aparecer, se vuelven a pedir
+      setTimeout(() => { try { if (this.ml === m && !m.isSourceLoaded('protomaps')) m.setStyle(estilo(oscuro())); } catch {} }, 12000);
       // créditos del mapa: botón (i) cerrado para no tapar la vista
       const at = this.div.querySelector('.maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show');
       this.cola.splice(0).forEach(f => { try { f(); } catch {} }); this.emitirFin();

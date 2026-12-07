@@ -1,16 +1,15 @@
 {
-  "version": "6.1.0.0",
+  "version": "6.1.0.1",
   "fecha": "2026-12-07",
   "apk_minima": "5.2.0.0",
   "cambios": [
+    "Mapa oscuro más claro: calles, colonias y nombres se distinguen mejor",
+    "Si las calles del mapa no cargan por mala señal, la app las vuelve a pedir sola",
     "Navegación dentro de la app para pilotos: mapa en 3D que gira con usted, indicaciones giro a giro con voz y velocímetro",
     "Elija entre la ruta más rápida y hasta dos alternas, con su tiempo, antes de comenzar",
     "Si se sale de la ruta, la app la recalcula sola",
     "Cartel grande con la distancia al próximo giro y el nombre de la calle",
     "Rediseño completo: ofertas con Rechazar o Aceptar, y botón para subir su tarifa mientras espera",
-    "Viaje en curso con el aviso de cuánto falta para que llegue su piloto",
-    "Pilotos: interruptor Conectado/Desconectado, solicitudes nuevas y «deslice para aceptar»",
-    "Ganancias en tarjetas: saldo, calificación, viajes, su vehículo y lo ganado hoy",
-    "Historial de viajes por día con estrellas y precio, y configuración en tarjetas"
+    "Viaje en curso con el aviso de cuánto falta para que llegue su piloto"
   ]
 }
