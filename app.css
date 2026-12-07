@@ -1066,3 +1066,8 @@ body,#app{background:var(--carbon)}
 .opc-e{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--borde);border-radius:14px;cursor:pointer;line-height:1.35}
 .opc-e input{accent-color:var(--rojo);margin-top:3px;flex:none;width:18px;height:18px}
 .opc-e:has(input:checked){border-color:var(--rojo)}
+
+/* Opciones: vehículos de perfil sin cuadro de fondo (oscuro y claro) */
+.tiles a .vlado,.cuad button .vlado{width:92%;height:54px;object-fit:contain;object-position:center;margin:0 auto;filter:drop-shadow(0 5px 6px rgba(0,0,0,.22))}
+.tiles a .vlado{height:60px}
+:root[data-t="oscuro"] .tiles a .vlado.v-os,:root[data-t="oscuro"] .cuad button .vlado.v-os{filter:none}

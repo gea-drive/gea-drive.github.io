@@ -1,8 +1,9 @@
 {
-  "version": "6.1.0.3",
+  "version": "6.1.0.4",
   "fecha": "2026-12-07",
   "apk_minima": "5.2.0.0",
   "cambios": [
+    "En Opciones, los vehículos (Viaje, Moto, Mototaxi y Auto) usan los mismos iconos de la pantalla principal, sin cuadro de fondo, en tema oscuro y claro",
     "Al crear la cuenta, el pasajero indica su edad: 18 años o más, o 16 y 17 con autorización de su madre, padre o tutor",
     "Política de privacidad y términos de uso actualizados para menores de edad",
     "Mapa oscuro más claro: calles, colonias y nombres se distinguen mejor",

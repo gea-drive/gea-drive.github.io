@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '6.1.0.3';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.1.0.4';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -2480,11 +2480,11 @@ function elegirLugar(nombre, hecho) {
 /* Inicio de pantallas de la barra inferior */
 function vOpciones() {
   const pr = C.promo && !S.sesion.usuario.promo ? C.promo : null;
-  const tile = (h, i, t, tag) => `<a href="${h}">${tag ? `<em>${tag}</em>` : ''}${icV(i)}<span>${t}</span></a>`;
+  const tile = (h, i, t, tag) => `<a href="${h}">${tag ? `<em>${tag}</em>` : ''}${i in VEH_IMG ? vLado(i) : icV(i)}<span>${t}</span></a>`;
   pag('Opciones', `<p class="sub-g">Todo en GEAdrive, vaya a donde vaya</p>
     <div class="tiles">${tile('#/viajar', 'auto', 'Viaje', pr ? 'Oferta' : '')}${tile('#/programados', 'reloj2', 'Reserva', '')}${tile('#/favoritos', 'estrella', 'Favoritos', '')}${tile('#/llamadas', 'tel', 'Llamadas', '')}</div>
     <p class="sh">Elija su vehículo</p>
-    <div class="cuad">${tiposOn().map(([k, x]) => `<button data-v="${k}">${icV(x.ic)}<span>${x.n}</span></button>`).join('')}</div>
+    <div class="cuad">${tiposOn().map(([k, x]) => `<button data-v="${k}">${x.ic in VEH_IMG ? vLado(x.ic) : icV(x.ic)}<span>${x.n}</span></button>`).join('')}</div>
     <p class="sh">Más</p>
     <div>${liA('#/promociones', 'etiqueta', 'Ofertas', 'Promociones y bonos')}${liA('#/soporte', 'chat', 'Soporte', 'Escríbanos por WhatsApp')}<a class="li" href="#" data-compartir>${ic('compartir')}<span><b>Invitar a un amigo</b><small>Comparta GEAdrive</small></span>${ic('derecha')}</a></div>`, null, navP('opciones'));
   $$('[data-v]', app).forEach(b => b.onclick = () => { const P = S.pedido = S.pedido || { paso: 'origen', origen: null, destino: null }; P.tipo = b.dataset.v; P.oferta = null; if (P.paso !== 'detalle') P.paso = 'origen'; location.hash = '#/viajar'; });
