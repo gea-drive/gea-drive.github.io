@@ -1,15 +1,15 @@
 {
-  "version": "6.1.0.2",
+  "version": "6.1.0.3",
   "fecha": "2026-12-07",
   "apk_minima": "5.2.0.0",
   "cambios": [
-    "Nuevos iconos de Moto, Mototaxi y Auto para el tema oscuro: se ven completos, sin huecos blancos ni sombras raras",
+    "Al crear la cuenta, el pasajero indica su edad: 18 años o más, o 16 y 17 con autorización de su madre, padre o tutor",
+    "Política de privacidad y términos de uso actualizados para menores de edad",
     "Mapa oscuro más claro: calles, colonias y nombres se distinguen mejor",
     "Si las calles del mapa no cargan por mala señal, la app las vuelve a pedir sola",
     "Navegación dentro de la app para pilotos: mapa en 3D que gira con usted, indicaciones giro a giro con voz y velocímetro",
     "Elija entre la ruta más rápida y hasta dos alternas, con su tiempo, antes de comenzar",
     "Si se sale de la ruta, la app la recalcula sola",
-    "Cartel grande con la distancia al próximo giro y el nombre de la calle",
-    "Rediseño completo: ofertas con Rechazar o Aceptar, y botón para subir su tarifa mientras espera"
+    "Cartel grande con la distancia al próximo giro y el nombre de la calle"
   ]
 }

@@ -624,7 +624,7 @@ async function asegurarEsquema(env) {
   // columnas agregadas después de la primera versión (si ya existen, se ignora el error)
   for (const sql of ['ALTER TABLE viajes ADD COLUMN comision REAL', 'ALTER TABLE usuarios ADD COLUMN docs TEXT', 'ALTER TABLE usuarios ADD COLUMN notas TEXT', 'ALTER TABLE usuarios ADD COLUMN nacimiento TEXT', 'ALTER TABLE usuarios ADD COLUMN color TEXT', 'ALTER TABLE usuarios ADD COLUMN foto INTEGER', 'ALTER TABLE usuarios ADD COLUMN google_sub TEXT', 'ALTER TABLE usuarios ADD COLUMN verificado INTEGER', 'ALTER TABLE usuarios ADD COLUMN fondo_ts INTEGER', 'ALTER TABLE usuarios ADD COLUMN correo TEXT', 'ALTER TABLE usuarios ADD COLUMN bono REAL', 'ALTER TABLE usuarios ADD COLUMN promo TEXT', 'ALTER TABLE viajes ADD COLUMN descuento REAL', 'ALTER TABLE pagos ADD COLUMN tipo TEXT', 'ALTER TABLE viajes ADD COLUMN seguir TEXT', 'ALTER TABLE viajes ADD COLUMN radio_aviso REAL', 'ALTER TABLE viajes ADD COLUMN rev_min_km REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lat REAL', 'ALTER TABLE viajes ADD COLUMN rev_quieto_lng REAL', 'ALTER TABLE viajes ADD COLUMN rev_alerta_ts INTEGER', 'ALTER TABLE viajes ADD COLUMN rev_motivo TEXT', 'ALTER TABLE viajes ADD COLUMN rev_resp TEXT', 'ALTER TABLE viajes ADD COLUMN recoger TEXT', 'ALTER TABLE programados ADD COLUMN recoger TEXT', 'ALTER TABLE usuarios ADD COLUMN rostro_ts INTEGER',
     'ALTER TABLE sesiones ADD COLUMN disp TEXT', 'ALTER TABLE sesiones ADD COLUMN ip TEXT', 'ALTER TABLE sesiones ADD COLUMN ultimo INTEGER', 'ALTER TABLE sesiones ADD COLUMN metodo TEXT',
-    'ALTER TABLE usuarios ADD COLUMN eliminado INTEGER', 'ALTER TABLE viajes ADD COLUMN comision_pct REAL']) {
+    'ALTER TABLE usuarios ADD COLUMN eliminado INTEGER', 'ALTER TABLE usuarios ADD COLUMN edad_decl TEXT', 'ALTER TABLE usuarios ADD COLUMN edad_ts TEXT', 'ALTER TABLE viajes ADD COLUMN comision_pct REAL']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS ix_viajes_seguir ON viajes(seguir)').run();
@@ -818,6 +818,8 @@ async function registro(req, env) {
     placa = texto(b.placa, 4, 12, 'la placa').toUpperCase().replace(/\s/g, '');
     estado = 'pendiente';
   }
+  // el pasajero declara su edad: 18 o más, o 16-17 con autorización de su madre, padre o tutor; menos de 16 no puede crear cuenta
+  const edad = rol === 'pasajero' && b.edad != null ? (b.edad === 'adulto' || b.edad === 'menor_autorizado' ? b.edad : falla('GEAdrive es para personas de 16 años o más. Pida a un adulto que pida el viaje por usted.', 400, 'edad')) : null;
   const existe = await env.DB.prepare('SELECT id FROM usuarios WHERE rol = ? AND telefono = ?').bind(rol, tel).first();
   if (existe) falla('Ese teléfono ya tiene una cuenta. Use "Entrar".', 409, 'existe');
   let verificado = 0, correo = null;
@@ -828,6 +830,7 @@ async function registro(req, env) {
   const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
   await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, verificado, correo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, verificado, correo || (g && g.email ? g.email.toLowerCase() : null), ahora()).run();
+  if (edad) await env.DB.prepare('UPDATE usuarios SET edad_decl = ?, edad_ts = ? WHERE id = ?').bind(edad, ahora(), id).run();
   await bitacora(env, id, null, 'registro', rol);
   if (rol === 'piloto') await notificar(env, ['admin'], { titulo: 'Nuevo piloto por revisar', cuerpo: `${nombre} · ${vehiculo} · placa ${placa}`, url: '/admin/#pilotos', tag: 'pilotos' });
   const u = await env.DB.prepare('SELECT * FROM usuarios WHERE id = ?').bind(id).first();

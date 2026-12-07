@@ -1060,3 +1060,9 @@ body,#app{background:var(--carbon)}
 .tipo-unico .vlado,.mo-veh .vlado{display:inline-block}
 :root[data-t="oscuro"] .tipo-unico .vlado.v-os,:root[data-t="oscuro"] .mo-veh .vlado.v-os{display:inline-block}
 :root[data-t="oscuro"] .tab-v .vlado.v-os{margin-left:auto;margin-right:auto}
+
+/* 6.1.0.3: edad al crear la cuenta */
+.edad-f{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.opc-e{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--borde);border-radius:14px;cursor:pointer;line-height:1.35}
+.opc-e input{accent-color:var(--rojo);margin-top:3px;flex:none;width:18px;height:18px}
+.opc-e:has(input:checked){border-color:var(--rojo)}

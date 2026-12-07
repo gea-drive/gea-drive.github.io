@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '6.1.0.2';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.1.0.3';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -806,16 +806,24 @@ function vNuevo() {
     <div><label class="l" for="pin">Cree un PIN de 4 a 6 números</label><input class="inp pin" id="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
     <div><label class="l" for="pin2" style="margin-top:0">Repita el PIN</label><input class="inp pin" id="pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6"></div>
     ${C.promo ? `<div class="flot"><input class="inp" id="promo" maxlength="20" placeholder=" " style="text-transform:uppercase" value="${esc(t.promo || '')}"><label for="promo">Código de promoción (opcional)</label></div>` : ''}
+    <fieldset class="edad-f"><legend class="l">Su edad</legend>
+      ${[['adulto', 'Tengo 18 años o más'], ['menor_autorizado', 'Tengo 16 o 17 años y mi madre, padre o tutor autoriza que use GEAdrive'], ['menor_16', 'Tengo menos de 16 años']].map(([v, tx]) => `<label class="opc-e"><input type="radio" name="edad" value="${v}"${t.edad === v ? ' checked' : ''}><span>${tx}</span></label>`).join('')}
+    </fieldset>
     <p class="mut peq">Con el PIN entra si cambia de teléfono. En este teléfono podrá entrar con su huella.</p>
+    <p class="mut peq">Al crear su cuenta acepta los <a href="terminos/" target="_blank" rel="noopener">términos de uso</a> y la <a href="privacidad/" target="_blank" rel="noopener">política de privacidad</a>.</p>
     <div id="err"></div>
     <button class="btn rojo" id="ok">Crear cuenta</button>
   </form></div></section>`;
   $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), async () => {
     if ($('#pin').value !== $('#pin2').value) return errorEn($('#err'), 'Los dos PIN no coinciden.');
+    const edadSel = (document.querySelector('input[name="edad"]:checked') || {}).value;
+    if (!edadSel) return errorEn($('#err'), 'Indique su edad para crear la cuenta.');
+    if (edadSel === 'menor_16') return errorEn($('#err'), 'GEAdrive es para personas de 16 años o más. Pida a un adulto que pida el viaje por usted desde su cuenta.');
+    t.edad = edadSel;
     const nombre = `${$('#nom').value.trim()} ${$('#ape').value.trim()}`.trim();
     const codigo = $('#promo') ? $('#promo').value.trim() : '';
     try {
-      const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, google: t.google || undefined, verificado: t.verificado || undefined });
+      const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, edad: edadSel, google: t.google || undefined, verificado: t.verificado || undefined });
       guardarSesion(j.token, j.usuario);
       if (codigo) { try { const p = await api('POST', '/api/promo', { codigo }); guardarSesion(j.token, p.usuario); toast(`¡Listo! Tiene ${q(p.monto)} de bono para sus viajes.`, 5000); } catch (e2) { toast(e2.message, 5000); } }
       despuesDeEntrar();
