@@ -36,6 +36,8 @@ android {
         directo { dimension 'tienda' }
         play {
             dimension 'tienda'
+            // Google Play exige Android 7.0 (API 24) o superior para la protección automática de Play
+            minSdk 24
             buildConfigField 'boolean', 'PLAY', 'true'
             resValue 'string', 'url_inicio', "https://gea-drive.github.io/?app=android&tienda=play&v=${nombreVersion}"
         }
