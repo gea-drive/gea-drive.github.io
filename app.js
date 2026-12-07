@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '6.1.0.1';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.1.0.2';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -976,7 +976,8 @@ function buscarLugar(q, listo, cerca) {
     try { listo(await GEAmapa.buscar(q, cerca || CENTRO)); } catch { listo([]); }
   }, 120);
 }
-const vLado = k => `<img class="vlado" src="vehiculos/${k}-lado.webp?v=1" alt="" draggable="false" decoding="async">`;
+// dos imágenes: la del tema claro y la del tema oscuro (se muestra una según el tema)
+const vLado = k => `<img class="vlado v-cl" src="vehiculos/${k}-lado.webp?v=1" alt="" draggable="false" decoding="async"><img class="vlado v-os" src="vehiculos/${k}-lado-osc.webp?v=1" alt="" draggable="false" decoding="async">`;
 const vArriba = (k, cls = '') => `<img class="${cls}" src="vehiculos/${k in VEH_IMG ? k : 'mototaxi'}-arriba.webp?v=1" alt="" draggable="false" decoding="async">`;
 const pasajeros = t => /pasajero/.test(t.d) ? t.d : t.d + ' pasajeros';
 const tabsVehiculo = sel => tiposOn().length === 1 ? (([k, t]) => `<div class="tipo-unico">${vLado(k)}<span><b>${t.n}</b><small class="mut">${pasajeros(t)} · desde Q${tarifa(k).minimo}</small></span></div>`)(tiposOn()[0]) : `<div class="tabs-v" role="tablist">${tiposOn().map(([k, t]) => `<button type="button" role="tab" aria-selected="${sel === k}" class="tab-v ${sel === k ? 'on' : ''}" data-t="${k}">${vLado(k)}<b>${t.n}</b><small>${ic('usuario')}${(t.d.match(/\d+/) || ['1'])[0]} · <em>Q${tarifa(k).minimo}</em></small></button>`).join('')}</div>`;

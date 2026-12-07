@@ -1052,3 +1052,11 @@ body,#app{background:var(--carbon)}
 .giro-ruta .nav-svg{width:16px;height:16px;stroke:var(--rojo);stroke-width:3.4}
 .nav-veh{width:36px;height:72px}
 .aviso-nav{display:flex;flex-direction:column;gap:10px;margin:6px 0 14px 18px;font-size:14.5px;line-height:1.45;color:var(--acero2)}
+
+/* 6.1.0.2: iconos de vehículo de perfil, versión para tema claro y para tema oscuro */
+.vlado.v-os{display:none}
+:root[data-t="oscuro"] .vlado.v-cl{display:none}
+:root[data-t="oscuro"] .vlado.v-os{display:block;filter:none}
+.tipo-unico .vlado,.mo-veh .vlado{display:inline-block}
+:root[data-t="oscuro"] .tipo-unico .vlado.v-os,:root[data-t="oscuro"] .mo-veh .vlado.v-os{display:inline-block}
+:root[data-t="oscuro"] .tab-v .vlado.v-os{margin-left:auto;margin-right:auto}
