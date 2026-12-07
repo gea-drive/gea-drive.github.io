@@ -1,10 +1,12 @@
 {
-  "version": "5.2.2.0",
+  "version": "6.0.0.0",
   "fecha": "2026-12-07",
   "apk_minima": "5.2.0.0",
   "cambios": [
-    "Versión preparada para Google Play y para Android 16",
-    "La pantalla ya no queda tapada por la barra de estado, la de navegación ni el teclado en los teléfonos nuevos",
-    "La app anuncia los tres servicios: mototaxi, moto y auto"
+    "Nuevo diseño propio de GEAdrive, en tema oscuro y claro, con el rojo de GEA",
+    "Mapa nuevo: colores propios, calles más claras y la ruta en rojo con el tiempo estimado",
+    "Elija moto, mototaxi o auto en tarjetas con su ilustración y su precio desde",
+    "Su vehículo se ve desde arriba en el mapa y gira hacia donde avanza",
+    "Nuevo deslizador para proponer su precio"
   ]
 }

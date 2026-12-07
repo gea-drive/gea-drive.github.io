@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '5.2.2.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.0.0.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -344,7 +344,7 @@ function trazador(m, color) {
     const r = await rutaCalles(a, b);
     if (!mapas.includes(m)) return r;
     if (st.capa) st.capa.remove();
-    st.capa = r ? m.linea(r.linea, { color, ancho: 5 }) : m.linea([a, b], { color, ancho: 4, punteada: true });
+    st.capa = r ? m.linea(r.linea, { color, ancho: 6 }) : m.linea([a, b], { color, ancho: 4, punteada: true });
     st.r = r;
     return r;
   };
@@ -363,7 +363,7 @@ function crearMapa(caja, { centro = CENTRO, zoom = 15, mira = false } = {}) {
 // pin-p = vehículo del piloto: se desliza suave y mira hacia donde avanza
 function marcar(m, latlng, cls, t = 18, tipo) {
   if (!m || !latlng) return null;
-  if (cls === 'pin-p') { const ic = TIPOS[tipo]?.ic || TIPOS[S.sesion?.usuario?.tipo]?.ic || 'mototaxi'; return m.marca(latlng, `<div class="veh${ic in VEH_IMG ? ' veh-img' : ''}">${icV(ic)}</div>`, { rotar: true, animar: true, z: 3 }); }
+  if (cls === 'pin-p') { const k = TIPOS[tipo] ? tipo : TIPOS[S.sesion?.usuario?.tipo] ? S.sesion.usuario.tipo : 'mototaxi'; return m.marca(latlng, `<div class="veh-arriba ${k}">${vArriba(k)}</div>`, { rotar: true, animar: true, z: 3 }); }
   return m.marca(latlng, `<div class="${cls}" style="width:${t}px;height:${t}px"></div>`, { animar: cls === 'pin-yo', z: cls === 'pin-yo' ? 2 : 1 });
 }
 function encuadrar(m, puntos) { if (m) m.encuadrar(puntos.filter(Boolean)); }
@@ -965,7 +965,10 @@ function buscarLugar(q, listo, cerca) {
     try { listo(await GEAmapa.buscar(q, cerca || CENTRO)); } catch { listo([]); }
   }, 120);
 }
-const tabsVehiculo = sel => tiposOn().length === 1 ? (([k, t]) => `<div class="tipo-unico">${icV(t.ic)}<b>${t.n}</b><small>${/pasajero/.test(t.d) ? t.d : t.d + ' pasajeros'}</small></div>`)(tiposOn()[0]) : `<div class="tabs-v" role="tablist">${tiposOn().map(([k, t]) => `<button type="button" role="tab" aria-selected="${sel === k}" class="tab-v ${sel === k ? 'on' : ''}" data-t="${k}">${icV(t.ic)}<b>${t.n}</b></button>`).join('')}</div>`;
+const vLado = k => `<img class="vlado" src="vehiculos/${k}-lado.webp?v=1" alt="" draggable="false" decoding="async">`;
+const vArriba = (k, cls = '') => `<img class="${cls}" src="vehiculos/${k in VEH_IMG ? k : 'mototaxi'}-arriba.webp?v=1" alt="" draggable="false" decoding="async">`;
+const pasajeros = t => /pasajero/.test(t.d) ? t.d : t.d + ' pasajeros';
+const tabsVehiculo = sel => tiposOn().length === 1 ? (([k, t]) => `<div class="tipo-unico">${vLado(k)}<span><b>${t.n}</b><small class="mut">${pasajeros(t)} · desde Q${tarifa(k).minimo}</small></span></div>`)(tiposOn()[0]) : `<div class="tabs-v" role="tablist">${tiposOn().map(([k, t]) => `<button type="button" role="tab" aria-selected="${sel === k}" class="tab-v ${sel === k ? 'on' : ''}" data-t="${k}">${vLado(k)}<b>${t.n}</b><small>${ic('usuario')}${(t.d.match(/\d+/) || ['1'])[0]} · <em>Q${tarifa(k).minimo}</em></small></button>`).join('')}</div>`;
 function editarReferencia(titulo, valor, guardarTxt) {
   const c = document.createElement('div'); c.className = 'cajon abajo';
   c.innerHTML = `<form class="hoja-modal"><b>${titulo}</b><p class="mut peq">Escriba una referencia para que el piloto lo encuentre: color de la casa, negocio cercano, esquina…</p><input class="inp" id="refm" maxlength="110" value="${esc(valor)}"><button class="btn rojo">Guardar</button></form>`;
@@ -1018,7 +1021,7 @@ function vPedir() {
       ${esO ? '<div class="prec" id="prec" role="status" hidden></div>' : ''}
     </div>
     <div class="hoja hoja-pie">${esO
-      ? `${bannerPromo()}${tabsVehiculo(P.tipo)}<button class="buscar" id="dest">${ic('lupa')}<span>¿A dónde y por cuánto?</span></button>`
+      ? `<div class="saludo"><small>${saludoHora()}, ${esc((S.sesion?.usuario?.nombre || '').split(' ')[0])}</small><b>¿A dónde vamos?</b></div><button class="buscar" id="dest">${ic('lupa')}<span>Destino y su precio</span></button>${tabsVehiculo(P.tipo)}${bannerPromo()}`
       : `<div id="err"></div><button class="btn rojo" id="ok">Confirmar destino</button>`}</div>
     ${esO ? navP('viajar') : ''}
   </section>`;
@@ -1027,6 +1030,7 @@ function vPedir() {
   altoHoja(); requestAnimationFrame(altoHoja);
   const centro = previo ? [previo.lat, previo.lng] : esO ? CENTRO : [P.origen.lat + .004, P.origen.lng + .004];
   const m = crearMapa($('#mapa'), { centro, zoom: 16, mira: true });
+  if (m) { const hp = $('.hoja-pie'), nav = $('.nav-pill'); const fijarRelleno = () => m.relleno(hp ? hp.offsetHeight - (nav ? 0 : 0) - 24 : 0); fijarRelleno(); requestAnimationFrame(fijarRelleno); }
   if (!esO && m) marcar(m, [P.origen.lat, P.origen.lng], 'pin-o', 18);
   let txt = previo ? previo.txt : '', editado = !!(previo && previo.editado);
   const ponerTxt = t => { txt = t; const d = $('#dir'); if (d) d.textContent = t; };
@@ -1096,6 +1100,8 @@ function vDetalle() {
     if (!r || !$('#ok')) return;
     const sugAntes = conRecogida(P.tipo, sugerido(P.tipo, dist), P.recoger);
     rc = r; dist = r.km; P.distKm = Math.round(r.km * 100) / 100;
+    // burbuja con el tiempo estimado en la mitad de la ruta
+    if (m && r.linea && r.linea.length > 1) m.marca(r.linea[Math.floor(r.linea.length / 2)], `<div class="burbuja-t">${ic('reloj')}${Math.max(1, Math.round(r.min * 1.15))} min</div>`, { z: 4 });
     if (P.oferta === sugAntes) P.oferta = null;
     pinta();
   });
@@ -1104,11 +1110,13 @@ function vDetalle() {
     const sug = conRecogida(P.tipo, sugerido(P.tipo, dist), P.recoger), T = tarifa(P.tipo), casa = P.recoger === 'casa', rq = casa ? sug - sugerido(P.tipo, dist) : 0;
     if (P.oferta == null || P.oferta < T.minimo || (P.oferta - T.minimo) % T.paso) P.oferta = Math.max(sug, P.oferta == null ? 0 : T.minimo + Math.ceil(Math.max(0, P.oferta - T.minimo) / T.paso) * T.paso);
     paso.innerHTML = `
-      <div class="ruta-res ruta-btn"><button id="camO"><i class="punto" style="background:#F7F8F9"></i><span>${esc(P.origen.txt)}</span></button><button id="camD"><i class="punto" style="background:var(--rojo2);border-radius:3px"></i><span>${esc(P.destino.txt)}</span></button><span class="mut peq" style="font-weight:500">${rc ? `${dist.toFixed(1)} km por calles · ${minutos(rc)}` : `Aprox. ${dist.toFixed(1)} km`}</span></div>
+      <div class="ruta-res ruta-btn"><button id="camO"><i class="punto" style="background:var(--blanco)"></i><span>${esc(P.origen.txt)}</span></button><button id="camD"><i class="punto" style="background:var(--rojo2);border-radius:3px"></i><span>${esc(P.destino.txt)}</span></button><span class="mut peq" style="font-weight:500">${rc ? `${dist.toFixed(1)} km por calles · ${minutos(rc)}` : `Aprox. ${dist.toFixed(1)} km`}</span></div>
       ${tabsVehiculo(P.tipo)}
       ${selectorRecoger(P)}
-      <div><p class="etq">Ofrezca su tarifa · sugerido ${q(sug)}${rq ? ` (incluye ${q(rq)} por recogerlo en casa)` : ''}</p>
+      <div class="tarifa-card"><p class="tarifa-t">¿Cuánto quiere pagar?</p><p class="etq">Sugerido ${q(sug)}${rq ? ` (incluye ${q(rq)} por recogerlo en casa)` : ''}</p>
         <div class="precio"><button id="menos" aria-label="Bajar Q${T.paso}" ${P.oferta <= T.minimo ? 'disabled' : ''}>−</button><div class="monto">${q(P.oferta)}<small>Pago en efectivo</small></div><button id="mas" aria-label="Subir Q${T.paso}">+</button></div>
+        <input type="range" class="desliza" id="desl" min="${T.minimo}" max="${Math.max(sug * 3, T.minimo + T.paso * 10)}" step="${T.paso}" value="${P.oferta}" aria-label="Su oferta" style="--p:${Math.round((P.oferta - T.minimo) / (Math.max(sug * 3, T.minimo + T.paso * 10) - T.minimo) * 100)}%">
+        <div class="desliza-l"><span>${q(T.minimo)}</span><span>${q(Math.max(sug * 3, T.minimo + T.paso * 10))}</span></div>
         <p class="mut peq" style="margin-top:8px">${P.oferta < sug ? `Por debajo de lo sugerido: puede tardar más en encontrar piloto${casa ? '. El piloto decide si acepta o le contraoferta' : ''}.` : P.oferta > sug ? 'Buena oferta: los pilotos cercanos responden más rápido.' : rq ? `Precio sugerido para ${dist ? dist.toFixed(1) + ' km' : 'esta distancia'} con ${q(rq)} por recogerlo en la puerta de su casa. Puede ofrecer menos: el piloto decide si acepta o le contraoferta.` : `Precio justo para ${dist ? dist.toFixed(1) + ' km' : 'esta distancia'}. Dentro de la misma zona ${q(T.minimo)}; cruzar la ciudad desde ${q(T.minimo + T.paso)}.`}</p></div>
       <div class="compromiso">${ic('alerta')}<p><b>El piloto sale por usted en cuanto acepte.</b> Si cancela cuando ya va en camino o no se presenta, recibe una falta: la 2.ª lo bloquea 24 h y la 3.ª suspende su cuenta.</p></div>
       <div id="err"></div>
@@ -1122,6 +1130,8 @@ function vDetalle() {
     $$('.tab-v', paso).forEach(b => b.onclick = () => { P.tipo = b.dataset.t; P.oferta = null; pinta(); });
     $('#menos').onclick = () => { P.oferta = Math.max(T.minimo, P.oferta - T.paso); pinta(); };
     $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + T.paso); pinta(); };
+    // deslizador: mueve el precio en vivo y vuelve a calcular los avisos al soltarlo
+    const dl = $('#desl'); dl.oninput = () => { P.oferta = +dl.value; const mx = +dl.max, mn = +dl.min; dl.style.setProperty('--p', Math.round((P.oferta - mn) / (mx - mn) * 100) + '%'); const mo = $('.monto', paso); if (mo && mo.firstChild) mo.firstChild.nodeValue = q(P.oferta); $('#ok').textContent = 'Buscar piloto por ' + q(P.oferta); }; dl.onchange = () => pinta();
     $('#camO').onclick = () => { P.paso = 'origen'; vPedir(); };
     $('#camD').onclick = () => { P.paso = 'destino'; vPedir(); };
     $('#ok').onclick = async () => { if (faltaRecoger()) return; if (faltaRostro()) return pedirRegistroFacial('#/viajar'); if (!(await aceptarCompromiso())) return; conBoton($('#ok'), async () => {
@@ -1459,7 +1469,7 @@ function vViajePas(v) {
     <div class="hoja"><div class="asa"></div><div class="scroll"><div class="sec col">
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
       <div id="rev"></div>
-      <div class="fila">${avatar(p)}<div style="flex:1;min-width:0"><b>${esc(p.nombre)}</b><div class="mut peq">${calif(p)} · ${esc(p.vehiculo || '')}${p.color ? ' ' + esc(p.color.toLowerCase()) : ''}</div></div><span class="placa">${esc(p.placa || '')}</span></div>
+      <div class="ficha-v"><div><span class="tipo">${TIPOS[v.tipo]?.n || 'Su viaje'}</span><div class="quien">${avatar(p)}<span><b>${esc(p.nombre)}</b><small>${calif(p)} · ${esc(p.vehiculo || '')}${p.color ? ' ' + esc(p.color.toLowerCase()) : ''}</small></span></div><span class="placa">${esc(p.placa || '')}</span></div>${vArriba(v.tipo, 'arriba')}</div>
       ${['aceptado', 'llego'].includes(v.estado) ? `<button type="button" class="enlace-placa" id="placa-no">${ic('escudo')}Antes de subir, revise la placa. ¿No coincide?</button>` : ''}
       <div class="tarjeta fila" style="padding:12px 14px"><div style="flex:1"><div class="mut peq">Código de seguridad</div><div class="codigo">${esc(v.codigo)}</div></div><div style="text-align:right"><div class="mut peq">${v.descuento ? 'Usted paga' : 'Precio acordado'}</div><b style="font-size:22px">${q(v.precio_final - (v.descuento || 0))}</b><div class="mut peq">${v.descuento ? `en efectivo · bono −${q(v.descuento)}` : 'en efectivo'}</div></div></div>
       ${botonesCom()}
@@ -1589,6 +1599,7 @@ async function vHistorial() {
 }
 
 /* ---------- promociones ---------- */
+function saludoHora() { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; }
 function bannerPromo() {
   const u = S.sesion && S.sesion.usuario; if (!u) return '';
   if (u.bono > 0) return `<a class="promo-chip" href="#/promociones">${ic('regalo')}<span>Tiene <b>${q(u.bono)}</b> de bono: se descuenta al aceptar un piloto</span></a>`;
@@ -2012,7 +2023,7 @@ async function vPiloto() {
       const ofrecido = s.mi_oferta && s.mi_oferta.estado === 'pendiente';
       return `<div class="solicitud" data-id="${s.id}">
         <div class="fila"><div style="flex:1;min-width:0"><b>${esc(s.pasajero)}</b><div class="peq gris">${s.km_a_origen != null ? `A ${s.km_a_origen} km de usted · ` : ''}viaje de ${s.distancia_km} km</div></div><div class="of">${q(s.oferta)}</div></div>
-        <div class="ruta-res"><span><i class="punto" style="background:#141517"></i>${esc(s.origen.txt)}</span><span><i class="punto" style="background:#B3201F;border-radius:3px"></i>${esc(s.destino.txt)}</span></div>
+        <div class="ruta-res"><span><i class="punto" style="background:var(--blanco)"></i>${esc(s.origen.txt)}</span><span><i class="punto" style="background:var(--rojo);border-radius:3px"></i>${esc(s.destino.txt)}</span></div>
         ${s.recoger === 'casa' ? `<div class="chip-casa">${ic('casa')}Recoger en la puerta de la casa</div>` : ''}
         ${ofrecido ? `<div class="buscando" style="background:#E4E7EA;color:#141517"><span class="pulso"></span>Ofreció ${q(s.mi_oferta.monto)}. Esperando al pasajero…</div>` : `
         <div><div class="peq gris" style="margin-bottom:6px;font-weight:600">Contraoferta</div><div class="contra">${[1, 2, 3].map(x => s.oferta + x * tarifa(s.tipo).paso).map(m => `<button data-m="${m}">${q(m)}</button>`).join('')}</div></div>
@@ -2053,7 +2064,7 @@ function vViajePil(v) {
       <div class="prog">${PASOS.map(s => `<i class="${PASOS.indexOf(s) <= PASOS.indexOf(v.estado) ? 'on' : ''}"></i>`).join('')}</div>
       <div class="fila"><span class="av">${esc(iniciales(pa.nombre))}</span><div style="flex:1;min-width:0"><b>${esc(pa.nombre)}</b><div class="mut peq">${TIPOS[v.tipo].n} · ${v.distancia_km} km</div></div><div class="monto-of">${q(v.precio_final - (v.descuento || 0))}<small>cobrar en efectivo</small></div></div>
       ${v.descuento ? `<div class="aviso-saldo ambar" style="padding:10px 14px"><b style="font-size:14px">El pasajero usa su bono de ${q(v.descuento)}</b><span>Cobre ${q(v.precio_final - v.descuento)} en efectivo. GEAdrive le abona ${q(v.descuento)} a su saldo al terminar.</span></div>` : ''}
-      <div class="ruta-res"><span><i class="punto" style="background:#F7F8F9"></i>${esc(v.origen.txt)}</span><span><i class="punto" style="background:var(--rojo2);border-radius:3px"></i>${esc(v.destino.txt)}</span></div>
+      <div class="ruta-res"><span><i class="punto" style="background:var(--blanco)"></i>${esc(v.origen.txt)}</span><span><i class="punto" style="background:var(--rojo2);border-radius:3px"></i>${esc(v.destino.txt)}</span></div>
       ${v.recoger === 'casa' && v.estado !== 'en_viaje' ? `<div class="chip-casa">${ic('casa')}Recoger en la puerta de la casa</div>` : ''}
       <a class="btn claro" href="${navegarA(destinoNav.lat, destinoNav.lng)}" target="_blank" rel="noopener">${ic('navegar')}${v.estado === 'en_viaje' ? 'Navegar al destino' : 'Navegar al punto de partida'}</a>
       ${v.estado === 'aceptado' ? '<button class="btn rojo" id="llegue">Ya llegué</button>' : ''}

@@ -774,3 +774,148 @@ input[type=date].inp{color-scheme:inherit}
 .veh .vimg.f-izq{transform:scaleX(-1)}
 .marca-mapa.izq .veh .vimg{transform:scaleX(-1)}
 .marca-mapa.izq .veh .vimg.f-izq{transform:none}
+
+/* ===================================================================================
+   v6.0 · Diseño propio GEAdrive: fondo grafito, tarjetas altas y redondeadas, rojo GEA
+   (oscuro y claro; se aplica encima de todo lo anterior)
+   =================================================================================== */
+:root{--carbon:#f2f3f6;--carbon2:#ffffff;--carbon3:#e6e8ee;--carbon4:#d0d4dc;--acero:#687080;--acero2:#4a5160;--acero3:#1d222c;--blanco:#0c0e13;
+  --rojo:#e2302a;--rojo2:#ff4a3c;--rojo-bg:rgba(226,48,42,.1);--borde:rgba(12,14,19,.07);--sombra:0 10px 30px rgba(20,24,34,.10);--r:22px;color-scheme:light}
+:root[data-t="oscuro"]{--carbon:#0b0d12;--carbon2:#161a22;--carbon3:#232834;--carbon4:#333a48;--acero:#8b94a6;--acero2:#c3c9d4;--acero3:#e9ecf1;--blanco:#ffffff;
+  --rojo-bg:rgba(226,48,42,.16);--borde:rgba(255,255,255,.06);--sombra:0 12px 34px rgba(0,0,0,.45);color-scheme:dark}
+body,#app{background:var(--carbon)}
+.cab h1{font-size:31px;letter-spacing:-.03em}
+.sh{letter-spacing:-.02em}
+
+/* botones */
+.btn{border-radius:999px;min-height:56px;font-weight:700}
+.btn.peq{min-height:46px;border-radius:999px}
+.btn.rojo,.btn.verde,.pie-pasos .btn.rojo{background:var(--rojo);color:#fff}
+.btn.rojo:active,.btn.verde:active{background:#b3201f;opacity:1}
+.btn.claro,.btn.gris{background:var(--carbon2);color:var(--blanco);box-shadow:inset 0 0 0 1px var(--borde)}
+.btn.borde{border:1.5px solid var(--carbon4);color:var(--blanco)}
+.cargando i,.btn .gira{border-top-color:var(--rojo)}
+.btn.rojo .gira{border-color:#fff;border-right-color:transparent}
+
+/* tarjetas y superficies */
+.tarjeta,.oferta,.opcion-grande,.fondo-card,.avi-estado,.buscando,.conectar,.tipo-unico,.saldo-cab,.gana{background:var(--carbon2);border-radius:var(--r);box-shadow:inset 0 0 0 1px var(--borde)}
+.oferta{padding:16px;gap:14px}
+.chip{background:var(--carbon2);box-shadow:inset 0 0 0 1px var(--borde)}
+.chip.on,.segm button.on{background:var(--rojo);color:#fff;box-shadow:none}
+.inp{background:var(--carbon2);border-radius:16px;box-shadow:inset 0 0 0 1px var(--borde)}
+.inp:focus{border-color:var(--rojo)}
+.sw.on{background:var(--rojo)}
+.sw.on::after{background:#fff}
+.rad.on{border-color:var(--rojo)}.rad.on::after{background:var(--rojo)}
+.prog i.on,.barras div.hoy i{background:var(--rojo)}
+.acepto input,:root[data-t="oscuro"] .acepto input{accent-color:var(--rojo)}
+.est.v{background:var(--verde-bg)}
+
+/* barra inferior flotante */
+.nav-pill{background:var(--carbon2);box-shadow:var(--sombra),inset 0 0 0 1px var(--borde);border-radius:34px;padding:7px}
+.nav-pill a.on{background:var(--rojo);color:#fff}
+.nav-pill a.on .ico{stroke:#fff}
+.nav-pill i{background:var(--rojo2)}
+.nav-pill a.on i{background:#fff}
+
+/* listas */
+.li::after{background:var(--borde);left:46px}
+.li>.ico:first-child{color:var(--blanco)}
+.rap a,.ayg a{border:0;background:var(--carbon2);box-shadow:inset 0 0 0 1px var(--borde)}
+.cuad a,.cuad button,.tiles a{background:var(--carbon2);box-shadow:inset 0 0 0 1px var(--borde);border-radius:22px}
+.card-g{background:linear-gradient(135deg,#ff4a3c,#9c1613);border-radius:26px}
+
+/* mapa: botones flotantes, hoja y burbuja */
+.menu-btn,.mapa-btn,.pant-mapa .mapa-btn{background:var(--carbon2);color:var(--blanco);box-shadow:var(--sombra),inset 0 0 0 1px var(--borde)}
+.hoja{background:var(--carbon);border-radius:30px 30px 0 0}
+.hoja-pie{box-shadow:0 -10px 34px rgba(0,0,0,.28)}
+.burbuja{background:var(--carbon2);border-radius:18px;box-shadow:var(--sombra),inset 0 0 0 1px var(--borde)}
+.buscar{height:60px;border-radius:30px;background:var(--carbon2);border:0;box-shadow:inset 0 0 0 1px var(--borde);font-weight:700}
+.buscar .ico{color:var(--rojo)}
+.buscador{background:var(--carbon2);border-radius:28px;box-shadow:var(--sombra),inset 0 0 0 1px var(--borde)}
+.estado-viaje,:root[data-t="oscuro"] .estado-viaje{background:var(--carbon2);color:var(--blanco);border-radius:22px;box-shadow:var(--sombra),inset 0 0 0 1px var(--borde)}
+.estado-viaje .ico{color:var(--rojo)}
+.estado-viaje span[style]{color:var(--acero)!important}
+.promo-chip{border-radius:18px;background:var(--rojo-bg);box-shadow:inset 0 0 0 1px rgba(226,48,42,.35)}
+
+/* saludo de la pantalla de inicio */
+.saludo small{display:block;font-size:14px;font-weight:600;color:var(--acero)}
+.saludo b{display:block;font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin-top:2px}
+
+/* elección del vehículo: tarjetas altas con la ilustración grande */
+.tabs-v{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+.tab-v{position:relative;align-items:flex-start;text-align:left;gap:2px;padding:12px 12px 12px;border-radius:22px;background:var(--carbon2);color:var(--blanco);box-shadow:inset 0 0 0 1px var(--borde);overflow:hidden;min-height:118px}
+.tab-v.on{background:var(--carbon2);box-shadow:inset 0 0 0 2px var(--rojo);color:var(--blanco)}
+.tab-v.on svg,:root:not([data-t="oscuro"]) .tab-v.on svg{background:none;box-shadow:none;stroke:currentColor}
+.tab-v.on::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 50% 0%,rgba(226,48,42,.16),transparent 70%)}
+.tab-v .vlado{position:relative;width:100%;height:58px;object-fit:contain;object-position:center bottom;margin-bottom:6px;filter:drop-shadow(0 6px 8px rgba(0,0,0,.25));transition:transform .25s}
+.tab-v.on .vlado{transform:scale(1.06)}
+.tab-v b{position:relative;font-size:15px;font-weight:800}
+.tab-v small{position:relative;font-size:12px;font-weight:600;color:var(--acero)}
+.tab-v small em{font-style:normal;color:var(--rojo);font-weight:800}
+.tipo-unico{padding:10px 16px;gap:14px}
+.tipo-unico .vlado{width:92px;height:52px;object-fit:contain}
+
+/* viaje: tarjeta del piloto con el vehículo visto desde arriba */
+.ficha-v{position:relative;display:flex;gap:12px;align-items:stretch;background:var(--carbon2);border-radius:26px;padding:16px;box-shadow:inset 0 0 0 1px var(--borde);overflow:hidden;min-height:150px}
+.ficha-v>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;position:relative;z-index:1}
+.ficha-v .tipo{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.ficha-v .quien{display:flex;align-items:center;gap:10px}
+.ficha-v .quien .av{width:40px;height:40px;font-size:14px}
+.ficha-v .quien b{display:block;font-size:15px;line-height:1.2}
+.ficha-v .quien small{display:block;font-size:12.5px;color:var(--acero)}
+.ficha-v .placa{align-self:flex-start}
+.ficha-v .arriba{width:78px;flex:none;align-self:center;filter:drop-shadow(0 10px 14px rgba(0,0,0,.35))}
+.ficha-v::after{content:"";position:absolute;right:-40px;top:50%;width:170px;height:170px;transform:translateY(-50%);border-radius:50%;background:radial-gradient(circle,rgba(226,48,42,.18),transparent 70%)}
+.codigo{color:var(--blanco)}
+
+/* piloto: solicitudes y ganancias */
+.solicitud,:root[data-t="oscuro"] .solicitud{background:var(--carbon2);color:var(--blanco);border:0;border-radius:26px;box-shadow:var(--sombra),inset 0 0 0 1px var(--borde)}
+.solicitud .btn.rojo{background:var(--rojo);color:#fff}
+.solicitud .btn.borde{color:var(--blanco)}
+.solicitud .chip,.solicitud button.chip{background:var(--carbon3)}
+.conectar:has(.sw.on){box-shadow:inset 0 0 0 2px var(--rojo);background:linear-gradient(135deg,rgba(226,48,42,.14),transparent 60%),var(--carbon2)}
+
+/* marcadores del mapa */
+.pin-o{background:var(--blanco);border-color:var(--carbon2)}
+.pin-d{background:var(--rojo);border-radius:6px}
+.pin-yo{background:var(--rojo);border:3px solid #fff;box-shadow:0 0 0 0 rgba(226,48,42,.55),0 3px 8px rgba(0,0,0,.5)}
+@keyframes pulsoYo{0%{box-shadow:0 0 0 0 rgba(226,48,42,.55),0 3px 8px rgba(0,0,0,.5)}100%{box-shadow:0 0 0 22px rgba(226,48,42,0),0 3px 8px rgba(0,0,0,.5)}}
+.veh-arriba{width:30px;height:62px;display:grid;place-items:center;transform:rotate(var(--rumbo,0deg));transition:transform .6s ease;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
+.veh-arriba img{width:100%;height:100%;object-fit:contain}
+.veh-arriba.moto{width:22px;height:54px}
+.big-sw.on{background:var(--rojo)}
+.conectar:has(.big-sw.on){box-shadow:inset 0 0 0 2px var(--rojo);background:linear-gradient(135deg,rgba(226,48,42,.16),transparent 65%),var(--carbon2)}
+.contra button{border-radius:999px;background:var(--carbon3);color:var(--blanco)}
+.contra button:active{background:var(--carbon4)}
+.tipo-unico{display:flex;align-items:center}
+.tipo-unico>span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tipo-unico b{font-size:17px;font-weight:800}
+.tipo-unico small{font-size:13px}
+:root[data-t="oscuro"] .veh-arriba{filter:drop-shadow(0 0 1.5px rgba(255,255,255,.9)) drop-shadow(0 5px 7px rgba(0,0,0,.6))}
+.mapa-caja .mira{top:calc(50% - var(--relleno,0px) / 2)}
+.mapa-caja .burbuja{top:calc(50% - var(--relleno,0px) / 2)}
+/* hoja de inicio más compacta */
+.saludo b{font-size:25px}
+.tab-v{min-height:104px;padding:10px 10px 11px}
+.tab-v .vlado{height:48px;margin-bottom:4px}
+.hoja-pie{gap:12px}
+.tab-v small{display:flex;align-items:center;gap:3px}
+.tab-v small .ico{width:13px;height:13px;stroke-width:2.4}
+/* ¿Cuánto quiere pagar? precio grande y deslizador */
+.tarifa-card{background:var(--carbon2);border-radius:26px;padding:18px 16px 14px;box-shadow:inset 0 0 0 1px var(--borde)}
+.tarifa-t{font-size:20px;font-weight:800;letter-spacing:-.02em;margin-bottom:2px}
+.tarifa-card .precio{background:none;padding:6px 0 2px;box-shadow:none}
+.tarifa-card .precio .monto{font-size:46px;color:var(--rojo)}
+.tarifa-card .precio .monto small{color:var(--acero)}
+.precio button{border-radius:50%;background:var(--carbon3)}
+.desliza{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;margin-top:10px}
+.desliza::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,var(--rojo) var(--p,0%),var(--carbon3) var(--p,0%))}
+.desliza::-moz-range-track{height:8px;border-radius:4px;background:var(--carbon3)}
+.desliza::-moz-range-progress{height:8px;border-radius:4px;background:var(--rojo)}
+.desliza::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-10px;border-radius:50%;background:#fff;border:6px solid var(--rojo);box-shadow:0 3px 10px rgba(0,0,0,.35)}
+.desliza::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#fff;border:6px solid var(--rojo)}
+.desliza-l{display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:var(--acero);margin-top:2px}
+.burbuja-t{display:inline-flex;align-items:center;gap:5px;transform:translate(14px,-130%);padding:7px 11px;border-radius:14px;background:var(--rojo);color:#fff;font-weight:800;font-size:14px;line-height:1;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.burbuja-t .ico{width:15px;height:15px;stroke:#fff}
+.tab-v small{white-space:nowrap}

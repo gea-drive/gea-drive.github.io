@@ -41,12 +41,25 @@ function motor() {
 }
 function motorLeaflet() { cargarCss(URLS.lfcss); return window.L ? Promise.resolve(window.L) : cargarScript(URLS.lfjs).then(() => window.L); }
 const oscuro = () => document.documentElement.dataset.t === 'oscuro';
+// colores propios de GEAdrive sobre la base de Protomaps: noche grafito-azul y día gris claro, calles nítidas
+const GEA_NOCHE = { background: '#0d131d', earth: '#111925', park_a: '#0f211c', park_b: '#10261f', wood_a: '#0f1d1a', wood_b: '#0f1d1a', scrub_a: '#111a1a', scrub_b: '#111a1a',
+  hospital: '#1d1418', industrial: '#141922', school: '#161a24', pedestrian: '#141a24', aerodrome: '#141922', water: '#0a2030', sand: '#16181c', beach: '#16181c',
+  buildings: '#1b2433', other: '#242e3e', minor_service: '#242e3e', minor_a: '#2c3749', minor_b: '#283244', link: '#364660', major: '#3d4f6e', highway: '#4b6087',
+  minor_service_casing: '#0b0f16', minor_casing: '#0b0f16', link_casing: '#0b0f16', major_casing_early: '#0b0f16', major_casing_late: '#0b0f16', highway_casing_early: '#0b0f16', highway_casing_late: '#0b0f16',
+  bridges_minor: '#2c3749', bridges_link: '#364660', bridges_major: '#3d4f6e', bridges_highway: '#4b6087', bridges_other: '#242e3e',
+  roads_label_minor: '#7d889c', roads_label_minor_halo: '#0b0f16', roads_label_major: '#9aa5b8', roads_label_major_halo: '#0b0f16',
+  subplace_label: '#8893a8', subplace_label_halo: '#0b0f16', city_label: '#d5dbe5', city_label_halo: '#0b0f16', address_label: '#6b7589', address_label_halo: '#0b0f16', boundaries: '#3a4357' };
+const GEA_DIA = { background: '#e9ecf1', earth: '#eef0f4', park_a: '#dcefe0', park_b: '#d3ead8', wood_a: '#d9ecdc', wood_b: '#d9ecdc', water: '#b9d3ea',
+  buildings: '#dfe3ea', other: '#ffffff', minor_service: '#ffffff', minor_a: '#ffffff', minor_b: '#ffffff', link: '#ffffff', major: '#ffffff', highway: '#fde9e7',
+  minor_service_casing: '#d6dbe3', minor_casing: '#d6dbe3', link_casing: '#cdd3dc', major_casing_early: '#c9cfd9', major_casing_late: '#c9cfd9', highway_casing_early: '#f0b7b2', highway_casing_late: '#f0b7b2',
+  roads_label_minor: '#6b7385', roads_label_major: '#4f5767', subplace_label: '#6b7385', city_label: '#2c3240' };
 function estilo(osc) {
   const bm = window.basemaps;
+  const base = bm.namedFlavor(osc ? 'dark' : 'light'), sabor = { ...base, ...(osc ? GEA_NOCHE : GEA_DIA) };
   return {
     version: 8, glyphs: URLS.glyphs, sprite: URLS.sprite + (osc ? 'dark' : 'light'),
     sources: { protomaps: { type: 'vector', url: 'pmtiles://' + URLS.tiles, attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · Protomaps' } },
-    layers: bm.layers('protomaps', bm.namedFlavor(osc ? 'dark' : 'light'), { lang: 'es' })
+    layers: bm.layers('protomaps', sabor, { lang: 'es' })
   };
 }
 // precargar la librería del mapa mientras la persona entra a la app
@@ -103,6 +116,11 @@ class Mapa {
     if (this.ml) { const c = this.ml.getCenter(); return { lat: c.lat, lng: c.lng }; }
     if (this.lf) { const c = this.lf.getCenter(); return { lat: c.lat, lng: c.lng }; }
     return { ...this.c };
+  }
+  // deja libre la parte de abajo (la hoja con botones): el centro del mapa, la mira y la burbuja quedan en la parte visible
+  relleno(px) {
+    this.pad = Math.max(0, Math.round(px || 0));
+    this.cuandoListo(() => { if (!this.ml) return; try { this.ml.setPadding({ top: 0, left: 0, right: 0, bottom: this.pad }); } catch {} if (this.div.parentElement) this.div.parentElement.style.setProperty('--relleno', this.pad + 'px'); });
   }
   getZoom() { return this.ml ? this.ml.getZoom() + 1 : this.lf ? this.lf.getZoom() : this.z; }
   setView(ll, z) {
@@ -167,6 +185,10 @@ class Marca {
       // íconos de vehículo vistos de lado: miran a la derecha y se voltean si avanzan hacia el oeste
       const rumbo = Math.atan2((ll[1] - antes[1]) * Math.cos(ll[0] * R), ll[0] - antes[0]) / R;
       this.el.classList.toggle('izq', rumbo < -5 && rumbo > -175);
+      // vehículos vistos desde arriba: giran hacia donde avanzan (por el camino más corto, sin dar la vuelta entera)
+      const prev = this.giro == null ? rumbo : this.giro;
+      this.giro = prev + ((((rumbo - prev) % 360) + 540) % 360 - 180);
+      this.el.style.setProperty('--rumbo', this.giro.toFixed(1) + 'deg');
     }
     cancelAnimationFrame(this.anim);
     if (!this.animar || d < 1 || d > 2000 || document.hidden) { this.poner(ll); return this; }
@@ -186,7 +208,7 @@ class Marca {
 class Linea {
   constructor(mapa, puntos, color, ancho, punteada, borde) {
     this.mapa = mapa; this.p = puntos; this.id = 'gea-linea-' + (++nLinea);
-    this.color = color || (oscuro() ? '#ffffff' : '#111111'); this.ancho = ancho; this.punteada = punteada; this.borde = borde && !punteada;
+    this.color = color || '#e2302a'; this.ancho = ancho; this.punteada = punteada; this.borde = borde && !punteada;
     mapa.lineas.add(this);
     mapa.cuandoListo(() => this.montar());
   }
@@ -197,7 +219,7 @@ class Linea {
     if (mp.ml) {
       const m = mp.ml;
       m.addSource(this.id, { type: 'geojson', data: this.geo() });
-      if (this.borde) m.addLayer({ id: this.id + '-b', type: 'line', source: this.id, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': oscuro() ? '#000000' : '#ffffff', 'line-width': this.ancho + 4, 'line-opacity': .9 } });
+      if (this.borde) m.addLayer({ id: this.id + '-b', type: 'line', source: this.id, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': oscuro() ? '#3b0b09' : '#ffffff', 'line-width': this.ancho + 5, 'line-opacity': .95 } });
       m.addLayer({ id: this.id, type: 'line', source: this.id, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': this.color, 'line-width': this.ancho, 'line-opacity': this.punteada ? .75 : .95, ...(this.punteada ? { 'line-dasharray': [1.2, 1.6] } : {}) } });
     } else if (mp.lf) this.capa = window.L.polyline(this.p, { color: this.color, weight: this.ancho, opacity: .9, dashArray: this.punteada ? '6 8' : null }).addTo(mp.lf);
   }
