@@ -761,6 +761,8 @@ async function ruta(req, env, url) {
     if (m === 'GET' && !accion) return detalleViaje(env, u, id);
     if (m === 'POST' && accion === 'aceptar') return aceptarOferta(req, env, u, id);
     if (m === 'POST' && accion === 'cancelar') return cancelar(env, u, id);
+    if (m === 'POST' && accion === 'rechazar') return rechazarOferta(req, env, u, id);
+    if (m === 'POST' && accion === 'subir') return subirTarifa(req, env, u, id);
     if (m === 'POST' && accion === 'calificar') return calificar(req, env, u, id);
     if (m === 'POST' && accion === 'ofertar') return ofertar(req, env, u, id);
     if (m === 'POST' && accion === 'estado') return cambiarEstado(req, env, u, id);
@@ -1589,6 +1591,38 @@ async function aceptarOferta(req, env, u, id) {
   const ofs = await env.DB.prepare('SELECT piloto_id FROM ofertas WHERE viaje_id = ?').bind(id).all();
   await vivoEnviar(env, (ofs.results || []).map(x => x.piloto_id), { t: 'viaje', v: id, estado: 'aceptado' });
   return detalleViaje(env, u, id);
+}
+
+// el pasajero descarta una oferta: deja de verla y el piloto puede volver a ofrecer otra
+async function rechazarOferta(req, env, u, id) {
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare('SELECT id, pasajero_id, estado FROM viajes WHERE id = ?').bind(id).first();
+  if (!v || v.pasajero_id !== u.id) falla('Viaje no encontrado.', 404, 'viaje');
+  if (v.estado !== 'buscando') falla('Esta solicitud ya no está buscando piloto.', 409, 'estado');
+  const o = await env.DB.prepare("SELECT id, piloto_id, monto FROM ofertas WHERE id = ? AND viaje_id = ? AND estado = 'pendiente'").bind(String(b.oferta_id || ''), id).first();
+  if (!o) falla('Esa oferta ya no está disponible.', 409, 'oferta');
+  await env.DB.prepare("UPDATE ofertas SET estado = 'rechazada' WHERE id = ?").bind(o.id).run();
+  await bitacora(env, u.id, id, 'oferta_rechazada', `Q${o.monto}`);
+  return { cuerpo: { ok: true } };
+}
+
+// el pasajero sube su precio mientras espera: los pilotos cercanos que aún no ofrecieron reciben el aviso de nuevo
+async function subirTarifa(req, env, u, id) {
+  const b = await cuerpoJson(req);
+  const v = await env.DB.prepare('SELECT * FROM viajes WHERE id = ?').bind(id).first();
+  if (!v || v.pasajero_id !== u.id) falla('Viaje no encontrado.', 404, 'viaje');
+  if (v.estado !== 'buscando') falla('Esta solicitud ya no está buscando piloto.', 409, 'estado');
+  const tar = tarifasActuales()[v.tipo], monto = Math.round(Number(b.oferta));
+  if (!Number.isFinite(monto) || monto <= v.oferta || monto > 1000) falla(`Ofrezca más de Q${v.oferta}.`);
+  if ((monto - tar.minimo) % tar.paso) falla(`El precio sube de Q${tar.paso} en Q${tar.paso}.`, 400, 'precio');
+  const g = await env.DB.prepare("UPDATE viajes SET oferta = ? WHERE id = ? AND estado = 'buscando'").bind(monto, id).run();
+  if (!g.meta || !g.meta.changes) falla('Esta solicitud ya no está buscando piloto.', 409, 'estado');
+  await bitacora(env, u.id, id, 'tarifa_subida', `Q${v.oferta} → Q${monto}`);
+  const t = ahora(), radio = v.radio_aviso ?? RADIO_AVISO_KM;
+  const cerca = await env.DB.prepare("SELECT id, lat, lng FROM usuarios WHERE rol = 'piloto' AND estado = 'activo' AND online = 1 AND (fondo_ts IS NULL OR fondo_ts < ?) AND tipo = ? AND ubic_ts > ? AND id NOT IN (SELECT piloto_id FROM viajes WHERE piloto_id IS NOT NULL AND estado IN ('aceptado','llego','en_viaje')) AND id NOT IN (SELECT piloto_id FROM ofertas WHERE viaje_id = ? AND estado = 'pendiente')").bind(t - 60000, v.tipo, t - UBIC_VIGENTE, id).all();
+  const ids = (cerca.results || []).filter(x => km(x.lat, x.lng, v.origen_lat, v.origen_lng) <= radio).map(x => x.id);
+  await notificar(env, ids, { titulo: `Subió la tarifa · Q${monto}`, cuerpo: `${v.origen_txt} → ${v.destino_txt}`, url: '/#/piloto', tag: 'solicitudes', ttl: Math.max(60, Math.round((v.creado + BUSQUEDA_MIN * MIN - t) / 1000)) });
+  return { cuerpo: { ok: true, oferta: monto } };
 }
 
 async function cancelar(env, u, id) {

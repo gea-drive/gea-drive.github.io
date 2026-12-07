@@ -1,8 +1,13 @@
 {
-  "version": "6.0.0.0",
+  "version": "6.0.1.0",
   "fecha": "2026-12-07",
   "apk_minima": "5.2.0.0",
   "cambios": [
+    "Rediseño completo: ofertas con Rechazar o Aceptar, y botón para subir su tarifa mientras espera",
+    "Viaje en curso con el aviso de cuánto falta para que llegue su piloto",
+    "Pilotos: interruptor Conectado/Desconectado, solicitudes nuevas y «deslice para aceptar»",
+    "Ganancias en tarjetas: saldo, calificación, viajes, su vehículo y lo ganado hoy",
+    "Historial de viajes por día con estrellas y precio, y configuración en tarjetas",
     "Nuevo diseño propio de GEAdrive, en tema oscuro y claro, con el rojo de GEA",
     "Mapa nuevo: colores propios, calles más claras y la ruta en rojo con el tiempo estimado",
     "Elija moto, mototaxi o auto en tarjetas con su ilustración y su precio desde",

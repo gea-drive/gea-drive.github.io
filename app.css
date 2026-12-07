@@ -857,8 +857,11 @@ body,#app{background:var(--carbon)}
 .tipo-unico .vlado{width:92px;height:52px;object-fit:contain}
 
 /* viaje: tarjeta del piloto con el vehículo visto desde arriba */
-.ficha-v{position:relative;display:flex;gap:12px;align-items:stretch;background:var(--carbon2);border-radius:26px;padding:16px;box-shadow:inset 0 0 0 1px var(--borde);overflow:hidden;min-height:150px}
-.ficha-v>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;position:relative;z-index:1}
+.ficha-v{position:relative;background:var(--carbon2);border-radius:26px;box-shadow:inset 0 0 0 1px var(--borde);overflow:hidden}
+.ficha-in{display:flex;gap:12px;align-items:stretch;padding:16px;min-height:140px;position:relative}
+.ficha-in>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;position:relative;z-index:1}
+.eta-v{display:flex;align-items:center;gap:8px;background:var(--rojo);color:#fff;font-weight:800;font-size:14.5px;padding:11px 16px;border-radius:26px 26px 18px 18px}
+.eta-v .ico{width:18px;height:18px;stroke:#fff}
 .ficha-v .tipo{font-size:22px;font-weight:800;letter-spacing:-.02em}
 .ficha-v .quien{display:flex;align-items:center;gap:10px}
 .ficha-v .quien .av{width:40px;height:40px;font-size:14px}
@@ -866,7 +869,7 @@ body,#app{background:var(--carbon)}
 .ficha-v .quien small{display:block;font-size:12.5px;color:var(--acero)}
 .ficha-v .placa{align-self:flex-start}
 .ficha-v .arriba{width:78px;flex:none;align-self:center;filter:drop-shadow(0 10px 14px rgba(0,0,0,.35))}
-.ficha-v::after{content:"";position:absolute;right:-40px;top:50%;width:170px;height:170px;transform:translateY(-50%);border-radius:50%;background:radial-gradient(circle,rgba(226,48,42,.18),transparent 70%)}
+.ficha-in::after{content:"";position:absolute;right:-40px;top:50%;width:170px;height:170px;transform:translateY(-50%);border-radius:50%;background:radial-gradient(circle,rgba(226,48,42,.18),transparent 70%)}
 .codigo{color:var(--blanco)}
 
 /* piloto: solicitudes y ganancias */
@@ -919,3 +922,97 @@ body,#app{background:var(--carbon)}
 .burbuja-t{display:inline-flex;align-items:center;gap:5px;transform:translate(14px,-130%);padding:7px 11px;border-radius:14px;background:var(--rojo);color:#fff;font-weight:800;font-size:14px;line-height:1;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.35)}
 .burbuja-t .ico{width:15px;height:15px;stroke:#fff}
 .tab-v small{white-space:nowrap}
+/* ofertas de pilotos: rechazar o aceptar, y subir la tarifa */
+.of-cab{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:var(--acero);padding-bottom:10px;border-bottom:1px solid var(--borde)}
+.of-cab .ico{width:16px;height:16px}
+.of-cab span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.of-cab .fav{color:#e3a21a}
+.oferta .placa{display:inline-block}
+.oferta .monto-of{font-size:24px;font-weight:800;color:var(--blanco)}
+.of-bot{display:grid;grid-template-columns:1fr 1.5fr;gap:10px}
+.subir-t{display:flex;align-items:center;gap:12px;background:var(--carbon2);border-radius:24px;padding:12px 12px 12px 18px;box-shadow:inset 0 0 0 1px var(--borde)}
+.subir-t>div:first-child{flex:1;min-width:0}
+.subir-t small{display:block;font-size:12px;font-weight:700;color:var(--acero)}
+.subir-t b{font-size:24px;font-weight:800;color:var(--rojo)}
+.subir-b{display:flex;gap:6px}
+.subir-b button{width:40px;height:40px;border-radius:50%;background:var(--carbon3);font-size:22px;font-weight:700}
+.subir-b button:disabled{opacity:.35}
+.subir-t .btn{width:auto;padding:0 16px;min-height:44px}
+/* piloto: conectado/desconectado y solicitudes */
+.conectar2{display:flex;flex-direction:column;gap:8px;align-items:center}
+.seg-on{position:relative;display:grid;grid-template-columns:1fr 1fr;width:100%;height:58px;border-radius:29px;background:var(--carbon2);box-shadow:inset 0 0 0 1px var(--borde);padding:5px;font-weight:800;font-size:15px}
+.seg-on span{position:relative;z-index:1;display:grid;place-items:center;color:var(--acero);transition:color .25s}
+.seg-on i{position:absolute;top:5px;bottom:5px;left:5px;width:calc(50% - 5px);border-radius:24px;background:var(--carbon4);transition:transform .3s cubic-bezier(.2,.8,.2,1),background .3s}
+.seg-on:not(.on) span:first-child{color:var(--blanco)}
+.seg-on.on i{transform:translateX(100%);background:var(--rojo)}
+.seg-on.on span:nth-child(2){color:#fff}
+.sol-cab{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sol-cab .dist{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:999px;background:var(--rojo-bg);color:var(--rojo);font-size:13px;font-weight:800}
+.sol-cab .dist .ico{width:15px;height:15px}
+.solicitud .of{font-size:28px;font-weight:800;letter-spacing:-.02em}
+.ver-mapa{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--carbon3);color:var(--blanco);flex:none}
+.ver-mapa .ico{width:20px;height:20px}
+.desl-ok{position:relative;height:60px;border-radius:30px;background:var(--rojo);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+.desl-ok::before{content:"";position:absolute;inset:0;background:rgba(255,255,255,.18);transform-origin:left;transform:scaleX(var(--avance,0))}
+.desl-ok span{position:relative;padding-left:44px;opacity:calc(1 - var(--avance,0) * 1.4)}
+.desl-ok i{position:absolute;left:6px;top:6px;width:48px;height:48px;border-radius:50%;background:#fff;color:var(--rojo);display:grid;place-items:center;transition:transform .3s;cursor:grab;touch-action:none;z-index:1}
+.desl-ok i .ico{width:24px;height:24px;stroke-width:2.6}
+.desl-ok.hecho span{opacity:0}
+/* ganancias del piloto: mosaico de tarjetas */
+.mosaico{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mo{display:flex;flex-direction:column;gap:2px;min-height:96px;padding:14px 16px;border-radius:24px;background:var(--carbon2);box-shadow:inset 0 0 0 1px var(--borde);text-decoration:none;color:var(--blanco);position:relative;overflow:hidden}
+.mo small{font-size:12.5px;font-weight:700;color:var(--acero)}
+.mo b{font-size:30px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.mo-ancho{grid-column:1 / -1}
+.mo-rojo{background:linear-gradient(135deg,#ff4a3c,#b3201f);color:#fff;box-shadow:0 12px 26px rgba(226,48,42,.28)}
+.mo-rojo small{color:rgba(255,255,255,.85)}
+.mo-rojo b{font-size:38px}
+.mo-btn{position:absolute;right:14px;bottom:14px;display:inline-flex;align-items:center;gap:4px;padding:8px 14px;border-radius:999px;background:#0b0d12;color:#fff;font-size:13px;font-weight:800}
+.mo-btn .ico{width:15px;height:15px}
+.mo-osc{background:#0b0d12;color:#fff;box-shadow:none}
+:root[data-t="oscuro"] .mo-osc{background:var(--carbon3)}
+.mo-osc small{color:#9aa3b5}
+.mo-veh .vlado{width:100%;height:44px;object-fit:contain;object-position:left center;margin:4px 0 2px}
+.mo-veh span{font-size:12px;font-weight:700;color:var(--acero);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* historial de viajes en tarjetas */
+.dia-h{font-size:14px;font-weight:800;margin:18px 2px 8px}
+.dia-h::first-letter{text-transform:uppercase}
+.dia-h:first-child{margin-top:4px}
+.viaje-c{background:var(--carbon2);border-radius:24px;padding:14px 16px;margin-bottom:10px;box-shadow:inset 0 0 0 1px var(--borde);display:flex;flex-direction:column;gap:10px}
+.vc-cab{display:flex;align-items:center;gap:12px}
+.vc-ic{width:44px;height:44px;border-radius:50%;background:var(--carbon3);display:grid;place-items:center;flex:none;overflow:hidden}
+.vc-img{height:36px;width:auto;transform:rotate(90deg)}
+.vc-cab .der{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.vc-cab .der b{font-size:18px;font-weight:800}
+.estrellas{display:block;font-size:14px;letter-spacing:1px;line-height:1.2}
+.estrellas i{font-style:normal;color:var(--carbon4)}
+.estrellas i.on{color:#e3a21a}
+.vc-ruta{display:flex;flex-direction:column;gap:6px;font-size:13.5px;font-weight:600;color:var(--acero2)}
+.vc-ruta span{display:flex;align-items:center;gap:10px;min-width:0}
+.vc-ruta .ico{width:14px;height:14px;color:var(--rojo);flex:none}
+.vc-ruta .punto{width:9px;height:9px;margin:0 2px}
+/* listas agrupadas en tarjetas (configuración, cuenta…) */
+.sec>.li{background:var(--carbon2);padding:14px 16px;border-radius:0}
+.sec>.li::after{left:58px;right:16px}
+.sec>:not(.li)+.li,.sec>.li:first-child{border-radius:22px 22px 0 0}
+.sec>.li:has(+ :not(.li)),.sec>.li:last-child{border-radius:0 0 22px 22px}
+.sec>.li:has(+ :not(.li))::after,.sec>.li:last-child::after{display:none}
+.sec>:not(.li)+.li:has(+ :not(.li)),.sec>:not(.li)+.li:last-child,.sec>.li:first-child:has(+ :not(.li)){border-radius:22px}
+.sec>.li+[hidden]+.li{border-radius:0}
+.sec>.sh{font-size:16px;margin:24px 4px 10px;color:var(--acero2)}
+#salir{color:var(--rojo)!important;justify-content:flex-start}
+#salir b{color:var(--rojo)}
+.perfil-card{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 14px;background:var(--carbon2);border-radius:24px;padding:16px 16px 0;box-shadow:inset 0 0 0 1px var(--borde);margin-top:6px;overflow:hidden}
+.perfil-card .av{width:54px;height:54px;font-size:18px}
+.perfil-card b{display:block;font-size:18px;font-weight:800}
+.perfil-card small{display:block;color:var(--acero);font-size:13.5px}
+.perfil-pie{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;margin:10px -16px 0;padding:12px 16px;border-top:1px solid var(--borde);background:linear-gradient(90deg,var(--rojo-bg),transparent)}
+.perfil-pie a{color:var(--rojo);font-weight:800;font-size:14px;text-decoration:none}
+.verif{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;background:var(--verde-bg);color:#2fa36b;font-style:normal;font-weight:800;font-size:12.5px;text-decoration:none}
+.verif .ico{width:14px;height:14px}
+.verif.no{background:var(--rojo-bg);color:var(--rojo)}
+.seg-on i{z-index:0}
+.seg-on span{z-index:1}
+.seg-on.on span:nth-child(2),.seg-on:not(.on) span:first-child{color:#fff!important}
+:root:not([data-t="oscuro"]) .seg-on:not(.on) span:first-child{color:var(--blanco)!important}
+:root:not([data-t="oscuro"]) .seg-on:not(.on) i{background:var(--carbon3)}
