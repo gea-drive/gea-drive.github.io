@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '6.0.1.0';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.1.0.0';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -18,6 +18,7 @@ const primerNombre = n => String(n || '').trim().split(/\s+/)[0];
 const leer = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const guardar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const S = { sesion: leer('geadrive.sesion'), pedido: null, online: false, geoWatch: null, ultimaUbic: null, ultimoEnvio: 0, vistos: new Set() };
+if (location.hostname === '127.0.0.1') window.__S = S;   // solo en las pruebas locales
 
 /* ---------- registro de errores: Firebase Crashlytics (app) y servidor ---------- */
 const erroresVistos = new Set();
@@ -238,7 +239,7 @@ function iniciarGeo() {
   const filtro = filtroUbic();
   S.geoWatch = navigator.geolocation.watchPosition(p => {
     const f = filtro(p); if (!f) return;
-    S.ultimaUbic = f.ll; S.ultimaPrec = Math.round(f.acc);
+    S.ultimaUbic = f.ll; S.ultimaPrec = Math.round(f.acc); S.ultimaVel = p.coords.speed; S.ultimoRumbo = p.coords.heading;
     if (Date.now() - S.ultimoEnvio > 15000) { S.ultimoEnvio = Date.now(); api('POST', '/api/piloto/estado', { lat: S.ultimaUbic[0], lng: S.ultimaUbic[1] }).catch(() => {}); }
     if (window._marcaYo) window._marcaYo.setLatLng(S.ultimaUbic);
     if (S.alMover) S.alMover(S.ultimaUbic);
@@ -2092,6 +2093,183 @@ async function vPiloto() {
   });
 }
 
+/* ================= navegación dentro de la app (piloto) =================
+   Ruta por calles del mapa propio, vista inclinada que gira hacia donde avanza, indicaciones giro a giro con voz,
+   velocímetro, rutas alternas al empezar y recálculo si se sale de la ruta. */
+const FLECHAS = {
+  der: '<path d="M7 20v-7a4 4 0 0 1 4-4h8"/><path d="M15 5l4 4-4 4"/>',
+  izq: '<path d="M17 20v-7a4 4 0 0 0-4-4H5"/><path d="M9 5L5 9l4 4"/>',
+  'leve-der': '<path d="M8 20v-6l8-8"/><path d="M11 6h5v5"/>',
+  'leve-izq': '<path d="M16 20v-6L8 6"/><path d="M13 6H8v5"/>',
+  vuelta: '<path d="M8 20V9a4 4 0 0 1 8 0v4"/><path d="M12 10l4 4 4-4"/>',
+  recto: '<path d="M12 20V5"/><path d="M7 10l5-5 5 5"/>',
+  meta: '<path d="M6 21V4"/><path d="M6 4h12l-2.5 4L18 12H6"/>'
+};
+const flecha = t => `<svg viewBox="0 0 24 24" class="nav-svg">${FLECHAS[t] || FLECHAS.recto}</svg>`;
+const rumboEntre = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
+const difAng = (a, b) => ((b - a + 540) % 360) - 180;
+// Convierte la línea de la ruta en maniobras: cada curva fuerte (>30°) es un giro; las rectas largas se agrupan
+function maniobras(linea) {
+  const acum = [0]; for (let i = 1; i < linea.length; i++) acum.push(acum[i - 1] + kmEntre(linea[i - 1], linea[i]) * 1000);
+  const out = [];
+  for (let i = 1; i < linea.length - 1; i++) {
+    // rumbo de entrada y de salida medidos sobre ~15 m para no confundir el ruido de la línea con un giro
+    let a = i - 1; while (a > 0 && acum[i] - acum[a] < 15) a--;
+    let b = i + 1; while (b < linea.length - 1 && acum[b] - acum[i] < 15) b++;
+    const g = difAng(rumboEntre(linea[a], linea[i]), rumboEntre(linea[i], linea[b])), ag = Math.abs(g);
+    if (ag < 30) continue;
+    const tipo = ag > 150 ? 'vuelta' : ag < 55 ? (g > 0 ? 'leve-der' : 'leve-izq') : (g > 0 ? 'der' : 'izq');
+    const u = out[out.length - 1];
+    if (u && acum[i] - u.m < 12) { if (ag > Math.abs(u.g)) Object.assign(u, { i, m: acum[i], g, tipo, ll: linea[i] }); continue; }
+    out.push({ i, m: acum[i], g, tipo, ll: linea[i] });
+  }
+  out.push({ i: linea.length - 1, m: acum[acum.length - 1], tipo: 'meta', ll: linea[linea.length - 1] });
+  return { lista: out, acum, total: acum[acum.length - 1] };
+}
+const TXT_MAN = { der: 'Gire a la derecha', izq: 'Gire a la izquierda', 'leve-der': 'Manténgase a la derecha', 'leve-izq': 'Manténgase a la izquierda', vuelta: 'Dé la vuelta', recto: 'Siga recto', meta: 'Llegó a su destino' };
+const enMetros = m => m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`;
+// punto de la ruta más cercano a la posición (busca alrededor del último para no saltar a otra parte de la ruta)
+function sobreRuta(ll, linea, acum, desde) {
+  let mejor = null; const cos = Math.cos(ll[0] * Math.PI / 180);
+  for (let i = Math.max(0, desde - 3); i < Math.min(linea.length - 1, desde + 60); i++) {
+    const a = linea[i], b = linea[i + 1];
+    const ax = (a[1] - ll[1]) * 111320 * cos, ay = (a[0] - ll[0]) * 110574, bx = (b[1] - ll[1]) * 111320 * cos, by = (b[0] - ll[0]) * 110574;
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+    const d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (!mejor || d < mejor.d) mejor = { i, d, m: acum[i] + t * Math.sqrt(L2), rumbo: rumboEntre(a, b) };
+  }
+  return mejor;
+}
+let vozNav = null;
+function hablarNav(txt) {
+  if (leer('gd.navMudo') || !window.speechSynthesis) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(txt), vs = speechSynthesis.getVoices().filter(x => /^es/i.test(x.lang));
+    vozNav = vozNav || vs.filter(x => /US/i.test(x.lang))[1] || vs.find(x => /US|419|MX/i.test(x.lang)) || vs[0];
+    if (vozNav) { u.voice = vozNav; u.lang = vozNav.lang; } else u.lang = 'es-US';
+    u.rate = .98; speechSynthesis.speak(u);
+  } catch {}
+}
+async function avisoNavegacion() {
+  if (leer('gd.navAviso')) return true;
+  return new Promise(ok => {
+    const c = document.createElement('div'); c.className = 'cajon abajo';
+    c.innerHTML = `<div class="hoja-modal"><b>Antes de navegar</b>
+      <ul class="aviso-nav"><li>Las leyes de tránsito, las señales y lo que usted ve en la calle siempre van primero que las indicaciones de la app.</li>
+      <li>El mapa puede tener errores y la ruta es solo una sugerencia: puede no ser siempre el mejor camino.</li>
+      <li>No escriba ni toque el teléfono mientras maneja: la app le indica los giros con voz.</li></ul>
+      <button class="btn rojo" id="ac">Entendido, empezar</button><button class="btn borde" id="no">Ahora no</button></div>`;
+    document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+    const cerrar = r => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); ok(r); };
+    $('#ac', c).onclick = () => { guardar('gd.navAviso', true); cerrar(true); }; $('#no', c).onclick = () => cerrar(false);
+  });
+}
+async function vNavegar(v, meta, metaTxt) {
+  if (!(await avisoNavegacion())) return;
+  limpiar(); window._marcaYo = null; iniciarGeo();
+  let bloqueo = null;
+  const salir = () => { S.alMover = null; try { speechSynthesis.cancel(); } catch {} try { bloqueo && bloqueo.release(); } catch {} render(); };
+  app.innerHTML = `<section class="pant nav-pant">
+    <div class="mapa-caja mapa-full" id="mapa"></div>
+    <div class="nav-cartel" id="ncart" hidden><div class="nav-fl" id="nfl"></div><div class="nav-tx"><b id="ndist"></b><span id="ntxt"></span><small id="ncalle"></small></div></div>
+    <div class="nav-luego" id="nlue" hidden></div>
+    <div class="nav-vel" id="nvelc" hidden><b id="nvel">0</b><small>km/h</small></div>
+    <div class="nav-lat"><button class="mapa-btn nav-b" id="nvoz" aria-label="Voz">${ic(leer('gd.navMudo') ? 'micno' : 'sonido')}</button><button class="mapa-btn nav-b" id="ncen" aria-label="Centrar" hidden>${ic('navegar')}</button></div>
+    <div class="nav-pie" id="npie"><div class="nav-res"><b id="nmin">Calculando ruta…</b><span id="nkm">${esc(metaTxt || '')}</span></div><div id="nalt" class="nav-alt"></div><div class="nav-bot"><button class="btn borde" id="nsal">Salir</button><button class="btn rojo" id="ncom" disabled>Comenzar</button></div></div>
+  </section>`;
+  $('#nsal').onclick = salir;
+  $('#nvoz').onclick = () => { const mudo = !leer('gd.navMudo'); guardar('gd.navMudo', mudo || null); $('#nvoz').innerHTML = ic(mudo ? 'micno' : 'sonido'); if (mudo) try { speechSynthesis.cancel(); } catch {} };
+  const m = crearMapa($('#mapa'), { centro: S.ultimaUbic || meta, zoom: 15 });
+  if (!m) return;
+  m.marca(meta, `<div class="meta-nav">${flecha('meta')}</div>`, { z: 3 });
+  // sin GPS todavía: se espera la primera lectura sin salir de la pantalla
+  let yo = S.ultimaUbic;
+  if (!yo) { $('#nmin').textContent = 'Esperando señal de GPS…'; yo = await Promise.race([ubicacionActual().catch(() => null), new Promise(ok => { S.alMover = ll => { S.alMover = null; ok(ll); }; })]); if (!yo) yo = await new Promise(ok => { S.alMover = ll => { S.alMover = null; ok(ll); }; }); }
+  if (!document.querySelector('.nav-pant')) return;
+  const tipo = S.sesion.usuario.tipo in VEH_IMG ? S.sesion.usuario.tipo : 'mototaxi';
+  const veh = m.marca(yo, `<div class="veh-arriba ${tipo} nav-veh">${vArriba(tipo)}</div>`, { z: 5 });
+  // 1) rutas: la más rápida y hasta 2 alternas para elegir antes de comenzar
+  let ops = [];
+  try { ops = await GEAmapa.rutas(yo, meta, 3); } catch {}
+  if (!ops.length) { $('#nmin').textContent = 'No se encontró una ruta por calles'; $('#nkm').textContent = 'Use Google Maps para este viaje.'; return; }
+  let sel = 0, capas = [];
+  const llegada = min => new Date(Date.now() + min * 60000).toLocaleTimeString('es-GT', { hour: 'numeric', minute: '2-digit' });
+  const pintarOps = () => {
+    capas.forEach(c => c.remove()); capas = [];
+    ops.forEach((r, k) => { if (k !== sel) capas.push(m.linea(r.linea, { color: '#7d8799', ancho: 5 })); });
+    capas.push(m.linea(ops[sel].linea, { ancho: 7 }));
+    ops.forEach((r, k) => capas.push(m.marca(r.linea[Math.floor(r.linea.length * (.35 + k * .15))], `<div class="burbuja-t ${k === sel ? '' : 'alt'}" data-k="${k}">${ic('reloj')}${Math.max(1, Math.round(r.min * 1.15))} min</div>`, { z: 4 })));
+    const r = ops[sel];
+    $('#nmin').textContent = `${Math.max(1, Math.round(r.min * 1.15))} min · ${r.km.toFixed(1)} km`;
+    $('#nkm').textContent = `Llegada ${llegada(r.min * 1.15)} · ${metaTxt || ''}`;
+    $('#nalt').innerHTML = ops.length > 1 ? ops.map((x, k) => `<button class="chip ${k === sel ? 'on' : ''}" data-k="${k}">${k ? 'Alterna ' + k : 'Más rápida'} · ${Math.max(1, Math.round(x.min * 1.15))} min</button>`).join('') : '';
+    $$('#nalt [data-k]').forEach(b => b.onclick = () => { sel = +b.dataset.k; pintarOps(); });
+    $('#ncom').disabled = false;
+  };
+  pintarOps(); encuadrar(m, [yo, meta]); m.relleno($('#npie').offsetHeight + 10);
+  // 2) navegación
+  $('#ncom').onclick = async () => {
+    try { bloqueo = await navigator.wakeLock?.request('screen'); } catch {}
+    $('#nalt').remove(); $('#ncom').remove(); $('#ncart').hidden = false; $('#nvelc').hidden = false; $('#npie').classList.add('activa');
+    let r = ops[sel], man = maniobras(r.linea), idx = 0, fuera = 0, dicho = {}, rumbo = rumboEntre(r.linea[0], r.linea[Math.min(3, r.linea.length - 1)]), siguiendo = true, llego = false;
+    capas.forEach(c => c.remove()); capas = [m.linea(r.linea, { ancho: 8 })];
+    const flechasRuta = () => man.lista.filter(x => x.tipo !== 'meta').slice(0, 12).map(x => m.marca(x.ll, `<div class="giro-ruta" data-abs="${rumboEntre(r.linea[x.i], r.linea[Math.min(r.linea.length - 1, x.i + 1)]).toFixed(0)}">${flecha('recto')}</div>`, { z: 2 }));
+    capas.push(...flechasRuta());
+    m.edificios3d(true); m.libre(true);
+    const alto = document.querySelector('.nav-pant').offsetHeight;
+    m.relleno($('#npie').offsetHeight, alto * .35);
+    m.on('dragstart', () => { siguiendo = false; $('#ncen').hidden = false; });
+    $('#ncen').onclick = () => { siguiendo = true; $('#ncen').hidden = true; mover(yo, true); };
+    const recalcular = async () => {
+      $('#ntxt').textContent = 'Recalculando ruta…'; hablarNav('Recalculando ruta');
+      const nr = await GEAmapa.ruta(yo, meta).catch(() => null); if (!nr) return;
+      r = nr; man = maniobras(r.linea); idx = 0; fuera = 0; dicho = {};
+      capas.forEach(c => c.remove()); capas = [m.linea(r.linea, { ancho: 8 }), ...flechasRuta()];
+    };
+    const mover = async (ll, forzar) => {
+      if (llego) return;
+      const antes = yo; yo = ll; veh.setLatLng(ll);
+      const p = sobreRuta(ll, r.linea, man.acum, idx);
+      if (p) idx = p.i;
+      // fuera de la ruta: 3 lecturas seguidas a más de 45 m
+      if (p && p.d > 45) { if (++fuera >= 3) { await recalcular(); return; } } else fuera = 0;
+      // rumbo: GPS si va en movimiento; si no, el de la calle en la que está
+      const vel = S.ultimaVel != null && S.ultimaVel >= 0 ? S.ultimaVel * 3.6 : antes ? kmEntre(antes, ll) * 3600 / 1.5 : 0;
+      if (S.ultimoRumbo != null && !isNaN(S.ultimoRumbo) && vel > 6) rumbo = S.ultimoRumbo; else if (p) rumbo = p.rumbo;
+      $('#nvel').textContent = Math.round(Math.max(0, vel || 0));
+      if (siguiendo || forzar) m.camara({ ll, rumbo, inclinacion: 58, zoom: vel > 45 ? 16.6 : 17.6, dur: 900 });
+      // el vehículo siempre apunta hacia arriba porque el mapa gira con él
+      veh.el.style.setProperty('--rumbo', (siguiendo ? 0 : (rumbo - m.rumbo() + 360) % 360).toFixed(0) + 'deg');
+      // flechas de giro sobre la ruta: apuntan hacia la calle de salida, corregidas por el giro del mapa
+      const vista = siguiendo ? rumbo : m.rumbo();
+      $$('.giro-ruta').forEach(f => f.style.setProperty('--g', ((+f.dataset.abs - vista + 360) % 360).toFixed(0) + 'deg'));
+      const recorrido = p ? p.m : 0, falta = Math.max(0, man.total - recorrido);
+      const sig = man.lista.find(x => x.m > recorrido + 5) || man.lista[man.lista.length - 1];
+      const dSig = Math.max(0, sig.m - recorrido);
+      $('#nfl').innerHTML = flecha(sig.tipo); $('#ndist').textContent = sig.tipo === 'meta' && dSig < 30 ? '' : enMetros(dSig);
+      $('#ntxt').textContent = TXT_MAN[sig.tipo];
+      const k = man.lista.indexOf(sig);
+      if (!sig.calle && sig.tipo !== 'meta') { sig.calle = '…'; const pos = r.linea[Math.min(r.linea.length - 1, sig.i + 3)]; GEAmapa.calle(pos[0], pos[1]).then(n => { sig.calle = n || ''; }).catch(() => { sig.calle = ''; }); }
+      $('#ncalle').textContent = sig.tipo === 'meta' ? (metaTxt || '') : sig.calle && sig.calle !== '…' ? 'hacia ' + sig.calle : '';
+      const luego = man.lista[k + 1]; const lu = $('#nlue');
+      if (luego && luego.m - sig.m < 120 && luego.tipo !== 'meta') { lu.hidden = false; lu.innerHTML = `Luego ${flecha(luego.tipo)}`; } else lu.hidden = true;
+      const min = Math.max(1, Math.round(falta / 1000 / Math.max(15, vel || 25) * 60));
+      $('#nmin').textContent = `${min} min · ${enMetros(falta)}`; $('#nkm').textContent = `Llegada ${llegada(min)}`;
+      // voz: aviso a ~250 m y al llegar al giro (una sola vez cada uno)
+      const clave = sig.i + sig.tipo;
+      if (sig.tipo === 'meta' && dSig < 25) { llego = true; hablarNav('Llegó a su destino'); $('#ntxt').textContent = 'Llegó a su destino'; $('#ndist').textContent = ''; setTimeout(salir, 4000); return; }
+      if (dSig < 280 && dSig > 120 && !dicho[clave + 'a']) { dicho[clave + 'a'] = 1; hablarNav(`En ${enMetros(dSig).replace('m', 'metros')}, ${TXT_MAN[sig.tipo].toLowerCase()}${sig.calle && sig.calle !== '…' ? ', hacia ' + sig.calle : ''}`); }
+      if (dSig <= 40 && !dicho[clave + 'b']) { dicho[clave + 'b'] = 1; hablarNav(sig.tipo === 'meta' ? 'Su destino está adelante' : TXT_MAN[sig.tipo]); }
+    };
+    S.alMover = ll => mover(ll);
+    hablarNav('Comenzamos. ' + (man.lista[0].tipo === 'meta' ? 'Siga recto hasta su destino.' : `${TXT_MAN[man.lista[0].tipo]} en ${enMetros(man.lista[0].m).replace('m', 'metros')}`));
+    mover(yo, true);
+    // si el viaje cambia (el pasajero cancela, etc.) se sale de la navegación
+    if (v) cada(10000, async () => { try { const j = await api('GET', '/api/viajes/' + v.id); if (j.viaje.estado !== v.estado) { toast('El viaje cambió de estado.'); salir(); } } catch {} });
+  };
+}
+
 function vViajePil(v) {
   const pa = v.pasajero || {};
   const titulo = { aceptado: 'Vaya al punto de partida', llego: 'Pida el código al pasajero', en_viaje: 'Lleve al pasajero a su destino' }[v.estado];
@@ -2104,7 +2282,8 @@ function vViajePil(v) {
       ${v.descuento ? `<div class="aviso-saldo ambar" style="padding:10px 14px"><b style="font-size:14px">El pasajero usa su bono de ${q(v.descuento)}</b><span>Cobre ${q(v.precio_final - v.descuento)} en efectivo. GEAdrive le abona ${q(v.descuento)} a su saldo al terminar.</span></div>` : ''}
       <div class="ruta-res"><span><i class="punto" style="background:var(--blanco)"></i>${esc(v.origen.txt)}</span><span><i class="punto" style="background:var(--rojo2);border-radius:3px"></i>${esc(v.destino.txt)}</span></div>
       ${v.recoger === 'casa' && v.estado !== 'en_viaje' ? `<div class="chip-casa">${ic('casa')}Recoger en la puerta de la casa</div>` : ''}
-      <a class="btn claro" href="${navegarA(destinoNav.lat, destinoNav.lng)}" target="_blank" rel="noopener">${ic('navegar')}${v.estado === 'en_viaje' ? 'Navegar al destino' : 'Navegar al punto de partida'}</a>
+      <button class="btn claro" id="navegar">${ic('navegar')}${v.estado === 'en_viaje' ? 'Navegar al destino' : 'Navegar al punto de partida'}</button>
+      <a class="enlace-gm" href="${navegarA(destinoNav.lat, destinoNav.lng)}" target="_blank" rel="noopener">Abrir en Google Maps</a>
       ${v.estado === 'aceptado' ? '<button class="btn rojo" id="llegue">Ya llegué</button>' : ''}
       ${v.estado === 'llego' || v.estado === 'aceptado' ? `<div ${v.estado === 'aceptado' ? 'hidden' : ''} id="cod" class="col"><label class="l" for="c" style="margin:0">Código de 4 números del pasajero</label><input class="inp pin" id="c" inputmode="numeric" maxlength="4" autocomplete="off"><button class="btn rojo" id="ini">Iniciar viaje</button></div>` : ''}
       ${v.estado === 'en_viaje' ? '<button class="btn verde" id="fin">Terminar viaje</button>' : ''}
@@ -2114,6 +2293,7 @@ function vViajePil(v) {
       ${v.estado !== 'en_viaje' ? '<button class="btn borde peq" id="can">Cancelar viaje</button>' : ''}
     </div></div></div>${navC('piloto')}</section>`;
   iniciarCom(v, { nombre: pa.nombre, telefono: pa.telefono }, 'piloto');
+  $('#navegar').onclick = () => vNavegar(v, [destinoNav.lat, destinoNav.lng], v.estado === 'en_viaje' ? v.destino.txt : v.origen.txt);
   // tras 5 min de espera en el punto de recogida, el piloto puede liberar el viaje sin falta (la falta es para el pasajero)
   if ($('#nopres')) {
     const np = $('#nopres'), lista = () => v.llego_ts + 5 * 60000 - Date.now();

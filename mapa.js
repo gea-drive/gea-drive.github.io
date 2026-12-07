@@ -118,9 +118,29 @@ class Mapa {
     return { ...this.c };
   }
   // deja libre la parte de abajo (la hoja con botones): el centro del mapa, la mira y la burbuja quedan en la parte visible
-  relleno(px) {
-    this.pad = Math.max(0, Math.round(px || 0));
-    this.cuandoListo(() => { if (!this.ml) return; try { this.ml.setPadding({ top: 0, left: 0, right: 0, bottom: this.pad }); } catch {} if (this.div.parentElement) this.div.parentElement.style.setProperty('--relleno', this.pad + 'px'); });
+  relleno(px, arriba = 0) {
+    this.pad = Math.max(0, Math.round(px || 0)); const top = Math.max(0, Math.round(arriba || 0));
+    this.cuandoListo(() => { if (!this.ml) return; try { this.ml.setPadding({ top, left: 0, right: 0, bottom: this.pad }); } catch {} if (this.div.parentElement) this.div.parentElement.style.setProperty('--relleno', this.pad + 'px'); });
+  }
+  // permitir girar e inclinar con los dedos (solo en navegación)
+  libre(on) { if (!this.ml) return; try { on ? (this.ml.dragRotate.enable(), this.ml.touchZoomRotate.enableRotation(), this.ml.touchPitch.enable()) : (this.ml.dragRotate.disable(), this.ml.touchZoomRotate.disableRotation()); } catch {} }
+  // vista de navegación: inclinada, girada hacia donde avanza el vehículo y con edificios en 3D
+  camara({ ll, rumbo = 0, inclinacion = 0, zoom, dur = 800 } = {}) {
+    if (this.ml) this.ml.easeTo({ center: ll ? [ll[1], ll[0]] : undefined, bearing: rumbo, pitch: inclinacion, zoom: zoom != null ? zoom - 1 : undefined, duration: dur, essential: true });
+    else if (this.lf && ll) this.lf.setView(ll, zoom || this.lf.getZoom());
+  }
+  rumbo() { return this.ml ? this.ml.getBearing() : 0; }
+  edificios3d(on = true) {
+    this.cuandoListo(() => {
+      const m = this.ml; if (!m) return;
+      try {
+        if (!on) { if (m.getLayer('gea-3d')) m.removeLayer('gea-3d'); return; }
+        if (m.getLayer('gea-3d')) return;
+        const osc = oscuro();
+        m.addLayer({ id: 'gea-3d', type: 'fill-extrusion', source: 'protomaps', 'source-layer': 'buildings', minzoom: 15,
+          paint: { 'fill-extrusion-color': osc ? '#1e2737' : '#dcdfe6', 'fill-extrusion-height': ['coalesce', ['get', 'height'], 7], 'fill-extrusion-base': 0, 'fill-extrusion-opacity': osc ? .92 : .85 } });
+      } catch {}
+    });
   }
   getZoom() { return this.ml ? this.ml.getZoom() + 1 : this.lf ? this.lf.getZoom() : this.z; }
   setView(ll, z) {
@@ -238,7 +258,9 @@ class Linea {
 
 function crear(caja, { centro, zoom = 15 } = {}) {
   const div = document.createElement('div'); div.style.cssText = 'position:absolute;inset:0'; caja.prepend(div);
-  return new Mapa(div, centro, zoom);
+  const mp = new Mapa(div, centro, zoom);
+  if (location.hostname === '127.0.0.1') (window.__mapas = window.__mapas || []).push(mp);   // solo pruebas locales
+  return mp;
 }
 
 /* ---------- buscador y direcciones ---------- */
@@ -405,8 +427,8 @@ class Monticulo {
     return top;
   }
 }
-async function ruta(a, b) {
-  const g = await red();
+async function ruta(a, b, opc = {}) {
+  const g = await red(), penal = opc.penal || null;
   const s = acercar(g, a), t = acercar(g, b);
   if (!s || !t) return null;
   const VMAX = 75 / 3.6;   // m/s, para la estimación (A*)
@@ -435,15 +457,15 @@ async function ruta(a, b) {
     llegar(v);
     if (++pasos > 400000) break;
     for (let i = g.off[v]; i < g.off[v + 1]; i++) {
-      const e = g.ady[i], w = g.ea[e] === v ? g.eb[e] : g.ea[e], c = dist[v] + g.et[e];
+      const e = g.ady[i], w = g.ea[e] === v ? g.eb[e] : g.ea[e], c = dist[v] + g.et[e] * (penal && penal.has(e) ? penal.get(e) : 1);
       if (c < dist[w]) { dist[w] = c; prev[w] = e; cola.push(c + h(w), w); }
     }
   }
   if (!fin) return null;
   // armar la línea y la distancia
   const linea = [], add = pts => { for (const q of pts) { const u = linea[linea.length - 1]; if (!u || u[0] !== q[0] || u[1] !== q[1]) linea.push(q); } };
-  let m = 0;
-  const ptsS = puntosTramo(g, es);
+  let m = 0, seg = 0;
+  const ejes = [es], ptsS = puntosTramo(g, es);
   if (fin.directo) {
     add([a, s.punto]);
     if (t.r >= s.r) add(ptsS.slice(s.i + 1, t.i + 1)); else add(ptsS.slice(t.i + 1, s.i + 1).reverse());
@@ -456,13 +478,41 @@ async function ruta(a, b) {
     tramos.reverse();
     add([a, s.punto]);
     if (v === g.ea[es]) { add(ptsS.slice(0, s.i + 1).reverse()); m += g.ed[es] * s.r; } else { add(ptsS.slice(s.i + 1)); m += g.ed[es] * (1 - s.r); }
-    for (const [e, hacia] of tramos) { const pts = puntosTramo(g, e); add(g.eb[e] === hacia ? pts : pts.reverse()); m += g.ed[e]; }
+    for (const [e, hacia] of tramos) { const pts = puntosTramo(g, e); add(g.eb[e] === hacia ? pts : pts.reverse()); m += g.ed[e]; seg += g.et[e]; ejes.push(e); }
+    ejes.push(et_);
     const ptsT = puntosTramo(g, et_);
     if (fin.desde === 'a') { add(ptsT.slice(0, t.i + 1)); m += g.ed[et_] * t.r; } else { add(ptsT.slice(t.i + 1).reverse()); m += g.ed[et_] * (1 - t.r); }
     add([t.punto, b]);
   }
-  return { km: m / 1000, min: mejor / 600, linea };
+  // con penalizaciones (rutas alternas) el tiempo se vuelve a sumar con el costo real de cada calle
+  return { km: m / 1000, min: penal ? estimarMin(g, ejes, s, t, es, et_, fin) : mejor / 600, linea, ejes };
+}
+function estimarMin(g, ejes, s, t, es, et_, fin) {
+  let c = 0; for (let i = 1; i < ejes.length - 1; i++) c += g.et[ejes[i]];
+  c += g.et[es] * (fin.directo ? Math.abs(t.r - s.r) : .5) + (fin.directo ? 0 : g.et[et_] * .5);
+  return c / 600;
+}
+// hasta 3 rutas distintas: la más rápida y alternas que no repitan más del 70 % de sus calles ni tarden mucho más
+async function rutas(a, b, max = 3) {
+  const base = await ruta(a, b); if (!base) return [];
+  const out = [base], penal = new Map();
+  for (let k = 0; k < 4 && out.length < max; k++) {
+    for (const r of out) for (const e of r.ejes) penal.set(e, (penal.get(e) || 1) * 1.6);
+    const r = await ruta(a, b, { penal });
+    if (!r) break;
+    const usados = new Set(r.ejes), comun = out.map(x => x.ejes.filter(e => usados.has(e)).length / Math.max(1, Math.min(x.ejes.length, r.ejes.length)));
+    if (Math.max(...comun) > .7 || r.min > base.min * 1.45 + 2) continue;
+    out.push(r);
+  }
+  return out;
+}
+// nombre de la calle más cercana (para las indicaciones de navegación)
+async function calle(lat, lng, maxM = 30) {
+  const d = await lugares(), p = [lat, lng];
+  let n = null, dm = maxM;
+  for (const sg of d.segs) for (let i = 0; i < sg.pts.length - 1; i++) { const x = distSegmento(p, sg.pts[i], sg.pts[i + 1]); if (x < dm) { dm = x; n = sg.n; } }
+  return n;
 }
 
-window.GEAmapa = { crear, buscar, direccion, ruta, precargar, metros, red, lugares };
+window.GEAmapa = { crear, buscar, direccion, ruta, rutas, calle, precargar, metros, red, lugares };
 })();
