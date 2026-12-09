@@ -680,6 +680,12 @@ async function ruta(req, env, url) {
   if (m === 'GET' && ms) return seguirViaje(env, ms[1]);
 
   const u = await usuarioDe(req, env);
+  if (m === 'GET' && p === '/api/yo/rostro') {
+    // la foto del registro facial de la propia cuenta (solo la ve su dueño; sirve para el círculo de perfil)
+    const r = await env.DB.prepare('SELECT foto FROM rostros WHERE usuario_id = ?').bind(u.id).first();
+    if (!r) return { crudo: new Response('', { status: 404, headers: { 'Cache-Control': 'no-store' } }) };
+    return { crudo: new Response(Uint8Array.from(atob(r.foto), c => c.charCodeAt(0)), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' } }) };
+  }
   if (m === 'GET' && p === '/api/yo') return { cuerpo: { ok: true, usuario: publico(u), comision: comisionTipo(env, u.tipo || tiposActivos()[0]) } };
   if (m === 'POST' && p === '/api/push/suscribir') {
     const b = await cuerpoJson(req);

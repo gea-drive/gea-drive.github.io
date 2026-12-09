@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '6.1.0.5';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.1.0.6';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -152,7 +152,7 @@ function cerrarSesion(avisar = true) {
   detenerGeo(); cerrarVivo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
   location.hash = '#/'; render();
 }
-function guardarSesion(token, usuario) { const otro = !S.sesion || S.sesion.token !== token; S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(usuario.id); } catch {} if (otro) { cerrarVivo(); setTimeout(conectarVivo, 300); } }
+function guardarSesion(token, usuario) { const otro = !S.sesion || S.sesion.token !== token; S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); setTimeout(cargarMiRostro, 400); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(usuario.id); } catch {} if (otro) { cerrarVivo(); setTimeout(conectarVivo, 300); } }
 // App Android nativa: registra este teléfono para recibir avisos y llamadas aunque la app esté cerrada
 async function registrarFcm(intento = 0) {
   try {
@@ -372,7 +372,28 @@ function encuadrar(m, puntos) { if (m) m.encuadrar(puntos.filter(Boolean)); }
 const botonMenu = () => `<button class="menu-btn" data-menu aria-label="Abrir menú">${ic('menu')}</button>`;
 const cab = (t, atras) => `<header class="cab">${atras != null ? `<a class="atras" href="#/${atras}" aria-label="Atrás">${ic('atras')}</a>` : S.sesion ? '' : '<img class="logo" src="emblema.webp" alt="" width="34" height="34">'}<h1>${t}</h1></header>`;
 const fotoDe = u => u && u.foto && u.id ? `${API}/api/foto/${u.id}` : '';
-const avatar = (u, cls = 'av') => fotoDe(u) ? `<img class="${cls} foto" src="${fotoDe(u)}" alt="" loading="lazy">` : `<span class="${cls}">${esc(iniciales(u && u.nombre))}</span>`;
+// La foto del registro facial de la propia cuenta (solo la ve su dueño): sale en el círculo de perfil en lugar de las iniciales
+let ROSTRO_URL = null, ROSTRO_DE = null;
+const esYo = u => !!(u && S.sesion && S.sesion.usuario && u.id === S.sesion.usuario.id);
+const avatar = (u, cls = 'av') => fotoDe(u) ? `<img class="${cls} foto" src="${fotoDe(u)}" alt="" loading="lazy">`
+  : esYo(u) && ROSTRO_URL && ROSTRO_DE === u.id ? `<img class="${cls} foto" src="${ROSTRO_URL}" alt="">`
+  : `<span class="${cls}"${esYo(u) && u.rostro ? ' data-yo="1"' : ''}>${esc(iniciales(u && u.nombre))}</span>`;
+async function cargarMiRostro() {
+  const u = S.sesion && S.sesion.usuario; if (!u || !API || !u.rostro || fotoDe(u)) return;
+  if (ROSTRO_DE === u.id && ROSTRO_URL) return ponerRostro();
+  try {
+    const r = await fetch(API + '/api/yo/rostro', { headers: { Authorization: 'Bearer ' + S.sesion.token } });
+    if (!r.ok) return;
+    const url = URL.createObjectURL(await r.blob());
+    if (ROSTRO_URL) URL.revokeObjectURL(ROSTRO_URL);
+    ROSTRO_URL = url; ROSTRO_DE = u.id; ponerRostro();
+  } catch {}
+}
+function ponerRostro() {
+  if (!ROSTRO_URL) return;
+  $$('span.av[data-yo]').forEach(el => { const im = document.createElement('img'); im.className = el.className + ' foto'; im.src = ROSTRO_URL; im.alt = ''; el.replaceWith(im); });
+}
+new MutationObserver(() => { if (ROSTRO_URL) ponerRostro(); }).observe(document.documentElement, { childList: true, subtree: true });
 const calif = u => u && u.calificacion ? `<span class="estrella">★</span> ${u.calificacion.toFixed(1)}` : 'Nuevo';
 // Menú lateral (como en las apps de viaje): perfil, secciones y cambio de modo
 function abrirMenu() {
@@ -653,7 +674,7 @@ function vRostro() {
         let perfil = null;
         if (piloto && u.foto && API) { try { const R = await moduloRostro(); const bl = await (await fetch(`${API}/api/foto/${u.id}`)).blob(); const r = await R.rasgosDeFoto(bl); if (r) perfil = Math.round(R.distancia(r, c.rasgos) * 1000) / 1000; } catch { /* sin foto de perfil legible */ } }
         const j = await api('POST', '/api/rostro', { foto: c.foto, rasgos: c.rasgos, vivo: c.vivo, perfil });
-        S.sesion.usuario = j.usuario; guardar('geadrive.sesion', S.sesion);
+        S.sesion.usuario = j.usuario; guardar('geadrive.sesion', S.sesion); ROSTRO_DE = null; cargarMiRostro();
         toast(hecho ? 'Registro facial actualizado.' : 'Listo: su registro facial quedó guardado.', 4000);
         // entrar con el rostro en este teléfono: se activa de una vez (lo puede quitar en Configuración)
         if (!disp().rostro) { try { await activarRostro(); } catch { /* se puede activar después */ } }
@@ -3056,6 +3077,6 @@ aplicarAjustes(leer('geadrive.ajustes'));
 if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, recargo_casa: a.recargo_casa, rostro_obligatorio: a.rostro_obligatorio, soporte: a.soporte, comision: a.comision, comisiones: a.comisiones, comision_promo: a.comision_promo, pedir_antecedentes: a.pedir_antecedentes, antecedentes_meses: a.antecedentes_meses, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 registrarFcm();
-render();
+render(); setTimeout(cargarMiRostro, 600);
 setTimeout(revisarActualizacion, 4000);
 })();
