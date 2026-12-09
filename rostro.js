@@ -58,11 +58,11 @@
   // ---------- pantalla de la cámara ----------
   const espera = ms => new Promise(r => setTimeout(r, ms));
   const errorCon = (m, codigo) => Object.assign(new Error(m), { codigo });
-  function caja(titulo) {
+  function caja(titulo, entrar) {
     const el = document.createElement('div');
-    el.className = 'rf'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', titulo);
+    el.className = 'rf' + (entrar ? ' rf-entrar' : ''); el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', titulo);
     el.innerHTML = `<div class="rf-cab"><button type="button" class="rf-x" aria-label="Cancelar">×</button><b>${titulo}</b><span></span></div>
-      <div class="rf-cam"><video playsinline muted autoplay></video><div class="rf-ovalo"></div>
+      <div class="rf-cam"><video playsinline muted autoplay></video><div class="rf-ovalo"></div><div class="rf-anillo"></div>
         <div class="rf-carga"><div class="rf-barra"><i></i></div><span>Preparando la cámara…</span></div></div>
       <div class="rf-msg" aria-live="polite">Ponga su cara dentro del óvalo</div>
       <div class="rf-pasos" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -74,12 +74,13 @@
 
   // Captura en vivo: devuelve { foto (JPEG), rasgos (128 números), vivo (datos de la prueba) }.
   async function capturar(opc = {}) {
-    const el = caja(opc.titulo || 'Reconocimiento facial');
+    const el = caja(opc.titulo || 'Reconocimiento facial', opc.modo === 'entrar');
     const video = el.querySelector('video'), msg = el.querySelector('.rf-msg'), carga = el.querySelector('.rf-carga');
     const pasos = [...el.querySelectorAll('.rf-pasos i')];
     let stream = null, cancelado = false, fin = null;
     const decir = t => { if (msg.textContent !== t) msg.textContent = t; };
     const marcar = n => pasos.forEach((p, i) => p.classList.toggle('on', i < n));
+    const anillo = pct => el.style.setProperty('--p', Math.max(0, Math.min(100, Math.round(pct))));   // círculo verde que se llena alrededor del rostro
     const cerrar = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; el.classList.remove('on'); setTimeout(() => el.remove(), 250); document.removeEventListener('visibilitychange', alOcultar); };
     const alOcultar = () => { if (document.hidden) { cancelado = true; fin && fin(errorCon('Se interrumpió la cámara. Intente de nuevo.', 'cancelado')); } };
     document.addEventListener('visibilitychange', alOcultar);
@@ -117,19 +118,21 @@
         if (cancelado) break;
         cuadros++;
         const lento = cuadros > 5 && (Date.now() - t0) / cuadros > 400;   // teléfono lento: menos de 2.5 cuadros por segundo
-        if (!det) { if (etapa === 'cara' || etapa === 'frente') buenos = 0; if (etapa !== 'ojos') decir('Ponga su cara dentro del óvalo'); await espera(60); continue; }
+        if (!det) { if (etapa === 'cara' || etapa === 'frente') { buenos = 0; if (entrar) anillo(etapa === 'frente' ? 55 : 0); } if (etapa !== 'ojos') decir('Ponga su cara dentro del óvalo'); await espera(60); continue; }
         const m = medir(det, video.videoWidth, video.videoHeight);
         const centrada = Math.abs(m.cx - 0.5) < 0.2 && Math.abs(m.cy - 0.48) < 0.22;
         if (etapa === 'cara') {
           if (m.tam < 0.2) { buenos = 0; decir('Acerque un poco su cara'); }
           else if (m.tam > 0.8) { buenos = 0; decir('Aleje un poco el teléfono'); }
           else if (!centrada) { buenos = 0; decir('Centre su cara en el óvalo'); }
-          else if (m.giro < 0.35 || m.giro > 0.65) { buenos = 0; decir('Mire de frente a la cámara'); }
+          else if (m.giro < 0.35 || m.giro > 0.65) { buenos = 0; if (entrar) anillo(0); decir('Mire de frente a la cámara'); }
           else {
-            buenos++; muestras.push(m.ojos); giros.push(m.giro); decir('No se mueva…');
+            buenos++; muestras.push(m.ojos); giros.push(m.giro); decir(entrar ? 'Listo, quédese así…' : 'No se mueva…');
+            if (entrar) anillo(buenos / 5 * 55);
             if (buenos >= 5) {
               base = muestras.slice(-5).reduce((a, x) => a + x, 0) / 5; giroBase = giros.slice(-5).reduce((a, x) => a + x, 0) / 5;
-              toma1 = foto(); pasar('ojos'); marcar(1);
+              toma1 = foto();
+              if (entrar) pasar('frente'); else { pasar('ojos'); marcar(1); }   // ya registrado: solo de frente, sin cerrar los ojos ni girar
             }
           }
         } else if (etapa === 'ojos') {
@@ -145,12 +148,12 @@
           if (g > 0.12) { giroOk = true; pasar('frente'); }
           else if (Date.now() - tEtapa > PASO_MAX) pasar('frente');
         } else if (etapa === 'frente') {
-          if (Math.abs(m.giro - giroBase) < 0.07 && centrada && m.ojos > base * 0.8) { buenos++; decir('Muy bien, no se mueva…'); if (buenos >= 4) { toma2 = foto(); marcar(3); break; } }
-          else { buenos = 0; decir('Ahora mire de nuevo al frente'); }
+          if (Math.abs(m.giro - giroBase) < 0.07 && centrada && m.ojos > base * 0.8) { buenos++; decir(entrar ? 'Listo, quédese así…' : 'Muy bien, no se mueva…'); if (entrar) anillo(55 + buenos / 4 * 45); if (buenos >= 4) { toma2 = foto(); marcar(3); if (entrar) anillo(100); break; } }
+          else { buenos = 0; if (entrar) anillo(55); decir(entrar ? 'Mire de frente a la cámara' : 'Ahora mire de nuevo al frente'); }
         }
         await espera(30);
       }
-      if (!cancelado && (entrar ? !(ojosOk && giroOk) : !(ojosOk || giroOk))) throw errorCon('No pudimos confirmar que es una persona en vivo. Intente de nuevo con buena luz, sin moverse del óvalo.', 'vivo');
+      if (!cancelado && !entrar && !(ojosOk || giroOk)) throw errorCon('No pudimos confirmar que es una persona en vivo. Intente de nuevo con buena luz, sin moverse del óvalo.', 'vivo');
       if (cancelado) throw errorCon('Cancelado.', 'cancelado');
       decir('Verificando su rostro…');
       const r1 = await f.detectSingleFace(toma1, preciso).withFaceLandmarks().withFaceDescriptor();

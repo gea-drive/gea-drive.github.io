@@ -1071,3 +1071,9 @@ body,#app{background:var(--carbon)}
 .tiles a .vlado,.cuad button .vlado{width:92%;height:54px;object-fit:contain;object-position:center;margin:0 auto;filter:drop-shadow(0 5px 6px rgba(0,0,0,.22))}
 .tiles a .vlado{height:60px}
 :root[data-t="oscuro"] .tiles a .vlado.v-os,:root[data-t="oscuro"] .cuad button .vlado.v-os{filter:none}
+
+/* Reconocimiento facial al entrar: círculo verde que se llena alrededor del rostro (sin pasos) */
+.rf-anillo{display:none}
+.rf-entrar .rf-pasos{display:none}
+.rf-entrar .rf-anillo{display:block;position:absolute;left:50%;top:47%;width:68%;height:74%;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;padding:6px;box-sizing:border-box;margin:-3px 0 0 0;background:conic-gradient(#2FA36B calc(var(--p,0) * 1%), transparent 0);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);transition:background .15s}
+.rf-entrar .rf-ovalo{border-color:rgba(255,255,255,.55)}

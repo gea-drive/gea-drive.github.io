@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '6.1.0.4';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.1.0.5';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -556,7 +556,7 @@ const errHuella = r => new ErrorApi(ERR_HUELLA[r.error] || ERR_HUELLA.error, r.e
 let rostroJs = null;
 function moduloRostro() {
   if (window.GEArostro) return Promise.resolve(window.GEArostro);
-  if (!rostroJs) rostroJs = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'rostro.js?v=2'; sc.onload = () => ok(window.GEArostro); sc.onerror = () => { rostroJs = null; mal(new ErrorApi('No se pudo cargar el reconocimiento facial. Revise su conexión.')); }; document.head.append(sc); });
+  if (!rostroJs) rostroJs = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'rostro.js?v=3'; sc.onload = () => ok(window.GEArostro); sc.onerror = () => { rostroJs = null; mal(new ErrorApi('No se pudo cargar el reconocimiento facial. Revise su conexión.')); }; document.head.append(sc); });
   return rostroJs;
 }
 async function capturaRostro(titulo, modo) {
