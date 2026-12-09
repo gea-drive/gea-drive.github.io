@@ -14,3 +14,5 @@ Se descargan con el proceso «Datos del mapa» de GitHub Actions.
   y `face_recognition` (128 rasgos para comparar rostros). Unos 8 MB; se descargan solo al usar el registro facial
   y quedan guardados en el teléfono. Si se cambian, use una carpeta con otra versión (el teléfono no vuelve a bajar la misma dirección).
 
+
+- `selfie-segmentation-0.1/` — MediaPipe Selfie Segmentation 0.1.1675465747 (Apache-2.0). Recorta la silueta de la persona para dejar fondo blanco en la foto de perfil. Unos 12 MB; solo se descarga al subir una foto de perfil. El archivo `.data` vacío (0 bytes) es normal.

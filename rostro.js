@@ -185,6 +185,34 @@
 
   // Foto de perfil: recorta en cuadrado con la cara al centro (cabeza y hombros) y difumina los bordes hacia blanco.
   // No es un recorte exacto de la silueta: es un encuadre limpio con fondo blanco suave. Si no se ve la cara, devuelve null.
+  // Recorte de la silueta (MediaPipe Selfie Segmentation, local en vendor/). Se carga solo al subir foto de perfil.
+  let _seg = null;
+  function cargarSeg() {
+    if (_seg) return _seg;
+    const B = 'vendor/selfie-segmentation-0.1/';
+    _seg = new Promise((ok, mal) => {
+      const s = document.createElement('script'); s.src = B + 'selfie_segmentation.js';
+      s.onload = async () => {
+        try { const S = new window.SelfieSegmentation({ locateFile: f => B + f }); S.setOptions({ modelSelection: 1 }); await S.initialize(); ok(S); } catch (e) { mal(e); }
+      };
+      s.onerror = () => mal(new Error('seg'));
+      document.head.appendChild(s);
+    }).catch(e => { _seg = null; throw e; });
+    return _seg;
+  }
+  async function silueta(lienzo) {
+    const S = await cargarSeg();
+    const mask = await new Promise((ok, mal) => {
+      const t = setTimeout(() => mal(new Error('tiempo')), 20000);
+      S.onResults(r => { clearTimeout(t); ok(r.segmentationMask); });
+      S.send({ image: lienzo }).catch(mal);
+    });
+    const N = lienzo.width, o = document.createElement('canvas'); o.width = N; o.height = N; const g = o.getContext('2d');
+    g.filter = 'blur(2px)'; g.drawImage(mask, 0, 0, N, N); g.filter = 'none';
+    g.globalCompositeOperation = 'source-in'; g.drawImage(lienzo, 0, 0, N, N);
+    g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
+    return o;
+  }
   async function encuadrarPerfil(archivo) {
     const f = await cargar();
     const img = await createImageBitmap(archivo);
@@ -200,14 +228,18 @@
     // recorte (lo que queda fuera de la foto original también queda blanco)
     const t = document.createElement('canvas'); t.width = N; t.height = N; const tg = t.getContext('2d'); tg.fillStyle = '#fff'; tg.fillRect(0, 0, N, N);
     tg.drawImage(c, sx, sy, lado, lado, 0, 0, N, N);
-    // máscara ovalada con borde suave
-    const mk = document.createElement('canvas'); mk.width = N; mk.height = N; const mg = mk.getContext('2d');
-    mg.save(); mg.translate(N / 2, N * 0.56); mg.scale(0.9, 1.08);
-    const rad = mg.createRadialGradient(0, 0, N * 0.26, 0, 0, N * 0.5);
-    rad.addColorStop(0, 'rgba(0,0,0,1)'); rad.addColorStop(1, 'rgba(0,0,0,0)');
-    mg.fillStyle = rad; mg.fillRect(-N, -N, N * 2, N * 2); mg.restore();
-    tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mk, 0, 0);
-    g.drawImage(t, 0, 0);
+    let fin = null;
+    try { fin = await silueta(t); } catch (e) { fin = null; }
+    if (fin) { g.drawImage(fin, 0, 0); } else {
+      // plan B: máscara ovalada con borde suave
+      const mk = document.createElement('canvas'); mk.width = N; mk.height = N; const mg = mk.getContext('2d');
+      mg.save(); mg.translate(N / 2, N * 0.56); mg.scale(0.9, 1.08);
+      const rad = mg.createRadialGradient(0, 0, N * 0.26, 0, 0, N * 0.5);
+      rad.addColorStop(0, 'rgba(0,0,0,1)'); rad.addColorStop(1, 'rgba(0,0,0,0)');
+      mg.fillStyle = rad; mg.fillRect(-N, -N, N * 2, N * 2); mg.restore();
+      tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mk, 0, 0);
+      g.drawImage(t, 0, 0);
+    }
     let q = .86, url = out.toDataURL('image/jpeg', q); while (url.length > 850000 && q > .4) { q -= .1; url = out.toDataURL('image/jpeg', q); }
     return url;
   }

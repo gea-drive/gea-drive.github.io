@@ -1,8 +1,9 @@
 {
-  "version": "6.1.0.7",
+  "version": "6.1.0.8",
   "fecha": "2026-12-09",
   "apk_minima": "5.2.0.0",
   "cambios": [
+    "Foto de perfil: ahora la app recorta su silueta y deja el fondo totalmente blanco",
     "Foto de perfil del piloto: la app centra su cara y deja un fondo blanco suave al subirla",
     "En el círculo de su perfil (arriba a la izquierda y en Cuenta) aparece la foto de su registro facial en lugar de las iniciales",
     "Entrar con el rostro es más fácil: solo mire de frente al círculo, sin cerrar los ojos ni girar la cabeza",
