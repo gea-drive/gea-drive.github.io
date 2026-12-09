@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const C = window.GEA_DRIVE || {};
-const VERSION_APP = '6.1.0.6';   // sube 0.1 en cada actualización
+const VERSION_APP = '6.1.0.7';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
 const CENTRO = C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
@@ -577,7 +577,7 @@ const errHuella = r => new ErrorApi(ERR_HUELLA[r.error] || ERR_HUELLA.error, r.e
 let rostroJs = null;
 function moduloRostro() {
   if (window.GEArostro) return Promise.resolve(window.GEArostro);
-  if (!rostroJs) rostroJs = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'rostro.js?v=3'; sc.onload = () => ok(window.GEArostro); sc.onerror = () => { rostroJs = null; mal(new ErrorApi('No se pudo cargar el reconocimiento facial. Revise su conexión.')); }; document.head.append(sc); });
+  if (!rostroJs) rostroJs = new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'rostro.js?v=4'; sc.onload = () => ok(window.GEArostro); sc.onerror = () => { rostroJs = null; mal(new ErrorApi('No se pudo cargar el reconocimiento facial. Revise su conexión.')); }; document.head.append(sc); });
   return rostroJs;
 }
 async function capturaRostro(titulo, modo) {
@@ -1960,6 +1960,17 @@ function comprimir(archivo) {
     img.src = url;
   });
 }
+// Foto de perfil: centra la cara y deja fondo blanco suave (si no se ve la cara, queda la foto tal cual)
+async function fotoPerfil(archivo) {
+  const original = await comprimir(archivo);
+  try {
+    toast('Ajustando su foto…', 2500);
+    const R = await moduloRostro(); const e = await R.encuadrarPerfil(archivo);
+    if (e) return e;
+    toast('No vimos su cara en la foto. Tómela de frente, con buena luz.', 5000);
+  } catch { /* si no se puede ajustar, se usa la foto normal */ }
+  return original;
+}
 // Registro de piloto en 3 pasos. Campos: [clave, etiqueta, tipo, autocompletar]; tipos: text, date (nacimiento), fecha, dpi, placa, sel:valor=texto|…
 const pasosReg = () => [
   { t: 'Información personal', fotos: [['perfil', 'Foto de perfil', 'user']], campos: [['nombre', 'Nombre', 'text', 'given-name'], ['apellido', 'Apellido', 'text', 'family-name'], ['nacimiento', 'Fecha de nacimiento', 'date', 'bday'], ['cui', 'Número de DPI (13 números)', 'dpi', 'off']] },
@@ -2001,7 +2012,7 @@ function vRegistroPiloto() {
   if (R.paso > 1) $('.atras', app).onclick = e => { e.preventDefault(); guardarCampos(); R.paso--; vRegistroPiloto(); };
   $$('[data-f]', app).forEach(i => i.onchange = async () => {
     const f = i.files && i.files[0]; if (!f) return;
-    try { guardarCampos(); R.fotos[i.dataset.f] = await comprimir(f); vRegistroPiloto(); } catch (e) { errorEn($('#err'), e); }
+    try { guardarCampos(); R.fotos[i.dataset.f] = i.dataset.f === 'perfil' ? await fotoPerfil(f) : await comprimir(f); vRegistroPiloto(); } catch (e) { errorEn($('#err'), e); }
   });
   function guardarCampos() { P.campos.forEach(([k]) => { R[k] = $('#c_' + k).value.trim(); }); if (R.placa) R.placa = R.placa.toUpperCase().replace(/[\s.-]/g, ''); if (R.cui) R.cui = R.cui.replace(/\D/g, ''); }
   $('#ant').onclick = () => { guardarCampos(); R.paso--; vRegistroPiloto(); };
@@ -2955,7 +2966,7 @@ async function vDocumentos() {
     ab.onclick = () => { f.hidden = false; ab.hidden = true; };
     caja.querySelector('input[type=file]').onchange = async ev => {
       const fl = ev.target.files && ev.target.files[0]; if (!fl) return;
-      try { foto = await comprimir(fl); const l = caja.querySelector('.foto-in'); l.classList.add('con'); l.querySelector('span').outerHTML = `<img src="${foto}" alt="">`; } catch (e) { errorEn(caja.querySelector('.err'), e); }
+      try { foto = tipo === 'perfil' ? await fotoPerfil(fl) : await comprimir(fl); const l = caja.querySelector('.foto-in'); l.classList.add('con'); l.querySelector('span').outerHTML = `<img src="${foto}" alt="">`; } catch (e) { errorEn(caja.querySelector('.err'), e); }
     };
     caja.querySelector('[data-env]').onclick = () => conBoton(caja.querySelector('[data-env]'), async () => {
       if (!foto) return errorEn(caja.querySelector('.err'), 'Primero tome o elija la foto.');

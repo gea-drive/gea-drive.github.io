@@ -183,6 +183,35 @@
     return r ? Array.from(r.descriptor) : null;
   }
 
+  // Foto de perfil: recorta en cuadrado con la cara al centro (cabeza y hombros) y difumina los bordes hacia blanco.
+  // No es un recorte exacto de la silueta: es un encuadre limpio con fondo blanco suave. Si no se ve la cara, devuelve null.
+  async function encuadrarPerfil(archivo) {
+    const f = await cargar();
+    const img = await createImageBitmap(archivo);
+    const m = Math.min(1, 1280 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * m); c.height = Math.round(img.height * m); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const d = await f.detectSingleFace(c, new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }));
+    if (!d) return null;
+    const b = d.box, cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    const lado = Math.max(b.width * 2.5, 120);            // cabeza y parte de los hombros
+    const sx = cx - lado / 2, sy = cy - lado * 0.46;       // la cara queda un poco arriba del centro
+    const N = 640, out = document.createElement('canvas'); out.width = N; out.height = N;
+    const g = out.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
+    // recorte (lo que queda fuera de la foto original también queda blanco)
+    const t = document.createElement('canvas'); t.width = N; t.height = N; const tg = t.getContext('2d'); tg.fillStyle = '#fff'; tg.fillRect(0, 0, N, N);
+    tg.drawImage(c, sx, sy, lado, lado, 0, 0, N, N);
+    // máscara ovalada con borde suave
+    const mk = document.createElement('canvas'); mk.width = N; mk.height = N; const mg = mk.getContext('2d');
+    mg.save(); mg.translate(N / 2, N * 0.56); mg.scale(0.9, 1.08);
+    const rad = mg.createRadialGradient(0, 0, N * 0.26, 0, 0, N * 0.5);
+    rad.addColorStop(0, 'rgba(0,0,0,1)'); rad.addColorStop(1, 'rgba(0,0,0,0)');
+    mg.fillStyle = rad; mg.fillRect(-N, -N, N * 2, N * 2); mg.restore();
+    tg.globalCompositeOperation = 'destination-in'; tg.drawImage(mk, 0, 0);
+    g.drawImage(t, 0, 0);
+    let q = .86, url = out.toDataURL('image/jpeg', q); while (url.length > 850000 && q > .4) { q -= .1; url = out.toDataURL('image/jpeg', q); }
+    return url;
+  }
+
   // ---------- llave de este teléfono para entrar con el rostro (no se puede copiar ni exportar) ----------
   const BD = 'geadrive-seguridad';
   function bd() { return new Promise((ok, mal) => { const r = indexedDB.open(BD, 1); r.onupgradeneeded = () => r.result.createObjectStore('llaves'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); }); }
@@ -205,5 +234,5 @@
 
   const soportado = () => !!(window.indexedDB && window.crypto && crypto.subtle && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   // _detectar se puede reemplazar en las pruebas automáticas (no cambia la seguridad: el servidor exige la llave y compara los rasgos)
-  window.GEArostro = { cargar, capturar, rasgosDeFoto, distancia, llave, soportado, _medir: medir, _detectar: (f, v, o) => f.detectSingleFace(v, o).withFaceLandmarks() };
+  window.GEArostro = { cargar, capturar, rasgosDeFoto, encuadrarPerfil, distancia, llave, soportado, _medir: medir, _detectar: (f, v, o) => f.detectSingleFace(v, o).withFaceLandmarks() };
 })();
