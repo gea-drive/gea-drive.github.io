@@ -170,7 +170,7 @@ const tarifasActuales = () => { const t = AJ.tarifas || {}; return Object.fromEn
 // Saldo prepago del piloto: recarga por adelantado y cada viaje completado descuenta la comisión.
 // Puede quedar en negativo solo hasta el límite de crédito; debajo de eso no puede tomar viajes.
 const limiteCredito = () => { const n = Number(AJ.limite_credito); return Number.isFinite(n) && n >= 0 ? n : 25; };
-const metodoVerificacion = env => env.WA_TOKEN && env.WA_TELEFONO_ID ? 'whatsapp' : env.CORREO_URL && env.CORREO_CLAVE ? 'correo' : null;
+const metodoVerificacion = env => AJ.verificacion_pausada === true ? null : env.WA_TOKEN && env.WA_TELEFONO_ID ? 'whatsapp' : env.CORREO_URL && env.CORREO_CLAVE ? 'correo' : null;
 const verificacionActiva = env => !!metodoVerificacion(env);
 // Promoción de bienvenida (código para usuarios nuevos), configurable desde el panel
 const PROMO_BASE = { activa: true, codigo: 'GEADRIVE20', pasajero: 20, por_viaje: 5, piloto: 30, vence: '2026-12-31', usos_max: 200 };
@@ -197,7 +197,7 @@ const ajustesPublicos = env => ({ recargo_casa: recargoCasa(), rostro_obligatori
     ...(transferenciaActual() === ENLACE_TRANSFERENCIA ? { qr: '/pagos/qr-gea.png', titular_banco: TITULAR_BANCO } : {}) } });
 
 // ajustes que solo ve el panel (la comisión general y por tipo como se guardaron, sin aplicar la promoción)
-const ajustesAdmin = env => ({ comision_general: comisionPct(env), comision_tipos: AJ.comision_tipos || {}, comision_promo_cfg: AJ.comision_promo || null, docs_plazo: docsPlazo() });
+const ajustesAdmin = env => ({ comision_general: comisionPct(env), comision_tipos: AJ.comision_tipos || {}, comision_promo_cfg: AJ.comision_promo || null, docs_plazo: docsPlazo(), verificacion_pausada: AJ.verificacion_pausada === true, verificacion_configurada: !!(env.WA_TOKEN && env.WA_TELEFONO_ID || env.CORREO_URL && env.CORREO_CLAVE) });
 async function bitacora(env, usuario, viaje, tipo, detalle) {
   await env.DB.prepare('INSERT INTO eventos (ts, usuario_id, viaje_id, tipo, detalle) VALUES (?,?,?,?,?)').bind(ahora(), usuario || null, viaje || null, tipo, detalle ? String(detalle).slice(0, 300) : null).run();
 }
@@ -2586,13 +2586,14 @@ async function admin(req, env, u, p, url) {
       return { activa: true, pct: Math.round(n * 100) / 100, hasta: x.hasta };
     })() : null;
     // documentos de los pilotos
+    const pPausa = typeof b.verificacion_pausada === 'boolean' ? b.verificacion_pausada : AJ.verificacion_pausada === true;
     const pAnt = typeof b.pedir_antecedentes === 'boolean' ? b.pedir_antecedentes : pedirAntecedentes();
     const mAnt = b.antecedentes_meses == null || b.antecedentes_meses === '' ? antecedentesMeses() : Math.round(Number(b.antecedentes_meses));
     if (!(mAnt >= 1 && mAnt <= 24)) falla('La vigencia de los antecedentes debe ser de 1 a 24 meses.');
     const plazo = b.docs_plazo === undefined ? docsPlazo() : b.docs_plazo ? (/^\d{4}-\d{2}-\d{2}$/.test(String(b.docs_plazo)) ? b.docs_plazo : falla('Revise la fecha del plazo de documentos.')) : null;
     const put = (k, v) => env.DB.prepare('INSERT INTO ajustes (clave, valor, ts) VALUES (?,?,?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, ts = excluded.ts').bind(k, JSON.stringify(v), t);
     await env.DB.batch([put('tipos_activos', tiposOn), put('tarifas', tar), put('comision', Math.round(com * 100) / 100), put('soporte', sop), put('limite_credito', Math.round(lim * 100) / 100), put('recarga', recarga), put('promo', promo), put('recargo_casa', rcasa), put('rostro_obligatorio', rostroOb),
-      put('comision_tipos', ct), put('comision_min', cmin), put('comision_promo', cp), put('pedir_antecedentes', pAnt), put('antecedentes_meses', mAnt), put('docs_plazo', plazo)]);
+      put('comision_tipos', ct), put('comision_min', cmin), put('comision_promo', cp), put('pedir_antecedentes', pAnt), put('antecedentes_meses', mAnt), put('docs_plazo', plazo), put('verificacion_pausada', pPausa)]);
     await cargarAjustes(env, true);
     await bitacora(env, 'admin', null, 'ajustes', JSON.stringify(ajustesPublicos(env)));
     return { cuerpo: { ok: true, ...ajustesPublicos(env), ...ajustesAdmin(env) } };
