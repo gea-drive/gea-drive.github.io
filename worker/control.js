@@ -6,11 +6,13 @@ export const CONTROL_BASE = {
   anuncio: { activo: false, id: 0, para: 'todos', titulo: '', texto: '', imagen: '' },
   textos: { titulo: '', lema: '', color: '' },
   zona: { activa: false, lat: 14.5372, lng: -91.6776, radio_km: 8 },
-  horario: { activo: false, desde: '05:00', hasta: '22:00' }
+  horario: { activo: false, desde: '05:00', hasta: '22:00' },
+  // Reglas por vehículo (comunicado a mototaxistas, dic 2026): casco urbano y jornada del mototaxi
+  reglas: { activo: true, lat: 14.5372, lng: -91.6776, casco_km: 2, desde: '05:00', hasta: '22:00' }
 };
 export function controlDe(a) {
   const c = a || {};
-  return { ...CONTROL_BASE, ...c, anuncio: { ...CONTROL_BASE.anuncio, ...c.anuncio }, textos: { ...CONTROL_BASE.textos, ...c.textos }, zona: { ...CONTROL_BASE.zona, ...c.zona }, horario: { ...CONTROL_BASE.horario, ...c.horario } };
+  return { ...CONTROL_BASE, ...c, anuncio: { ...CONTROL_BASE.anuncio, ...c.anuncio }, textos: { ...CONTROL_BASE.textos, ...c.textos }, zona: { ...CONTROL_BASE.zona, ...c.zona }, horario: { ...CONTROL_BASE.horario, ...c.horario }, reglas: { ...CONTROL_BASE.reglas, ...c.reglas } };
 }
 const txt = (v, max) => String(v ?? '').trim().slice(0, max);
 export function limpiarControl(b, antes, ahora, falla) {
@@ -35,6 +37,11 @@ export function limpiarControl(b, antes, ahora, falla) {
   const hora = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (!hora.test(h.desde) || !hora.test(h.hasta) || h.desde === h.hasta) falla('Revise el horario: las dos horas deben ser distintas.');
   out.horario = { activo: si(h.activo), desde: h.desde, hasta: h.hasta };
+  // un panel viejo no manda las reglas: se conservan las guardadas
+  const g = b && b.reglas ? c.reglas : controlDe(antes).reglas, ck = Number(g.casco_km);
+  if (!(ck >= 0.5 && ck <= 20)) falla('Revise el casco urbano: el radio va de 0.5 a 20 km.');
+  if (!hora.test(g.desde) || !hora.test(g.hasta) || g.desde >= g.hasta) falla('Revise la jornada del mototaxi: la hora final debe ser mayor que la inicial.');
+  out.reglas = { activo: si(g.activo), lat: Number(g.lat), lng: Number(g.lng), casco_km: ck, desde: g.desde, hasta: g.hasta };
   return out;
 }
 // ¿la hora (Guatemala, UTC-6) está dentro del horario? Admite horarios que pasan de medianoche.
@@ -42,4 +49,13 @@ export function enHorario(h, ts) {
   if (!h.activo) return true;
   const x = new Date(ts - 6 * 3600e3).toISOString().slice(11, 16);
   return h.desde < h.hasta ? x >= h.desde && x < h.hasta : x >= h.desde || x < h.hasta;
+}
+// Devuelve el motivo si ese vehículo no puede atender el viaje, o null. km = función de distancia.
+export function reglaVehiculo(r, { tipo, o, d, cuatro, ts }, km) {
+  if (!r.activo) return null;
+  const jornada = enHorario({ activo: true, desde: r.desde, hasta: r.hasta }, ts);
+  if (tipo === 'mototaxi' && !jornada) return `El mototaxi trabaja de ${r.desde} a ${r.hasta}. Elija auto o moto.`;
+  const casco = p => km(r.lat, r.lng, p.lat, p.lng) <= r.casco_km;
+  if (tipo === 'auto' && jornada && casco(o) && casco(d) && !cuatro) return `De ${r.desde} a ${r.hasta}, en el casco urbano el auto es solo para 4 personas. Elija mototaxi o moto.`;
+  return null;
 }

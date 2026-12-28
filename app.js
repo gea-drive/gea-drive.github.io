@@ -1043,10 +1043,22 @@ function programarViaje(P) {
     if (!hora || hora < Date.now() + 20 * 60000) return errorEn($('#errp', c), 'Elija una hora al menos 20 minutos desde ahora.');
     conBoton(b, async () => {
       const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
-      try { await api('POST', '/api/programados', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, recoger: P.recoger || 'calle', hora });
+      try { await api('POST', '/api/programados', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, recoger: P.recoger || 'calle', cuatro: !!P.cuatro, envio: !!P.envio, hora });
         cerrar(); S.pedido = null; toast('Viaje programado. Le avisaremos cuando empiece a buscar piloto.', 5000); location.hash = '#/programados'; }
       catch (er) { if (er.codigo === 'rostro') { cerrar(); S.sesion.usuario.rostro = false; return pedirRegistroFacial('#/viajar'); } errorEn($('#errp', c), er); }
     }); };
+}
+
+// reglas por vehículo (las decide el servidor; aquí se avisa y se marca «4 personas» o «Envío»)
+function avisoRegla(P) {
+  const r = C.control?.reglas; if (!r || !r.activo) return '';
+  const h = new Date(Date.now() - 6 * 3600000).toISOString().slice(11, 16), jornada = h >= r.desde && h < r.hasta;
+  const casco = p => kmEntre([r.lat, r.lng], [p.lat, p.lng]) <= r.casco_km, dentro = casco(P.origen) && casco(P.destino);
+  const marca = (k, t) => `<label class="peq" style="display:flex;gap:8px;align-items:center;min-height:40px"><input type="checkbox" id="marca" data-k="${k}" ${P[k] ? 'checked' : ''}> ${t}</label>`;
+  if (P.tipo === 'mototaxi' && !jornada) return `<p class="mut peq">El mototaxi trabaja de ${r.desde} a ${r.hasta}. Ahora puede pedir auto o moto.</p>`;
+  if (P.tipo === 'auto' && dentro) return `<p class="mut peq">En el casco urbano, de ${r.desde} a ${r.hasta}, el auto es solo para 4 personas.</p>${marca('cuatro', 'Somos 4 personas (con o sin equipaje)')}`;
+  if (P.tipo === 'moto') return marca('envio', 'Es un envío o mensajería');
+  return '';
 }
 
 function vPedir() {
@@ -1155,6 +1167,7 @@ function vDetalle() {
     paso.innerHTML = `
       <div class="ruta-res ruta-btn"><button id="camO"><i class="punto" style="background:var(--blanco)"></i><span>${esc(P.origen.txt)}</span></button><button id="camD"><i class="punto" style="background:var(--rojo2);border-radius:3px"></i><span>${esc(P.destino.txt)}</span></button><span class="mut peq" style="font-weight:500">${rc ? `${dist.toFixed(1)} km por calles · ${minutos(rc)}` : `Aprox. ${dist.toFixed(1)} km`}</span></div>
       ${tabsVehiculo(P.tipo)}
+      ${avisoRegla(P)}
       ${selectorRecoger(P)}
       <div class="tarifa-card"><p class="tarifa-t">¿Cuánto quiere pagar?</p><p class="etq">Sugerido ${q(sug)}${rq ? ` (incluye ${q(rq)} por recogerlo en casa)` : ''}</p>
         <div class="precio"><button id="menos" aria-label="Bajar Q${T.paso}" ${P.oferta <= T.minimo ? 'disabled' : ''}>−</button><div class="monto">${q(P.oferta)}<small>Pago en efectivo</small></div><button id="mas" aria-label="Subir Q${T.paso}">+</button></div>
@@ -1171,6 +1184,7 @@ function vDetalle() {
     $('#prog').onclick = () => { if (faltaRecoger()) return; if (faltaRostro()) return pedirRegistroFacial('#/viajar'); programarViaje(P); };
     $('#gd') && ($('#gd').onclick = () => nombreLugar(P.destino.txt, n => { guardarLugar(n, P.destino); toast('Destino guardado.'); pinta(); }));
     $$('.tab-v', paso).forEach(b => b.onclick = () => { P.tipo = b.dataset.t; P.oferta = null; pinta(); });
+    $('#marca') && ($('#marca').onchange = e => { P[e.target.dataset.k] = e.target.checked; $('#err').innerHTML = ''; });
     $('#menos').onclick = () => { P.oferta = Math.max(T.minimo, P.oferta - T.paso); pinta(); };
     $('#mas').onclick = () => { P.oferta = Math.min(1000, P.oferta + T.paso); pinta(); };
     // deslizador: mueve el precio en vivo y vuelve a calcular los avisos al soltarlo
@@ -1180,7 +1194,7 @@ function vDetalle() {
     $('#ok').onclick = async () => { if (faltaRecoger()) return; if (faltaRostro()) return pedirRegistroFacial('#/viajar'); if (!(await aceptarCompromiso())) return; conBoton($('#ok'), async () => {
       if (avisosEstado() === 'default') activarAvisos(true).then(r => { if (r === 'granted') avisosActivados(); });
       const limpio = x => ({ txt: x.txt, lat: x.lat, lng: x.lng });
-      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, recoger: P.recoger }); recordarDestino(P.destino); S.vistos = new Set(); vOfertas(j.viaje); }
+      try { const j = await api('POST', '/api/viajes', { tipo: P.tipo, origen: limpio(P.origen), destino: limpio(P.destino), oferta: P.oferta, distancia_km: P.distKm || undefined, recoger: P.recoger, cuatro: !!P.cuatro, envio: !!P.envio }); recordarDestino(P.destino); S.vistos = new Set(); vOfertas(j.viaje); }
       catch (e) { if (e.codigo === 'en_curso') return render(); if (e.codigo === 'rostro') { S.sesion.usuario.rostro = false; return pedirRegistroFacial('#/viajar'); } errorEn($('#err'), e); }
     }); };
   };

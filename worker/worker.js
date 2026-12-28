@@ -13,7 +13,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { Vivo, vivoEnviar, conectarVivo } from './vivo.js';
 export { Vivo };
-import { controlDe, limpiarControl, enHorario } from './control.js';
+import { controlDe, limpiarControl, enHorario, reglaVehiculo } from './control.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle, derARaw } from './llaves.js';
 
 const VERSION = '4.4';
@@ -1492,11 +1492,22 @@ function validarPedido(b) {
 
 // registro facial: obligatorio (si el panel no lo apagó) antes de pedir o programar un viaje y antes de conectarse
 const pideRostro = (u, msg) => { if (rostroObligatorio() && !u.rostro_ts) falla(msg, 403, 'rostro'); };
+// reglas por vehículo y marca visible para el piloto («4 personas» en auto, «Envío» en moto)
+const MARCA = /^(4 personas|Envío) · /;
+function conReglas(x, b, ts) {
+  const m = (x.o.txt.match(MARCA) || [])[1];
+  const cuatro = x.tipo === 'auto' && (b.cuatro === true || m === '4 personas'), envio = x.tipo === 'moto' && (b.envio === true || m === 'Envío');
+  const no = reglaVehiculo(control().reglas, { ...x, cuatro, ts }, km);
+  if (no) falla(no, 403, 'regla');
+  x.o = { ...x.o, txt: (cuatro ? '4 personas · ' : envio ? 'Envío · ' : '') + x.o.txt.replace(MARCA, '') };
+  return x;
+}
 async function pedirViaje(req, env, u) {
   pide(u, 'pasajero');
   pideRostro(u, 'Antes de pedir un viaje haga su registro facial. Toma menos de un minuto.');
-  const x = validarPedido(await cuerpoJson(req));
+  const b = await cuerpoJson(req), x = validarPedido(b);
   exigir('pedir_viajes', ahora(), x.o);
+  conReglas(x, b, ahora());
   await revisarBloqueo(env, u);
   const abierto = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN ('buscando','aceptado','llego','en_viaje')").bind(u.id).first();
   if (abierto) falla('Ya tiene un viaje en curso.', 409, 'en_curso');
@@ -1540,6 +1551,7 @@ async function crearProgramado(req, env, u) {
   if (!Number.isFinite(hora) || hora < t + PROG_MIN_ANTES) falla('Elija una hora al menos 20 minutos desde ahora.', 400, 'hora');
   if (hora > t + PROG_MAX_ANTES) falla('Solo se puede programar hasta con 2 días de anticipación.', 400, 'hora');
   exigir('programados', hora, x.o);
+  conReglas(x, b, hora);
   await revisarBloqueo(env, u);
   const n = await env.DB.prepare("SELECT COUNT(*) n FROM programados WHERE pasajero_id = ? AND estado = 'pendiente'").bind(u.id).first();
   if (n.n >= 3) falla('Puede tener hasta 3 viajes programados. Cancele uno para agregar otro.', 409, 'limite');
