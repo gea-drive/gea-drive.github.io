@@ -676,6 +676,8 @@ async function ruta(req, env, url) {
   const mf = p.match(/^\/api\/foto\/([0-9a-f-]{36})$/);
   if (m === 'GET' && mf) return foto(env, mf[1], 'perfil');
   if (m === 'POST' && p === '/api/admin/entrar') return adminEntrar(req, env);
+  if (m === 'POST' && p === '/api/admin/olvide') return adminOlvide(req, env);
+  if (m === 'POST' && p === '/api/admin/clave-nueva') return adminClaveNueva(req, env);
   const ms = p.match(/^\/api\/seguir\/([\w-]{20,40})$/);
   if (m === 'GET' && ms) return seguirViaje(env, ms[1]);
 
@@ -926,7 +928,7 @@ const ocultarCorreo = c => { const [a, d] = c.split('@'); return a.slice(0, 2) +
 // El correo sale desde el Gmail de GEAdrive mediante un Apps Script (gratis, hasta 100 correos al día)
 async function enviarCorreoCodigo(env, para, codigo, motivo) {
   const asunto = `${codigo} es su código de GEAdrive`;
-  const para_que = motivo === 'pin' ? 'restablecer su PIN' : motivo === 'correo' ? 'confirmar su correo' : 'crear su cuenta';
+  const para_que = motivo === 'pin' ? 'restablecer su PIN' : motivo === 'correo' ? 'confirmar su correo' : motivo === 'admin' ? 'cambiar la clave del panel' : 'crear su cuenta';
   const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px;background:#141517;color:#F7F8F9;border-radius:16px">
     <div style="font-size:22px;font-weight:800">GEA<span style="color:#D73A2E">drive</span></div>
     <p style="color:#B9C0C7;font-size:15px">Su código para ${para_que} es:</p>
@@ -1383,7 +1385,7 @@ async function adminEntrar(req, env) {
   const f = await env.DB.prepare("SELECT SUM(detalle = ?) ip, COUNT(*) total FROM eventos WHERE tipo = 'admin_fallo' AND ts > ?").bind(ip, ahora() - 15 * MIN).first();
   if ((f.ip || 0) >= 5) falla('Demasiados intentos desde esta conexión. Espere 15 minutos.', 429, 'intentos');
   if ((f.total || 0) >= 30) falla('El panel está protegido por muchos intentos fallidos. Espere 15 minutos.', 429, 'intentos');
-  if (!igualSeguro(String(b.clave || ''), env.ADMIN_CLAVE)) {
+  if (!(await claveAdminCorrecta(env, String(b.clave || '')))) {
     await bitacora(env, null, null, 'admin_fallo', ip);
     if ((f.ip || 0) + 1 === 5) await notificar(env, ['admin'], { titulo: 'Intentos de entrar al panel', cuerpo: `Hubo 5 intentos con una clave incorrecta desde ${ipCorta(ip)}. Si no fue usted, cambie la clave en Cloudflare.`, url: '/admin/#auditoria', tag: 'admin-fallo' });
     falla('Clave incorrecta.', 401, 'credenciales');
@@ -1393,6 +1395,49 @@ async function adminEntrar(req, env) {
   await bitacora(env, 'admin', null, 'admin_entrar', `${dispositivoDe(req)} · ${ipCorta(ip)}`);
   await notificar(env, ['admin'], { titulo: 'Ingreso al panel de GEAdrive', cuerpo: `Se abrió el panel desde ${dispositivoDe(req)} (${ipCorta(ip)}). Si no fue usted, cierre las sesiones del panel en Auditoría y cambie la clave.`, url: '/admin/#auditoria', tag: 'admin-ingreso' });
   return { cuerpo: { ok: true, token, expira: ahora() + ADMIN_SESION_H * HORA } };
+}
+
+// ---------- «Olvidé mi clave» del panel ----------
+// El código va SIEMPRE al correo de soporte (nunca a uno que escriba quien lo pide). La clave nueva se guarda cifrada en la base
+// y solo vale mientras ADMIN_CLAVE no cambie: poner otra en Cloudflare la deja sin efecto (salida de emergencia).
+const correoAdmin = env => env.ADMIN_CORREO || 'geadrive.soporte@gmail.com';
+async function claveAdminCorrecta(env, clave) {
+  const r = await env.DB.prepare("SELECT valor FROM ajustes WHERE clave = 'admin_clave'").first();
+  if (r) {
+    const g = JSON.parse(r.valor);
+    if (igualSeguro(await hashPin(env.ADMIN_CLAVE, g.sal), g.base)) return igualSeguro(await hashPin(clave, g.sal), g.hash);
+  }
+  return igualSeguro(clave, env.ADMIN_CLAVE);
+}
+async function adminOlvide(req, env) {
+  if (!env.CORREO_URL || !env.CORREO_CLAVE) falla('El envío de correos no está activado. Cambie ADMIN_CLAVE en Cloudflare.', 503, 'config');
+  const ip = ipDe(req);
+  const n = await env.DB.prepare("SELECT SUM(detalle = ? AND ts > ?) ip, COUNT(*) dia FROM eventos WHERE tipo = 'admin_codigo' AND ts > ?").bind(ip, ahora() - 15 * MIN, ahora() - DIA).first();
+  if ((n.ip || 0) >= 3 || (n.dia || 0) >= 8) falla('Ya se enviaron varios códigos. Intente más tarde.', 429, 'intentos');
+  await bitacora(env, null, null, 'admin_codigo', ip);
+  const c = new Uint32Array(1); crypto.getRandomValues(c);
+  const codigo = String(100000 + (c[0] % 900000));
+  await env.DB.prepare('INSERT OR REPLACE INTO retos (reto, tipo, usuario_id, datos, creado) VALUES (?,?,?,?,?)')
+    .bind('admin:clave', 'codigo_admin', null, JSON.stringify({ hash: await sha256hex(codigo + ':admin'), intentos: 0 }), ahora()).run();
+  await enviarCorreoCodigo(env, correoAdmin(env), codigo, 'admin');
+  return { cuerpo: { ok: true, destino: ocultarCorreo(correoAdmin(env)) } };
+}
+async function adminClaveNueva(req, env) {
+  const b = await cuerpoJson(req);
+  const clave = String(b.clave || ''), codigo = String(b.codigo || '').replace(/\D/g, '');
+  if (!env.ADMIN_CLAVE || String(env.ADMIN_CLAVE).length < 8) falla('Falta configurar la clave de administración en Cloudflare.', 500, 'config');
+  if (clave.length < 10 || clave.length > 100) falla('La clave nueva debe tener al menos 10 caracteres.', 400, 'clave');
+  const d = await intentoDeCodigo(env, 'admin:clave', 'codigo_admin');
+  if (!igualSeguro(await sha256hex(codigo + ':admin'), d.hash)) falla(`Código incorrecto. Le quedan ${Math.max(0, 5 - d.intentos)} intentos.`, 400, 'codigo');
+  const sal = hex(crypto.getRandomValues(new Uint8Array(16)));
+  await env.DB.prepare("INSERT INTO ajustes (clave, valor, ts) VALUES ('admin_clave', ?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, ts = excluded.ts")
+    .bind(JSON.stringify({ sal, hash: await hashPin(clave, sal), base: await hashPin(env.ADMIN_CLAVE, sal) }), ahora()).run();
+  await env.DB.prepare("DELETE FROM retos WHERE reto = 'admin:clave'").run();
+  await env.DB.prepare("DELETE FROM sesiones WHERE usuario_id = 'admin'").run();
+  await env.DB.prepare("DELETE FROM eventos WHERE tipo = 'admin_fallo' AND detalle = ?").bind(ipDe(req)).run();
+  await bitacora(env, null, null, 'admin_clave', `${dispositivoDe(req)} · ${ipCorta(ipDe(req))}`);
+  await notificar(env, ['admin'], { titulo: 'Se cambió la clave del panel', cuerpo: 'Si no fue usted, cambie ADMIN_CLAVE en Cloudflare de inmediato.', url: '/admin/#auditoria', tag: 'admin-clave' });
+  return { cuerpo: { ok: true } };
 }
 
 // ---------- pasajero ----------

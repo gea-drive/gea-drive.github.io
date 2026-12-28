@@ -53,8 +53,39 @@ function login() {
   app.innerHTML = `<form class="login col" id="f"><img src="../emblema.webp" alt="" width="80" style="margin:0 auto"><h1 style="text-align:center;font-size:24px">Administración <span style="color:var(--rojo2)">GEAdrive</span></h1>
     ${API ? '' : '<div class="error">Falta conectar el servidor en config.js.</div>'}
     <label class="l" for="c">Clave de administración</label><input class="inp" id="c" type="password" autocomplete="current-password">
-    <div id="err"></div><button class="btn rojo" id="ok">Entrar</button></form>`;
+    <div id="err"></div><button class="btn rojo" id="ok">Entrar</button><button type="button" class="btn borde" id="olv">Olvidé mi clave</button></form>`;
+  $('#olv').onclick = olvide;
   $('#f').onsubmit = async e => { e.preventDefault(); try { const j = await api('POST', '/api/admin/entrar', { clave: $('#c').value }); token = j.token; guardar(token); panel(); } catch (er) { $('#err').innerHTML = `<div class="error">${esc(er.message)}</div>`; } };
+}
+
+function olvide() {
+  app.innerHTML = `<form class="login col" id="f" novalidate><h1 style="text-align:center;font-size:22px">Olvidé mi clave</h1>
+    <p id="txt" style="text-align:center">Le enviaremos un código de 6 números al correo de soporte de GEAdrive.</p>
+    <div id="paso" class="col" hidden>
+      <label class="l" for="cod">Código del correo</label><input class="inp" id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+      <label class="l" for="n1">Clave nueva (mínimo 10 caracteres)</label><input class="inp" id="n1" type="password" autocomplete="new-password">
+      <label class="l" for="n2">Repita la clave nueva</label><input class="inp" id="n2" type="password" autocomplete="new-password">
+    </div>
+    <div id="err"></div><button class="btn rojo" id="ok">Enviar código</button><button type="button" class="btn borde" id="vol">Volver</button></form>`;
+  let enviado = false;
+  const error = t => { $('#err').innerHTML = `<div class="error">${esc(t)}</div>`; };
+  $('#vol').onclick = login;
+  $('#f').onsubmit = async e => {
+    e.preventDefault(); $('#err').innerHTML = '';
+    if (enviado && $('#n1').value !== $('#n2').value) return error('Las dos claves no son iguales.');
+    $('#ok').disabled = true;
+    try {
+      if (!enviado) {
+        const j = await api('POST', '/api/admin/olvide', {});
+        enviado = true; $('#paso').hidden = false; $('#ok').textContent = 'Guardar clave nueva';
+        $('#txt').textContent = `Enviamos el código a ${j.destino}. Vence en 10 minutos. Revise también Spam.`;
+      } else {
+        await api('POST', '/api/admin/clave-nueva', { codigo: $('#cod').value, clave: $('#n1').value });
+        login(); $('#err').innerHTML = '<p style="text-align:center">Clave cambiada. Entre con la clave nueva.</p>';
+      }
+    } catch (er) { error(er.message); }
+    const b = $('#ok'); if (b) b.disabled = false;
+  };
 }
 
 /* ---------- estructura y pestañas ---------- */
@@ -724,7 +755,7 @@ function editarCosto(x, F, luego) {
 
 /* ---------- auditoría: accesos, intentos fallidos y acciones del panel ---------- */
 const TEV = { entrar: 'Entró', entrar_fallo: 'PIN incorrecto', pin_recuperado: 'Restableció su PIN', pin_cambiado: 'Cambió su PIN', sesion_cerrada: 'Cerró sesiones', disp_fallo: 'Falló huella o rostro', rostro_rechazado: 'Rostro distinto al registro', cuenta_eliminada: 'Eliminó su cuenta', llave_huella: 'Activó huella', llave_rostro: 'Activó entrar con rostro', llave_creada: 'Activó huella (navegador)', codigo_fallo: 'Código de viaje equivocado',
-  admin_entrar: 'Ingreso al panel', admin_fallo: 'Clave del panel incorrecta', pin_restablecido: 'Panel: PIN nuevo', piloto_activo: 'Panel: piloto activado', piloto_rechazado: 'Panel: piloto rechazado', piloto_suspendido: 'Panel: piloto suspendido', pasajero_activo: 'Panel: pasajero activado', pasajero_suspendido: 'Panel: pasajero suspendido', datos_editados: 'Panel: ficha editada', faltas_perdonadas: 'Panel: faltas perdonadas', pago_registrado: 'Panel: recarga registrada', pago_anulado: 'Panel: recarga anulada', ajustes: 'Panel: ajustes guardados', rostro_borrado: 'Panel: registro facial borrado',
+  admin_entrar: 'Ingreso al panel', admin_codigo: 'Código de clave del panel pedido', admin_clave: 'Clave del panel cambiada', admin_fallo: 'Clave del panel incorrecta', pin_restablecido: 'Panel: PIN nuevo', piloto_activo: 'Panel: piloto activado', piloto_rechazado: 'Panel: piloto rechazado', piloto_suspendido: 'Panel: piloto suspendido', pasajero_activo: 'Panel: pasajero activado', pasajero_suspendido: 'Panel: pasajero suspendido', datos_editados: 'Panel: ficha editada', faltas_perdonadas: 'Panel: faltas perdonadas', pago_registrado: 'Panel: recarga registrada', pago_anulado: 'Panel: recarga anulada', ajustes: 'Panel: ajustes guardados', rostro_borrado: 'Panel: registro facial borrado',
   doc_aprobado: 'Panel: documento aprobado', doc_rechazado: 'Panel: documento pedido de nuevo', docs_vistos: 'Panel: vio documentos', incidente_visto: 'Panel: vio un reporte', incidente_accion: 'Panel: atendió un reporte', recarga_aprobada: 'Panel: recarga confirmada', recarga_rechazada: 'Panel: recarga rechazada', costo_guardado: 'Panel: costo guardado', costo_borrado: 'Panel: costo borrado', viaje_cancelado: 'Viaje cancelado', piloto_habilitado_sin_docs: 'Panel: habilitó sin todos los documentos', incidente: 'Reporte de incidente', doc_subido: 'Subió un documento', recarga_reportada: 'Reportó una recarga' };
 const MALOS = ['entrar_fallo', 'admin_fallo', 'disp_fallo', 'rostro_rechazado', 'codigo_fallo', 'piloto_habilitado_sin_docs'];
 let filtroAud = 'todo';
