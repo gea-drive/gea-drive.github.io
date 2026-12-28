@@ -102,7 +102,7 @@ const icV = n => n in VEH_IMG ? `<img class="vimg${VEH_IMG[n] ? ' f-izq' : ''}" 
 // vehículos con servicio activo (los define el panel); para arrancar, solo mototaxi
 let TIPOS_ON = ['mototaxi'];
 const tiposOn = () => Object.entries(TIPOS).filter(([k]) => TIPOS_ON.includes(k));
-const TIPOS = { moto: { n: 'Moto', d: '1 pasajero', ic: 'moto' }, mototaxi: { n: 'Mototaxi', d: 'Hasta 3', ic: 'mototaxi' }, auto: { n: 'Auto', d: 'Hasta 4', ic: 'auto' } };
+const TIPOS = { mototaxi: { n: 'Mototaxi', d: 'Hasta 3', ic: 'mototaxi' }, moto: { n: 'Moto', d: '1 pasajero', ic: 'moto' }, auto: { n: 'Auto', d: 'Hasta 4', ic: 'auto' } };
 
 /* ---------- avisos ---------- */
 let toastT;
@@ -201,6 +201,8 @@ function enviarVivo(m) { if (!VIVO.abierto) return false; try { VIVO.ws.send(JSO
 // ubicación propia durante el viaje: va directo a la otra persona (si se movió o cada 20 s)
 function ubicVivo(viajeId) { let u = null, t = 0; return ll => { if (!ll) return; const now = Date.now(); if (u && kmEntre(u, ll) < .005 && now - t < 20000) return; if (enviarVivo({ t: 'ubic', v: viajeId, lat: ll[0], lng: ll[1] })) { u = ll; t = now; } }; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) conectarVivo(); });
+// Mototaxi vuelve a quedar marcada cada vez que se abre la app (salvo que ya esté armando un viaje con destino)
+document.addEventListener('visibilitychange', () => { const P = S.pedido; if (!document.hidden && P && P.paso !== 'detalle' && !P.destino && P.tipo !== 'mototaxi' && TIPOS_ON.includes('mototaxi')) { P.tipo = 'mototaxi'; P.oferta = null; $$('.tab-v').forEach(x => { const si = x.dataset.t === 'mototaxi'; x.classList.toggle('on', si); x.setAttribute('aria-selected', si); }); } });
 
 /* ---------- ubicación ---------- */
 // Con poca señal el teléfono da primero una ubicación aproximada (antenas o wifi, a veces a cientos de metros)
@@ -1049,7 +1051,7 @@ function programarViaje(P) {
 
 function vPedir() {
   const P = S.pedido = S.pedido || { paso: 'origen', tipo: 'mototaxi', origen: null, destino: null, oferta: null };
-  if (!TIPOS_ON.includes(P.tipo)) { P.tipo = TIPOS_ON[0]; P.oferta = null; }
+  if (!TIPOS_ON.includes(P.tipo)) { P.tipo = tiposOn()[0][0]; P.oferta = null; }
   if (P.paso === 'detalle') return vDetalle();
   const esO = P.paso === 'origen';
   const previo = esO ? P.origen : P.destino;
