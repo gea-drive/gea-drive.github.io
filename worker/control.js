@@ -8,7 +8,7 @@ export const CONTROL_BASE = {
   zona: { activa: false, lat: 14.5372, lng: -91.6776, radio_km: 8 },
   horario: { activo: false, desde: '05:00', hasta: '22:00' },
   // Reglas por vehículo (comunicado a mototaxistas, dic 2026): casco urbano y jornada del mototaxi
-  reglas: { activo: true, lat: 14.5372, lng: -91.6776, casco_km: 2, desde: '05:00', hasta: '22:00' }
+  reglas: { activo: true, lat: 14.5372, lng: -91.6776, casco_km: 2, mototaxi_km: 15, desde: '05:00', hasta: '22:00' }
 };
 export function controlDe(a) {
   const c = a || {};
@@ -41,7 +41,9 @@ export function limpiarControl(b, antes, ahora, falla) {
   const g = b && b.reglas ? c.reglas : controlDe(antes).reglas, ck = Number(g.casco_km);
   if (!(ck >= 0.5 && ck <= 20)) falla('Revise el casco urbano: el radio va de 0.5 a 20 km.');
   if (!hora.test(g.desde) || !hora.test(g.hasta) || g.desde >= g.hasta) falla('Revise la jornada del mototaxi: la hora final debe ser mayor que la inicial.');
-  out.reglas = { activo: si(g.activo), lat: Number(g.lat), lng: Number(g.lng), casco_km: ck, desde: g.desde, hasta: g.hasta };
+  const mk = Number(g.mototaxi_km ?? 15);
+  if (!(mk >= 2 && mk <= 200)) falla('Revise la distancia máxima del mototaxi: va de 2 a 200 km.');
+  out.reglas = { activo: si(g.activo), lat: Number(g.lat), lng: Number(g.lng), casco_km: ck, mototaxi_km: mk, desde: g.desde, hasta: g.hasta };
   return out;
 }
 // ¿la hora (Guatemala, UTC-6) está dentro del horario? Admite horarios que pasan de medianoche.
@@ -55,6 +57,7 @@ export function reglaVehiculo(r, { tipo, o, d, cuatro, ts }, km) {
   if (!r.activo) return null;
   const jornada = enHorario({ activo: true, desde: r.desde, hasta: r.hasta }, ts);
   if (tipo === 'mototaxi' && !jornada) return `El mototaxi trabaja de ${r.desde} a ${r.hasta}. Elija auto o moto.`;
+  if (tipo === 'mototaxi' && km(o.lat, o.lng, d.lat, d.lng) > r.mototaxi_km) return 'Ese destino es muy lejos para mototaxi. Para ir a otro municipio pida auto o moto.';
   const casco = p => km(r.lat, r.lng, p.lat, p.lng) <= r.casco_km;
   if (tipo === 'auto' && jornada && casco(o) && casco(d) && !cuatro) return `De ${r.desde} a ${r.hasta}, en el casco urbano el auto es solo para 4 personas. Elija mototaxi o moto.`;
   return null;

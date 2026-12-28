@@ -569,6 +569,7 @@ VISTAS.control = async function control() {
     <p class="nota">Auto: en el casco urbano y durante la jornada, solo para 4 personas. Mototaxi: solo en su jornada. Moto: sin límite.</p>
     ${chk('r_on', c.reglas.activo, 'Aplicar las reglas')}
     ${inp('r_km', 'Casco urbano: radio en kilómetros', c.reglas.casco_km, 'inputmode="decimal"')}
+    ${inp('r_mk', 'Mototaxi: distancia máxima en km', c.reglas.mototaxi_km, 'inputmode="decimal"')}
     ${inp('r_lat', 'Casco urbano: latitud del centro', c.reglas.lat, 'inputmode="decimal"')}${inp('r_lng', 'Casco urbano: longitud del centro', c.reglas.lng, 'inputmode="text"')}
     ${inp('r_d', 'Jornada del mototaxi: desde', c.reglas.desde, 'type="time"')}${inp('r_h', 'Hasta', c.reglas.hasta, 'type="time"')}
     <button class="btn rojo" id="gc">Guardar control</button>
@@ -603,7 +604,7 @@ VISTAS.control = async function control() {
         textos: { titulo: v('tx_t'), lema: v('tx_l'), color },
         zona: { activa: on('z_on'), lat: Number(v('z_lat')), lng: Number(v('z_lng')), radio_km: Number(v('z_r')) },
         horario: { activo: on('h_on'), desde: v('h_d'), hasta: v('h_h') },
-        reglas: { activo: on('r_on'), casco_km: Number(v('r_km')), lat: Number(v('r_lat')), lng: Number(v('r_lng')), desde: v('r_d'), hasta: v('r_h') } };
+        reglas: { activo: on('r_on'), casco_km: Number(v('r_km')), mototaxi_km: Number(v('r_mk')), lat: Number(v('r_lat')), lng: Number(v('r_lng')), desde: v('r_d'), hasta: v('r_h') } };
       for (const k of ['pedir_viajes', 'conectar_pilotos', 'programados', 'registro_pasajeros', 'registro_pilotos', 'google']) body[k] = on('c_' + k);
       await api('POST', '/api/admin/control', body);
       c.mantenimiento = body.mantenimiento; toast('Guardado.');

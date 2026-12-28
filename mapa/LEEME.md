@@ -1,6 +1,6 @@
 # Mapa propio de GEA Drive
 
-Datos del mapa de Retalhuleu y alrededores (área: lng -92.05 a -91.40, lat 14.15 a 14.78), servidos desde este mismo sitio.
+Datos del mapa del suroccidente de Guatemala (área: lng -92.25 a -91.00, lat 14.05 a 15.35), servidos desde este mismo sitio.
 La app no usa servidores de mapas, búsqueda ni rutas de terceros.
 
 | Archivo | Para qué | Cómo se hace |

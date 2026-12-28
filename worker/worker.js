@@ -1477,7 +1477,7 @@ function validarPedido(b) {
   const o = punto(b.origen, 'el origen'), d = punto(b.destino, 'el destino');
   const dist = km(o.lat, o.lng, d.lat, d.lng);
   if (dist < 0.1) falla('El origen y el destino están demasiado cerca.');
-  if (dist > 80) falla('El destino está demasiado lejos para este servicio.');
+  if (dist > 180) falla('El destino está demasiado lejos para este servicio.');
   // distancia por calles calculada en el teléfono; se acepta solo si es razonable frente a la línea recta
   const rk = Number(b.distancia_km);
   const distCalle = Number.isFinite(rk) && rk >= dist * 0.95 && rk <= dist * 3 + 0.5 ? rk : dist * 1.3;

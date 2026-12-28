@@ -1054,6 +1054,7 @@ function avisoRegla(P) {
   const r = C.control?.reglas; if (!r || !r.activo) return '';
   const h = new Date(Date.now() - 6 * 3600000).toISOString().slice(11, 16), jornada = h >= r.desde && h < r.hasta;
   const casco = p => kmEntre([r.lat, r.lng], [p.lat, p.lng]) <= r.casco_km, dentro = casco(P.origen) && casco(P.destino);
+  if (P.tipo === 'mototaxi' && kmEntre([P.origen.lat, P.origen.lng], [P.destino.lat, P.destino.lng]) > r.mototaxi_km) return `<p class="mut peq">Ese destino es muy lejos para mototaxi. Para ir a otro municipio pida auto o moto.</p>`;
   const marca = (k, t) => `<label class="peq" style="display:flex;gap:8px;align-items:center;min-height:40px"><input type="checkbox" id="marca" data-k="${k}" ${P[k] ? 'checked' : ''}> ${t}</label>`;
   if (P.tipo === 'mototaxi' && !jornada) return `<p class="mut peq">El mototaxi trabaja de ${r.desde} a ${r.hasta}. Ahora puede pedir auto o moto.</p>`;
   if (P.tipo === 'auto' && dentro) return `<p class="mut peq">En el casco urbano, de ${r.desde} a ${r.hasta}, el auto es solo para 4 personas.</p>${marca('cuatro', 'Somos 4 personas (con o sin equipaje)')}`;

@@ -9,11 +9,11 @@ const BASE = new URL('./', (document.currentScript && document.currentScript.src
 const URLS = {
   ml: BASE + 'vendor/maplibre/maplibre-gl.mjs', css: BASE + 'vendor/maplibre/maplibre-gl.css',
   pm: BASE + 'vendor/pmtiles.js', bm: BASE + 'vendor/basemaps.js',
-  tiles: BASE + 'mapa/retalhuleu.pmtiles?v=1', glyphs: BASE + 'vendor/mapa/fonts/{fontstack}/{range}.pbf', sprite: BASE + 'vendor/mapa/sprites/',
-  lugares: BASE + 'mapa/lugares.json?v=1', rutas: BASE + 'mapa/rutas.bin.gz?v=1',
+  tiles: BASE + 'mapa/retalhuleu.pmtiles?v=2', glyphs: BASE + 'vendor/mapa/fonts/{fontstack}/{range}.pbf', sprite: BASE + 'vendor/mapa/sprites/',
+  lugares: BASE + 'mapa/lugares.json?v=2', rutas: BASE + 'mapa/rutas.bin.gz?v=2',
   lfcss: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', lfjs: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
 };
-const AREA = [[-92.05, 14.15], [-91.40, 14.78]];
+const AREA = [[-92.25, 14.05], [-91.00, 15.35]];   // suroccidente; el mapa nacional queda pendiente
 const R = Math.PI / 180;
 const metros = (a, b) => { const x = (b[1] - a[1]) * 111320 * Math.cos((a[0] + b[0]) / 2 * R), y = (b[0] - a[0]) * 110574; return Math.hypot(x, y); }; // a, b: [lat, lng]
 
@@ -293,7 +293,7 @@ async function buscar(q, cerca) {
     for (const w of pal) { const k = n.indexOf(w); if (k < 0) { ok = false; break; } p += k === 0 || n[k - 1] === ' ' ? 3 : 1; }
     if (!ok) continue;
     const l = d.lugares[i], km = cerca ? metros(cerca, [l[2], l[3]]) / 1000 : 0;
-    p += d.pesos[l[1]] * .6 - Math.min(km, 60) * .22 + (n === exacto ? 5 : n.startsWith(exacto) ? 2 : 0);
+    p += d.pesos[l[1]] * .6 - Math.min(km, 60) * .22 + (n === exacto ? 5 : n.startsWith(exacto) ? 2 : 0) + (n === exacto && d.pesos[l[1]] >= 8 ? 9 : 0);   // una cabecera escrita completa va primero
     res.push([p, l]);
   }
   res.sort((a, b) => b[0] - a[0]);
@@ -363,7 +363,7 @@ function red() {
     const dv = new DataView(buf);
     if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'GEAR') throw new Error('red inválida');
     const V = dv.getUint32(8, true), E = dv.getUint32(12, true), G = dv.getUint32(16, true), A = dv.getUint32(20, true), ancho = dv.getUint32(24, true);
-    const x0 = dv.getFloat64(28, true), y0 = dv.getFloat64(36, true), esc = 1e-5;
+    const x0 = dv.getFloat64(28, true), y0 = dv.getFloat64(36, true), esc = 2.5e-5;
     let o = 48;
     const tomar = (T, n) => { const a = new T(buf, o, n); o += a.byteLength; o += (4 - o % 4) % 4; return a; };
     const g = {
