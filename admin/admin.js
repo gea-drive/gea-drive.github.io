@@ -89,7 +89,7 @@ function olvide() {
 }
 
 /* ---------- estructura y pestañas ---------- */
-const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['incidentes', 'Incidentes'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['finanzas', 'Finanzas'], ['comentarios', 'Comentarios'], ['seguridad', 'Registro facial'], ['auditoria', 'Auditoría'], ['errores', 'Errores'], ['ajustes', 'Ajustes']];
+const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['incidentes', 'Incidentes'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['finanzas', 'Finanzas'], ['comentarios', 'Comentarios'], ['seguridad', 'Registro facial'], ['auditoria', 'Auditoría'], ['errores', 'Errores'], ['ajustes', 'Ajustes'], ['control', 'Control']];
 const VISTAS = {};
 let pendientes = 0, comNuevos = 0, incAbiertos = 0, incCriticos = 0, recPend = 0;
 function panel() {
@@ -530,6 +530,82 @@ function registrarPago(p) {
 }
 
 /* ---------- ajustes ---------- */
+VISTAS.control = async function control() {
+  let A; try { A = await api('GET', '/api/admin/ajustes'); } catch (e) { return falloEn(e); }
+  const c = A.control, an = c.anuncio, z = c.zona, h = c.horario, tx = c.textos;
+  let imagen = an.imagen || '', color = tx.color;
+  const chk = (id, v, t) => `<label class="chk"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}> ${t}</label>`;
+  const inp = (id, t, v, extra = '') => `<label class="l" for="${id}">${t}</label><input class="inp" id="${id}" value="${esc(v)}" ${extra}>`;
+  const para = (id, v) => `<label class="l" for="${id}">Para quién</label><select class="inp" id="${id}">${[['todos', 'Todos'], ['pasajero', 'Pasajeros'], ['piloto', 'Pilotos']].map(([k, n]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+  $('#m').innerHTML = `<form class="caja form" id="fc" style="max-width:640px" novalidate>
+    <h2>Encender y apagar</h2>
+    <p class="nota">Marcado = funciona. Los viajes que ya están en curso no se interrumpen.</p>
+    ${chk('c_pedir_viajes', c.pedir_viajes, 'Pedir viajes')}${chk('c_conectar_pilotos', c.conectar_pilotos, 'Conectarse como piloto')}${chk('c_programados', c.programados, 'Programar viajes')}
+    ${chk('c_registro_pasajeros', c.registro_pasajeros, 'Crear cuentas nuevas')}${chk('c_registro_pilotos', c.registro_pilotos, 'Registrar pilotos')}${chk('c_google', c.google, 'Entrar con Google')}
+    <h2>Mantenimiento</h2>
+    ${chk('mant', c.mantenimiento, 'Activar modo mantenimiento (detiene todo lo anterior)')}
+    ${inp('mmsg', 'Mensaje que verán', c.mensaje_mantenimiento, 'maxlength="200"')}
+    <h2>Anuncio dentro de la app</h2>
+    ${chk('an_on', an.activo, 'Mostrar el anuncio')}${para('an_para', an.para)}
+    ${inp('an_t', 'Título', an.titulo, 'maxlength="60"')}
+    <label class="l" for="an_x">Texto</label><textarea class="inp" id="an_x" rows="3" maxlength="300" style="height:auto;padding:10px">${esc(an.texto)}</textarea>
+    <label class="l" for="an_f">Imagen (opcional)</label><input type="file" id="an_f" accept="image/*">
+    <img id="an_v" alt="" style="max-width:220px;border-radius:10px" ${imagen ? `src="${esc(imagen)}"` : 'hidden'}><button type="button" class="btn borde" id="an_q">Quitar imagen</button>
+    <h2>Textos y color</h2>
+    <p class="nota">Vacío = el texto original.</p>
+    ${inp('tx_t', 'Título de la pantalla de bienvenida', tx.titulo, 'maxlength="60" placeholder="Usted pone el precio. Viaje seguro."')}
+    ${inp('tx_l', 'Frase debajo del título', tx.lema, 'maxlength="140"')}
+    <label class="l" for="tx_c">Color de botones y acentos</label><input type="color" id="tx_c" value="${esc(tx.color || '#D73A2E')}" style="width:80px;height:40px">
+    <button type="button" class="btn borde" id="tx_r">Usar el color original</button>
+    <h2>Zona de servicio</h2>
+    ${chk('z_on', z.activa, 'Solo permitir recoger dentro de la zona')}
+    ${inp('z_lat', 'Centro: latitud', z.lat, 'inputmode="decimal"')}${inp('z_lng', 'Centro: longitud', z.lng, 'inputmode="text"')}
+    <button type="button" class="btn borde" id="z_yo">Usar mi ubicación como centro</button>
+    ${inp('z_r', 'Radio en kilómetros', z.radio_km, 'inputmode="decimal"')}
+    <h2>Horario</h2>
+    ${chk('h_on', h.activo, 'Limitar el horario del servicio')}
+    ${inp('h_d', 'Desde', h.desde, 'type="time"')}${inp('h_h', 'Hasta', h.hasta, 'type="time"')}
+    <button class="btn rojo" id="gc">Guardar control</button>
+  </form>
+  <form class="caja form" id="fv" style="max-width:640px;margin-top:14px" novalidate>
+    <h2>Enviar notificación al teléfono</h2>
+    <p class="nota">Llega a quienes tienen los avisos activados. Máximo 10 al día.</p>
+    ${para('av_para', 'todos')}${inp('av_t', 'Título', '', 'maxlength="60"')}${inp('av_x', 'Mensaje', '', 'maxlength="180"')}
+    <button class="btn rojo" id="av">Enviar notificación</button>
+  </form>`;
+  const v = id => $('#' + id).value, on = id => $('#' + id).checked;
+  const verImg = () => { const i = $('#an_v'); i.hidden = !imagen; if (imagen) i.src = imagen; };
+  $('#an_q').onclick = () => { imagen = ''; $('#an_f').value = ''; verImg(); };
+  $('#an_f').onchange = async () => {
+    const f = $('#an_f').files[0]; if (!f) return;
+    try {
+      const m = await createImageBitmap(f), k = Math.min(1, 800 / Math.max(m.width, m.height));
+      const l = document.createElement('canvas'); l.width = m.width * k; l.height = m.height * k;
+      l.getContext('2d').drawImage(m, 0, 0, l.width, l.height);
+      for (let q = 0.8; q > 0.2; q -= 0.15) { imagen = l.toDataURL('image/jpeg', q); if (imagen.length <= 140000) break; }
+      verImg();
+    } catch { toast('No se pudo leer esa imagen.'); }
+  };
+  $('#tx_c').oninput = () => { color = v('tx_c'); };
+  $('#tx_r').onclick = () => { color = ''; $('#tx_c').value = '#D73A2E'; toast('Toque Guardar para aplicar el color original.'); };
+  $('#z_yo').onclick = () => navigator.geolocation.getCurrentPosition(p => { $('#z_lat').value = p.coords.latitude.toFixed(5); $('#z_lng').value = p.coords.longitude.toFixed(5); }, () => toast('No se pudo leer su ubicación.'));
+  $('#fc').onsubmit = e => { e.preventDefault();
+    if (on('mant') && !c.mantenimiento && !confirm('¿Activar mantenimiento? Nadie podrá pedir viajes hasta que lo apague.')) return;
+    accion($('#gc'), async () => {
+      const body = { mantenimiento: on('mant'), mensaje_mantenimiento: v('mmsg'),
+        anuncio: { activo: on('an_on'), para: v('an_para'), titulo: v('an_t'), texto: v('an_x'), imagen },
+        textos: { titulo: v('tx_t'), lema: v('tx_l'), color },
+        zona: { activa: on('z_on'), lat: Number(v('z_lat')), lng: Number(v('z_lng')), radio_km: Number(v('z_r')) },
+        horario: { activo: on('h_on'), desde: v('h_d'), hasta: v('h_h') } };
+      for (const k of ['pedir_viajes', 'conectar_pilotos', 'programados', 'registro_pasajeros', 'registro_pilotos', 'google']) body[k] = on('c_' + k);
+      await api('POST', '/api/admin/control', body);
+      c.mantenimiento = body.mantenimiento; toast('Guardado.');
+    });
+  };
+  $('#fv').onsubmit = e => { e.preventDefault(); if (!confirm('¿Enviar esta notificación?')) return;
+    accion($('#av'), async () => { const j = await api('POST', '/api/admin/aviso', { para: v('av_para'), titulo: v('av_t'), texto: v('av_x') }); toast(`Enviando a ${j.cuentas} cuentas.`); $('#av_t').value = ''; $('#av_x').value = ''; });
+  };
+};
 VISTAS.ajustes = async function ajustes() {
   let A, PR; try { [A, PR] = await Promise.all([api('GET', '/api/admin/ajustes'), api('GET', '/api/admin/promo')]); } catch (e) { return falloEn(e); }
   const T = A.tarifas, P = PR.promo, CP = A.comision_promo_cfg, CT = A.comision_tipos || {};
@@ -755,7 +831,7 @@ function editarCosto(x, F, luego) {
 
 /* ---------- auditoría: accesos, intentos fallidos y acciones del panel ---------- */
 const TEV = { entrar: 'Entró', entrar_fallo: 'PIN incorrecto', pin_recuperado: 'Restableció su PIN', pin_cambiado: 'Cambió su PIN', sesion_cerrada: 'Cerró sesiones', disp_fallo: 'Falló huella o rostro', rostro_rechazado: 'Rostro distinto al registro', cuenta_eliminada: 'Eliminó su cuenta', llave_huella: 'Activó huella', llave_rostro: 'Activó entrar con rostro', llave_creada: 'Activó huella (navegador)', codigo_fallo: 'Código de viaje equivocado',
-  admin_entrar: 'Ingreso al panel', admin_codigo: 'Código de clave del panel pedido', admin_clave: 'Clave del panel cambiada', admin_fallo: 'Clave del panel incorrecta', pin_restablecido: 'Panel: PIN nuevo', piloto_activo: 'Panel: piloto activado', piloto_rechazado: 'Panel: piloto rechazado', piloto_suspendido: 'Panel: piloto suspendido', pasajero_activo: 'Panel: pasajero activado', pasajero_suspendido: 'Panel: pasajero suspendido', datos_editados: 'Panel: ficha editada', faltas_perdonadas: 'Panel: faltas perdonadas', pago_registrado: 'Panel: recarga registrada', pago_anulado: 'Panel: recarga anulada', ajustes: 'Panel: ajustes guardados', rostro_borrado: 'Panel: registro facial borrado',
+  admin_entrar: 'Ingreso al panel', admin_codigo: 'Código de clave del panel pedido', control: 'Panel: control guardado', aviso_general: 'Panel: aviso enviado', admin_clave: 'Clave del panel cambiada', admin_fallo: 'Clave del panel incorrecta', pin_restablecido: 'Panel: PIN nuevo', piloto_activo: 'Panel: piloto activado', piloto_rechazado: 'Panel: piloto rechazado', piloto_suspendido: 'Panel: piloto suspendido', pasajero_activo: 'Panel: pasajero activado', pasajero_suspendido: 'Panel: pasajero suspendido', datos_editados: 'Panel: ficha editada', faltas_perdonadas: 'Panel: faltas perdonadas', pago_registrado: 'Panel: recarga registrada', pago_anulado: 'Panel: recarga anulada', ajustes: 'Panel: ajustes guardados', rostro_borrado: 'Panel: registro facial borrado',
   doc_aprobado: 'Panel: documento aprobado', doc_rechazado: 'Panel: documento pedido de nuevo', docs_vistos: 'Panel: vio documentos', incidente_visto: 'Panel: vio un reporte', incidente_accion: 'Panel: atendió un reporte', recarga_aprobada: 'Panel: recarga confirmada', recarga_rechazada: 'Panel: recarga rechazada', costo_guardado: 'Panel: costo guardado', costo_borrado: 'Panel: costo borrado', viaje_cancelado: 'Viaje cancelado', piloto_habilitado_sin_docs: 'Panel: habilitó sin todos los documentos', incidente: 'Reporte de incidente', doc_subido: 'Subió un documento', recarga_reportada: 'Reportó una recarga' };
 const MALOS = ['entrar_fallo', 'admin_fallo', 'disp_fallo', 'rostro_rechazado', 'codigo_fallo', 'piloto_habilitado_sin_docs'];
 let filtroAud = 'todo';

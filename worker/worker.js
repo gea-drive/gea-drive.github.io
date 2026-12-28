@@ -13,6 +13,7 @@
 import { notificar, vapid, endpointValido } from './push.js';
 import { Vivo, vivoEnviar, conectarVivo } from './vivo.js';
 export { Vivo };
+import { controlDe, limpiarControl, enHorario } from './control.js';
 import { b64u, verificarRegistro, verificarEntrada, verificarGoogle, derARaw } from './llaves.js';
 
 const VERSION = '4.4';
@@ -187,7 +188,16 @@ const transferenciaActual = () => AJ.recarga && typeof AJ.recarga.transferencia 
 const RECARGO_CASA_BASE = 5;
 const recargoCasa = () => { const r = Number(AJ.recargo_casa); return AJ.recargo_casa != null && Number.isFinite(r) && r >= 0 && r <= 100 ? r : RECARGO_CASA_BASE; };
 const rostroObligatorio = () => AJ.rostro_obligatorio !== false;
-const ajustesPublicos = env => ({ recargo_casa: recargoCasa(), rostro_obligatorio: rostroObligatorio(), tarifas: tarifasActuales(), tipos: tiposActivos(),
+const control = () => controlDe(AJ.control);
+// lo que el panel puede apagar; los viajes que ya están en curso nunca se interrumpen
+function exigir(que, ts, origen) {
+  const c = control(), no = (m, cod = 'control') => falla(m, 403, cod);
+  if (c.mantenimiento) no(c.mensaje_mantenimiento || 'GEAdrive está en mantenimiento. Intente más tarde.', 'mantenimiento');
+  if (c[que] === false) no({ pedir_viajes: 'Por ahora no se pueden pedir viajes.', conectar_pilotos: 'Por ahora no se pueden conectar pilotos.', programados: 'Los viajes programados no están disponibles por ahora.', registro_pasajeros: 'El registro de cuentas nuevas está cerrado por ahora.', registro_pilotos: 'El registro de pilotos está cerrado por ahora.' }[que]);
+  if (ts && !enHorario(c.horario, ts)) no(`El servicio funciona de ${c.horario.desde} a ${c.horario.hasta}.`, 'horario');
+  if (origen && c.zona.activa && km(c.zona.lat, c.zona.lng, origen.lat, origen.lng) > c.zona.radio_km) no('Todavía no hay servicio en el lugar de recogida.', 'zona');
+}
+const ajustesPublicos = env => ({ control: control(), recargo_casa: recargoCasa(), rostro_obligatorio: rostroObligatorio(), tarifas: tarifasActuales(), tipos: tiposActivos(),
   comision: comisionTipo(env, tiposActivos()[0]), comisiones: Object.fromEntries(TIPOS.map(k => [k, comisionTipo(env, k)])), comision_min: comisionMin(),
   comision_promo: (p => p ? { pct: Number(p.pct) || 0, hasta: p.hasta } : null)(comisionPromo()),
   pedir_antecedentes: pedirAntecedentes(), antecedentes_meses: antecedentesMeses(),
@@ -816,6 +826,7 @@ async function ruta(req, env, url) {
 async function registro(req, env) {
   const b = await cuerpoJson(req);
   const rol = b.rol === 'piloto' ? 'piloto' : b.rol === 'pasajero' ? 'pasajero' : falla('Elija si es pasajero o piloto.');
+  exigir(rol === 'piloto' ? 'registro_pilotos' : 'registro_pasajeros');
   const nombre = texto(b.nombre, 2, 60, 'su nombre');
   const tel = telefonoLimpio(b.telefono);
   const pin = pinValido(b.pin);
@@ -1090,6 +1101,7 @@ function fotoValida(d, nombre) {
 }
 async function registroPiloto(req, env, u) {
   pide(u, 'pasajero');
+  exigir('registro_pilotos');
   const b = await cuerpoJson(req, 8000000);
   const ya = await env.DB.prepare("SELECT estado FROM usuarios WHERE rol = 'piloto' AND telefono = ?").bind(u.telefono).first();
   if (ya) falla(ya.estado === 'rechazado' ? 'Su registro de piloto fue rechazado. Comuníquese con GEAdrive.' : 'Ya tiene registro de piloto.', 409, 'existe');
@@ -1321,6 +1333,7 @@ async function entrarDisp(req, env) {
 // ---------- Continuar con Google ----------
 async function entrarGoogle(req, env) {
   if (!env.GOOGLE_CLIENT_ID) falla('El ingreso con Google todavía no está activado.', 503, 'config');
+  if (!control().google) falla('El ingreso con Google está apagado por ahora. Entre con su teléfono.', 403, 'control');
   const b = await cuerpoJson(req, 8000);
   let g; try { g = await verificarGoogle(b.credential, env.GOOGLE_CLIENT_ID); } catch (e) { falla('No se pudo verificar su cuenta de Google. Intente de nuevo.', 401, 'google'); }
   const u = await env.DB.prepare("SELECT * FROM usuarios WHERE google_sub = ? AND rol IN ('pasajero','piloto') ORDER BY rol = 'pasajero' DESC LIMIT 1").bind(g.sub).first();
@@ -1397,6 +1410,23 @@ async function adminEntrar(req, env) {
   return { cuerpo: { ok: true, token, expira: ahora() + ADMIN_SESION_H * HORA } };
 }
 
+// Aviso al teléfono de pilotos, pasajeros o todos (desde la pestaña Control)
+async function adminAviso(req, env) {
+  const b = await cuerpoJson(req);
+  const titulo = texto(b.titulo, 3, 60, 'el título'), cuerpo = texto(b.texto, 3, 180, 'el mensaje');
+  const para = ['pasajero', 'piloto'].includes(b.para) ? [b.para] : ['pasajero', 'piloto'];
+  const n = await env.DB.prepare("SELECT COUNT(*) n, MAX(ts) u FROM eventos WHERE tipo = 'aviso_general' AND ts > ?").bind(ahora() - DIA).first();
+  if (n.n >= 10) falla('Ya envió 10 avisos en las últimas 24 horas.', 429, 'intentos');
+  if (n.u && ahora() - n.u < MIN) falla('Espere un minuto entre un aviso y otro.', 429, 'intentos');
+  await bitacora(env, 'admin', null, 'aviso_general', `${para.join(' y ')}: ${titulo}`);
+  const r = await env.DB.prepare(`SELECT id FROM usuarios WHERE estado = 'activo' AND rol IN (${para.map(() => '?').join(',')})`).bind(...para).all();
+  const ids = (r.results || []).map(x => x.id);
+  // de 40 en 40: la base admite hasta 100 datos por consulta
+  const enviar = (async () => { for (let i = 0; i < ids.length; i += 40) await notificar(env, ids.slice(i, i + 40), { titulo, cuerpo, url: '/', tag: 'aviso-geadrive' }); })().catch(e => console.error('aviso', e));
+  if (env.ctx) env.ctx.waitUntil(enviar); else await enviar;
+  return { cuerpo: { ok: true, cuentas: ids.length } };
+}
+
 // ---------- «Olvidé mi clave» del panel ----------
 // El código va SIEMPRE al correo de soporte (nunca a uno que escriba quien lo pide). La clave nueva se guarda cifrada en la base
 // y solo vale mientras ADMIN_CLAVE no cambie: poner otra en Cloudflare la deja sin efecto (salida de emergencia).
@@ -1466,6 +1496,7 @@ async function pedirViaje(req, env, u) {
   pide(u, 'pasajero');
   pideRostro(u, 'Antes de pedir un viaje haga su registro facial. Toma menos de un minuto.');
   const x = validarPedido(await cuerpoJson(req));
+  exigir('pedir_viajes', ahora(), x.o);
   await revisarBloqueo(env, u);
   const abierto = await env.DB.prepare("SELECT id FROM viajes WHERE pasajero_id = ? AND estado IN ('buscando','aceptado','llego','en_viaje')").bind(u.id).first();
   if (abierto) falla('Ya tiene un viaje en curso.', 409, 'en_curso');
@@ -1508,6 +1539,7 @@ async function crearProgramado(req, env, u) {
   const x = validarPedido(b), hora = Math.round(Number(b.hora)), t = ahora();
   if (!Number.isFinite(hora) || hora < t + PROG_MIN_ANTES) falla('Elija una hora al menos 20 minutos desde ahora.', 400, 'hora');
   if (hora > t + PROG_MAX_ANTES) falla('Solo se puede programar hasta con 2 días de anticipación.', 400, 'hora');
+  exigir('programados', hora, x.o);
   await revisarBloqueo(env, u);
   const n = await env.DB.prepare("SELECT COUNT(*) n FROM programados WHERE pasajero_id = ? AND estado = 'pendiente'").bind(u.id).first();
   if (n.n >= 3) falla('Puede tener hasta 3 viajes programados. Cancele uno para agregar otro.', 409, 'limite');
@@ -1519,7 +1551,8 @@ async function crearProgramado(req, env, u) {
 }
 // lo ejecuta el cron cada minuto: 10 min antes de la hora, el viaje programado empieza a buscar piloto como un pedido normal
 async function activarProgramados(env) {
-  const t = ahora();
+  const t = ahora(), c = control();
+  if (c.mantenimiento || !c.pedir_viajes) return;   // quedan pendientes; si no se reactiva, vencen con su aviso
   const r = await env.DB.prepare("SELECT * FROM programados WHERE estado = 'pendiente' AND hora <= ?").bind(t + PROG_LANZA_ANTES).all();
   for (const p of r.results || []) {
     const hh = new Date(p.hora).toLocaleTimeString('es-GT', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' });
@@ -1744,7 +1777,7 @@ async function pilotoEstado(req, env, u) {
   pidePilotoActivo(u);
   const b = await cuerpoJson(req);
   const sets = [], vals = [];
-  if (b.online === true) { pideRostro(u, 'Antes de conectarse haga su registro facial. Toma menos de un minuto.'); await pideDocs(env, u); }
+  if (b.online === true) { exigir('conectar_pilotos', ahora()); pideRostro(u, 'Antes de conectarse haga su registro facial. Toma menos de un minuto.'); await pideDocs(env, u); }
   const va = await env.DB.prepare("SELECT id, estado FROM viajes WHERE piloto_id = ? AND estado IN ('aceptado','llego','en_viaje') LIMIT 1").bind(u.id).first();
   const quedaOnline = typeof b.online === 'boolean' ? b.online : !!u.online;
   if (typeof b.online === 'boolean') { sets.push('online = ?'); vals.push(b.online ? 1 : 0); }
@@ -2328,6 +2361,14 @@ async function pideHabilitar(env, x, b) {
   await bitacora(env, 'admin', null, 'piloto_habilitado_sin_docs', `${x.id} · ${texto(b.motivo, 5, 200, 'el motivo para habilitar sin todos los documentos')}`);
 }
 async function admin(req, env, u, p, url) {
+  if (req.method === 'POST' && p === '/api/admin/control') {
+    const nuevo = limpiarControl(await cuerpoJson(req, 200000), AJ.control, ahora(), m => falla(m));
+    await env.DB.prepare("INSERT INTO ajustes (clave, valor, ts) VALUES ('control', ?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, ts = excluded.ts").bind(JSON.stringify(nuevo), ahora()).run();
+    await cargarAjustes(env, true);
+    await bitacora(env, 'admin', null, 'control', null);
+    return { cuerpo: { ok: true, control: control() } };
+  }
+  if (req.method === 'POST' && p === '/api/admin/aviso') return adminAviso(req, env);
   if (req.method === 'GET' && p === '/api/admin/errores') {
     const r = await env.DB.prepare('SELECT mensaje, donde, version, ruta, origen, veces, primero, ultimo FROM errores ORDER BY ultimo DESC LIMIT 100').all();
     return { cuerpo: { ok: true, errores: r.results || [] } };

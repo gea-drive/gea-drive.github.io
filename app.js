@@ -702,19 +702,19 @@ function vBienvenida() {
   app.innerHTML = `<section class="pant"><div class="bien">
     <div class="bien-marca"><img src="emblema.webp" alt="" width="34" height="34"><b>GEA<span>drive</span></b></div>
     ${ILUS_BIENVENIDA}
-    <h1>Usted pone el precio.<br>Viaje seguro.</h1>
-    <p class="lema">Elija entre las ofertas de pilotos de Retalhuleu, verificados en persona.</p>
+    <h1>${C.control?.textos?.titulo ? esc(C.control.textos.titulo) : 'Usted pone el precio.<br>Viaje seguro.'}</h1>
+    <p class="lema">${esc(C.control?.textos?.lema || 'Elija entre las ofertas de pilotos de Retalhuleu, verificados en persona.')}</p>
     ${C.promo ? `<a class="promo-chip" href="#/telefono">${ic('regalo')}<span>Gane <b>Q${C.promo.pasajero}</b> de bienvenida con el código <b>${esc(C.promo.codigo)}</b></span></a>` : ''}
     ${API ? '' : '<div class="aviso-conf">Estamos terminando de configurar GEAdrive. Muy pronto podrá pedir y ofrecer viajes aquí.</div>'}
     <div class="acciones">
       <div id="errB"></div>
       ${botonesDisp()}
-      <div id="gBtn" class="g-btn" ${C.google ? '' : 'hidden'}></div>
+      <div id="gBtn" class="g-btn" ${C.google && C.control?.google !== false ? '' : 'hidden'}></div>
       <a class="btn gris" href="#/telefono">Continuar con el teléfono</a>
     </div>
     <p class="legal">Al continuar acepta los <a href="terminos/">Términos de uso</a> y la <a href="privacidad/">Política de privacidad</a></p>
   </div></section>`;
-  if (C.google) botonGoogle($('#gBtn'));
+  if (C.google && C.control?.google !== false) botonGoogle($('#gBtn'));
   conectarBotonesDisp(() => $('#errB'));
 }
 function botonGoogle(caja) {
@@ -3083,9 +3083,29 @@ if (S.sesion) setTimeout(conectarVivo, 500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
-function aplicarAjustes(a) { if (!a) return; if ('pedir_antecedentes' in a) C.pedir_antecedentes = !!a.pedir_antecedentes; if (a.antecedentes_meses) C.antecedentes_meses = a.antecedentes_meses; if ('comision_promo' in a) C.comision_promo = a.comision_promo; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; if (Array.isArray(a.tipos) && a.tipos.length) TIPOS_ON = a.tipos.filter(k => TIPOS[k]); }
+// color, mensaje de mantenimiento y anuncio que se ponen desde la pestaña «Control» del panel
+function pintarColor() {
+  const c = C.control?.textos?.color, s = document.documentElement.style;
+  for (const v of ['--rojo', '--rojo2']) /^#[0-9a-fA-F]{6}$/.test(c || '') ? s.setProperty(v, c) : s.removeProperty(v);
+}
+function avisoControl() {
+  const c = C.control; if (!c) return;
+  const an = c.anuncio, rol = S.sesion?.usuario?.rol;
+  let d = null;
+  if (c.mantenimiento) d = { titulo: 'En mantenimiento', texto: c.mensaje_mantenimiento || 'GEAdrive está en mantenimiento. Intente más tarde.' };
+  else if (an?.activo && leer('geadrive.anuncio') !== an.id && (an.para === 'todos' || an.para === rol)) d = an;
+  if (!d || $('#anuncio')) return;
+  const caja = document.createElement('div'); caja.id = 'anuncio';
+  caja.setAttribute('style', 'position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:22px');
+  caja.innerHTML = `<div class="tarjeta col" role="dialog" aria-modal="true" style="max-width:360px;width:100%;max-height:85vh;overflow:auto">
+    ${d.imagen ? `<img src="${esc(d.imagen)}" alt="" style="width:100%;border-radius:12px">` : ''}
+    <b style="font-size:19px">${esc(d.titulo)}</b><p class="mut" style="white-space:pre-line">${esc(d.texto)}</p><button class="btn rojo">Entendido</button></div>`;
+  caja.querySelector('button').onclick = () => { if (d.id) guardar('geadrive.anuncio', d.id); caja.remove(); };
+  document.body.append(caja);
+}
+function aplicarAjustes(a) { if (!a) return; if ('pedir_antecedentes' in a) C.pedir_antecedentes = !!a.pedir_antecedentes; if (a.antecedentes_meses) C.antecedentes_meses = a.antecedentes_meses; if ('comision_promo' in a) C.comision_promo = a.comision_promo; if (a.tarifas) TARIFAS = a.tarifas; if (typeof a.soporte === 'string') C.soporte = a.soporte; if (typeof a.verificacion === 'boolean') C.verificacion = a.verificacion; if ('metodo_verificacion' in a) C.metodo = a.metodo_verificacion; if ('promo' in a) C.promo = a.promo; if (a.control) { C.control = a.control; pintarColor(); } if (Array.isArray(a.tipos) && a.tipos.length) TIPOS_ON = a.tipos.filter(k => TIPOS[k]); }
 aplicarAjustes(leer('geadrive.ajustes'));
-if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, recargo_casa: a.recargo_casa, rostro_obligatorio: a.rostro_obligatorio, soporte: a.soporte, comision: a.comision, comisiones: a.comisiones, comision_promo: a.comision_promo, pedir_antecedentes: a.pedir_antecedentes, antecedentes_meses: a.antecedentes_meses, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos }); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
+if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, recargo_casa: a.recargo_casa, rostro_obligatorio: a.rostro_obligatorio, soporte: a.soporte, comision: a.comision, comisiones: a.comisiones, comision_promo: a.comision_promo, pedir_antecedentes: a.pedir_antecedentes, antecedentes_meses: a.antecedentes_meses, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos, control: a.control && { ...a.control, anuncio: { ...a.control.anuncio, imagen: '' } } }); avisoControl(); if (!S.sesion && !ruta()) render(); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 registrarFcm();
 render(); setTimeout(cargarMiRostro, 600);
