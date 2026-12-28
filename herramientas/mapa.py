@@ -16,8 +16,8 @@ import struct
 import sys
 import unicodedata
 
-LNG0, LAT0, LNG1, LAT1 = -92.05, 14.15, -91.40, 14.78
-ESC = 1e-5   # 1 unidad = 0.00001° (~1.1 m)
+LNG0, LAT0, LNG1, LAT1 = -92.25, 14.05, -91.00, 15.35
+ESC = 2.5e-5   # 1 unidad = 0.000025° (~2.8 m); cabe hasta 1.6° en enteros de 16 bits
 
 # velocidad típica (km/h) de una moto o mototaxi según el tipo de vía
 VELOCIDAD = {

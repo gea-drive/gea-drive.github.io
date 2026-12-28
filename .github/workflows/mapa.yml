@@ -1,4 +1,4 @@
-# Prepara los datos del mapa propio de GEA Drive (Retalhuleu y alrededores):
+# Prepara los datos del mapa propio de GEA Drive (suroccidente de Guatemala):
 # - mapa vectorial (Protomaps, datos de OpenStreetMap) en un solo archivo .pmtiles
 # - calles, lugares y zonas (OpenStreetMap vía Geofabrik) para el buscador y las rutas
 # - librerías del mapa (MapLibre) y sus letras e íconos
@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 env:
-  BBOX: "-92.05,14.15,-91.40,14.78"
+  BBOX: "-92.25,14.05,-91.00,15.35"
 
 jobs:
   datos:
