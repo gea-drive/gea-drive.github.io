@@ -1878,6 +1878,32 @@ async function revisarActualizacion() {
   c.onclick = e => { if (e.target.closest('a,.x')) { c.classList.remove('on'); setTimeout(() => c.remove(), 300); } };
 }
 
+// Actualización automática: si el sitio ya publicó archivos nuevos, la app se recarga sola.
+// Nunca durante un viaje, con el piloto conectado ni mientras la persona está escribiendo o armando un pedido.
+const firmaDe = html => (html.match(/(?:app\.js|app\.css|mapa\.js|config\.js)\?v=\d+/g) || []).sort().join();
+let autoRevisado = 0;
+async function autoActualizar() {
+  try {
+    if (document.hidden || Date.now() - autoRevisado < 60000) return;
+    autoRevisado = Date.now();
+    const libre = () => !S.online && !S.pedido?.destino && ['', 'viajar', 'piloto', 'cuenta'].includes(ruta())
+      && !document.querySelector('.cajon, .hoja-modal, #anuncio') && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    if (!libre()) return;
+    const r = await fetch('index.html', { cache: 'no-store' });
+    if (!r.ok) return;
+    const nueva = firmaDe(await r.text()), actual = firmaDe(document.documentElement.innerHTML);
+    if (!nueva || nueva === actual || sessionStorage.getItem('gd.auto') === nueva) return;
+    if (S.sesion && ['pasajero', 'piloto'].includes(S.sesion.usuario?.rol) && (await api('GET', '/api/viaje/actual')).viaje) return;
+    await fetch(location.pathname + location.search, { cache: 'reload' });
+    if (!libre()) return;
+    sessionStorage.setItem('gd.auto', nueva);   // una sola recarga por versión
+    location.reload();
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoActualizar(); });
+setTimeout(autoActualizar, 5000);
+setInterval(autoActualizar, 20 * 60000);
+
 const sonidoOn = () => { try { return localStorage.getItem('gd.sonido') !== '0'; } catch { return true; } };
 function correoRecuperacion() {
   const c = document.createElement('div'); c.className = 'cajon abajo';
