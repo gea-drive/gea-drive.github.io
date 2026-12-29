@@ -4,7 +4,10 @@
 const C = window.GEA_DRIVE || {};
 const VERSION_APP = '6.1.0.8';   // sube 0.1 en cada actualización
 const API = String(C.api || '').replace(/\/+$/, '');
-const CENTRO = C.centro || [14.5372, -91.6776];
+// Centro del mapa cuando aún no hay GPS: la última ubicación del teléfono (sirve en cualquier ciudad)
+let ultimaGuardada = null;
+try { const u = JSON.parse(localStorage.getItem('geadrive.ubic'))?.ll; if (Array.isArray(u) && u.every(Number.isFinite)) ultimaGuardada = u; } catch {}
+const CENTRO = ultimaGuardada || C.centro || [14.5372, -91.6776];
 let TARIFAS = C.tarifas || { moto: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, mototaxi: { minimo: 10, incluye_km: 3, paso: 5, cada_km: 3 }, auto: { minimo: 20, incluye_km: 3, paso: 5, cada_km: 2 } };
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -431,7 +434,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-menu]')) a
 document.addEventListener('click', async e => {
   if (!e.target.closest('[data-compartir]')) return;
   e.preventDefault();
-  const url = 'https://gea-drive.github.io/instalar/', texto = C.promo ? `Pida su ${tiposOn().map(([, t]) => t.n.toLowerCase()).join(' o ')} en Retalhuleu con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
+  const url = 'https://gea-drive.github.io/instalar/', texto = C.promo ? `Pida su ${tiposOn().map(([, t]) => t.n.toLowerCase()).join(' o ')} en Retalhuleu y Quetzaltenango con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
   try { if (navigator.share) { await navigator.share({ title: 'GEAdrive', text: texto, url }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url);
 });
@@ -705,7 +708,7 @@ function vBienvenida() {
     <div class="bien-marca"><img src="emblema.webp" alt="" width="34" height="34"><b>GEA<span>drive</span></b></div>
     ${ILUS_BIENVENIDA}
     <h1>${C.control?.textos?.titulo ? esc(C.control.textos.titulo) : 'Usted pone el precio.<br>Viaje seguro.'}</h1>
-    <p class="lema">${esc(C.control?.textos?.lema || 'Elija entre las ofertas de pilotos de Retalhuleu, verificados en persona.')}</p>
+    <p class="lema">${esc(C.control?.textos?.lema || 'Elija entre las ofertas de pilotos de su ciudad, verificados en persona.')}</p>
     ${C.promo ? `<a class="promo-chip" href="#/telefono">${ic('regalo')}<span>Gane <b>Q${C.promo.pasajero}</b> de bienvenida con el código <b>${esc(C.promo.codigo)}</b></span></a>` : ''}
     ${API ? '' : '<div class="aviso-conf">Estamos terminando de configurar GEAdrive. Muy pronto podrá pedir y ofrecer viajes aquí.</div>'}
     <div class="acciones">
@@ -2795,7 +2798,7 @@ function vEmpresas() {
   app.innerHTML = `<section class="pant">${cab('', 'cuenta')}<div class="scroll"><div class="sec"><div class="heroe">${icV('maletin')}</div>
     <h2 style="font-size:26px;font-weight:800;line-height:1.2">Viajes de GEAdrive para su empresa</h2>
     <p class="sub-s" style="margin-top:10px">Cuéntenos qué necesita su empresa y le preparamos una propuesta.</p>
-    ${liInfo('usuario', 'Traslado de personal', 'Viajes para sus colaboradores en Retalhuleu.')}${liInfo('bandera', 'Visitas y clientes', 'Movilice a sus invitados con pilotos verificados.')}${liInfo('recibo', 'Orden y facturación', 'Coordinamos con usted la forma de factura y el pago.')}</div></div>
+    ${liInfo('usuario', 'Traslado de personal', 'Viajes para sus colaboradores en Retalhuleu y Quetzaltenango.')}${liInfo('bandera', 'Visitas y clientes', 'Movilice a sus invitados con pilotos verificados.')}${liInfo('recibo', 'Orden y facturación', 'Coordinamos con usted la forma de factura y el pago.')}</div></div>
     <div class="pie-fijo">${sop ? '<button class="btn rojo" id="emp">Comenzar</button>' : '<p class="mut peq" style="text-align:center">El contacto de soporte aún no está publicado.</p>'}</div></section>`;
   $('#emp') && ($('#emp').onclick = () => editarMensaje('GEAdrive para Empresas', `Hola GEAdrive, soy ${u.nombre} (tel. ${telTxt(u.telefono)}). Quiero información de GEAdrive para mi empresa: `, sop));
 }
@@ -2806,7 +2809,7 @@ function vSerPiloto() {
   const com = leer('geadrive.ajustes')?.comision;
   app.innerHTML = `<section class="pant">${cab('Genere ganancias a su manera', 'cuenta')}<div class="scroll"><div class="sec" style="padding-bottom:110px">
     ${liInfo('reloj2', 'Maneje cuando quiera', '')}${liInfo('billetera', 'Usted decide qué viajes acepta y a qué precio', '')}${com === 0 ? liInfo('porcentaje', C.comision_promo ? `0 % de comisión hasta el ${fechaLarga(C.comision_promo.hasta).replace(/ de \d{4}$/, '')}` : '0 % de comisión por tiempo limitado', 'Promoción temporal. El pasajero le paga en efectivo.') : liInfo('porcentaje', `Comisión baja${com != null ? ': solo ' + com + ' %' : ''}`, 'El pasajero le paga en efectivo.')}${C.promo ? liInfo('regalo', `Q${C.promo.piloto} de saldo de regalo`, `Con el código ${esc(C.promo.codigo)}`) : ''}
-    <label class="l" style="margin-top:20px">¿Dónde quiere generar ganancias?</label><div class="inp" style="display:flex;align-items:center">Retalhuleu, Guatemala</div>
+    <label class="l" style="margin-top:20px">¿Dónde quiere generar ganancias?</label><div class="inp" style="display:flex;align-items:center">Retalhuleu y Quetzaltenango, Guatemala</div>
     <p class="mut" style="margin-top:28px;font-size:14.5px;line-height:1.5">Al continuar, acepto que GEAdrive o sus representantes pueden ponerse en contacto conmigo por teléfono o WhatsApp para completar mi registro y activar mi cuenta.</p>
   </div></div>
   <div class="pie-fijo" style="background:none;display:flex;justify-content:flex-end;position:fixed;right:0;left:0;bottom:0"><a class="btn rojo" href="#/ser-piloto/vehiculo" style="width:auto;border-radius:30px;padding:0 26px;min-height:58px">Únase ahora ${ic('derecha')}</a></div></section>`;
