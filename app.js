@@ -3099,6 +3099,25 @@ window.addEventListener('hashchange', render);
 if (S.sesion) setTimeout(conectarVivo, 500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sesion && ['viajar', 'piloto'].includes(ruta())) render(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Instalaciones y uso: avisa que la app se abrió, con un código al azar del teléfono (sin nombre ni número)
+let usoT = 0, usoRol = null;
+function contarUso() {
+  try {
+    if (!API) return;
+    const rol = S.sesion?.usuario?.rol || '';
+    if (Date.now() - usoT < 30 * 60000 && rol === usoRol) return;
+    let id = leer('geadrive.equipo');
+    if (!id) { if (!crypto.randomUUID) return; id = crypto.randomUUID(); guardar('geadrive.equipo', id); }
+    usoT = Date.now(); usoRol = rol;
+    const suelta = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const origen = dePlay() ? 'play' : enApk() ? 'apk' : suelta ? (/iPhone|iPad|iPod/.test(navigator.userAgent) ? 'iphone' : 'pwa') : 'web';
+    const h = { 'Content-Type': 'application/json' };
+    if (S.sesion?.token) h.Authorization = 'Bearer ' + S.sesion.token;
+    fetch(API + '/api/uso', { method: 'POST', headers: h, body: JSON.stringify({ id, origen, version: enApk() ? versionApk() || undefined : undefined }) }).catch(() => {});
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) contarUso(); });
+addEventListener('hashchange', contarUso);
 // Tarifas y WhatsApp de soporte vienen del panel de administración; si no hay conexión se usan los últimos conocidos
 // color, mensaje de mantenimiento y anuncio que se ponen desde la pestaña «Control» del panel
 function pintarColor() {
@@ -3125,6 +3144,6 @@ aplicarAjustes(leer('geadrive.ajustes'));
 if (API) fetch(API + '/api/ajustes').then(r => r.json()).then(a => { if (a && a.ok) { const antes = TIPOS_ON.join(); aplicarAjustes(a); guardar('geadrive.ajustes', { tarifas: a.tarifas, recargo_casa: a.recargo_casa, rostro_obligatorio: a.rostro_obligatorio, soporte: a.soporte, comision: a.comision, comisiones: a.comisiones, comision_promo: a.comision_promo, pedir_antecedentes: a.pedir_antecedentes, antecedentes_meses: a.antecedentes_meses, verificacion: a.verificacion, metodo_verificacion: a.metodo_verificacion, promo: a.promo, tipos: a.tipos, control: a.control && { ...a.control, anuncio: { ...a.control.anuncio, imagen: '' } } }); avisoControl(); if (!S.sesion && !ruta()) render(); if (antes !== TIPOS_ON.join() && S.sesion && !(S.pedido && S.pedido.destino)) render(); } }).catch(() => {});
 if (S.sesion && avisosEstado() === 'granted') activarAvisos(false);
 registrarFcm();
-render(); setTimeout(cargarMiRostro, 600);
+render(); setTimeout(cargarMiRostro, 600); setTimeout(contarUso, 1500);
 setTimeout(revisarActualizacion, 4000);
 })();

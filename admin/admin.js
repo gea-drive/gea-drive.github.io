@@ -89,7 +89,7 @@ function olvide() {
 }
 
 /* ---------- estructura y pestañas ---------- */
-const PEST = [['resumen', 'Resumen'], ['envivo', 'En vivo'], ['incidentes', 'Incidentes'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['finanzas', 'Finanzas'], ['comentarios', 'Comentarios'], ['seguridad', 'Registro facial'], ['auditoria', 'Auditoría'], ['errores', 'Errores'], ['ajustes', 'Ajustes'], ['control', 'Control']];
+const PEST = [['resumen', 'Resumen'], ['uso', 'Instalaciones'], ['envivo', 'En vivo'], ['incidentes', 'Incidentes'], ['pilotos', 'Pilotos'], ['pasajeros', 'Pasajeros'], ['viajes', 'Viajes'], ['comisiones', 'Saldos'], ['finanzas', 'Finanzas'], ['comentarios', 'Comentarios'], ['seguridad', 'Registro facial'], ['auditoria', 'Auditoría'], ['errores', 'Errores'], ['ajustes', 'Ajustes'], ['control', 'Control']];
 const VISTAS = {};
 let pendientes = 0, comNuevos = 0, incAbiertos = 0, incCriticos = 0, recPend = 0;
 function panel() {
@@ -167,6 +167,31 @@ VISTAS.resumen = async function resumen(silencio) {
     </div>
     <div class="caja serie"><h2>Viajes completados · últimos 14 días</h2>${serieSvg(R.serie)}</div>`;
   if (!timer) cada(20000, () => resumen(true));
+};
+
+/* ---------- instalaciones y uso ---------- */
+VISTAS.uso = async function uso() {
+  let U; try { U = await api('GET', '/api/admin/uso'); } catch (e) { return falloEn(e); }
+  if (actual() !== 'uso') return;
+  const ROL = [['pasajero', 'Pasajeros'], ['piloto', 'Pilotos'], ['sin_cuenta', 'Sin cuenta todavía']];
+  const ORI = [['play', 'Google Play'], ['apk', 'APK directo'], ['iphone', 'iPhone (pantalla de inicio)'], ['pwa', 'Instalada desde el navegador'], ['web', 'Solo página web (sin instalar)']];
+  const suma = (f, k) => U.grupos.filter(f).reduce((n, g) => n + (g[k] || 0), 0);
+  const inst = g => g.origen !== 'web';
+  const fila = (nombre, f) => `<tr><td>${nombre}</td>${['total', 'hoy', 'semana', 'act_hoy', 'act_semana', 'act_mes'].map(k => `<td>${suma(f, k)}</td>`).join('')}</tr>`;
+  const tabla = (titulo, filas) => `<div class="caja"><h2>${titulo}</h2><div class="tabla"><table><thead><tr><th></th><th>Total</th><th>Nuevas hoy</th><th>Nuevas 7 días</th><th>Activas hoy</th><th>Activas 7 días</th><th>Activas 30 días</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
+  const max = Math.max(1, ...U.serie.map(d => d.equipos));
+  $('#m').innerHTML = `
+    <div class="kp">
+      <div><small>Instalaciones</small><b>${suma(inst, 'total')}</b><em>${suma(inst, 'semana')} nuevas en 7 días</em></div>
+      <div><small>Pasajeros con la app</small><b>${suma(g => inst(g) && g.rol === 'pasajero', 'total')}</b><em>${suma(g => inst(g) && g.rol === 'pasajero', 'act_semana')} activos en 7 días</em></div>
+      <div><small>Pilotos con la app</small><b>${suma(g => inst(g) && g.rol === 'piloto', 'total')}</b><em>${suma(g => inst(g) && g.rol === 'piloto', 'act_semana')} activos en 7 días</em></div>
+      <div><small>Viajes completados · 30 días</small><b>${U.viajes.n}</b><em>${U.viajes.pasajeros} pasajeros · ${U.viajes.pilotos} pilotos</em></div>
+    </div>
+    ${tabla('Instalaciones por tipo de usuario', ROL.map(([r, n]) => fila(n, g => inst(g) && g.rol === r)).join(''))}
+    ${tabla('De dónde la usan', ORI.map(([o, n]) => fila(n, g => g.origen === o)).join(''))}
+    <div class="caja"><h2>Qué tanto la usan · últimos 30 días</h2><div class="tabla"><table><thead><tr><th></th><th>Teléfonos</th><th>Aperturas</th><th>Días de uso por teléfono</th></tr></thead><tbody>${ROL.map(([r, n]) => { const x = U.uso.find(y => y.rol === r) || { equipos: 0, aperturas: 0, dias: 0 }; return `<tr><td>${n}</td><td>${x.equipos}</td><td>${x.aperturas}</td><td>${x.equipos ? (x.dias / x.equipos).toFixed(1) : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>
+    <div class="caja"><h2>Teléfonos que abrieron la app · últimos 14 días</h2><div class="tabla"><table><tbody>${U.serie.map(d => { const f = new Date(d.dia + 6 * 3600e3); return `<tr><td style="width:56px">${f.getUTCDate()}/${f.getUTCMonth() + 1}</td><td><span style="display:inline-block;height:10px;border-radius:5px;background:var(--rojo2);width:${Math.round(d.equipos / max * 80)}%"></span> ${d.equipos}</td></tr>`; }).reverse().join('')}</tbody></table></div></div>
+    <p class="mut peq">${U.desde ? 'Se cuenta desde el ' + fecha(U.desde) + '.' : 'Todavía no hay datos: se cuentan a partir de ahora, cuando cada teléfono abra la app.'} Si alguien borra los datos o reinstala, cuenta como nuevo. Las desinstalaciones se ven en Play Console.</p>`;
 };
 
 /* ---------- en vivo ---------- */

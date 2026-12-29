@@ -569,6 +569,45 @@ async function vencerBusquedas(env) {
   await env.DB.prepare("UPDATE ofertas SET estado = 'vencida' WHERE estado = 'pendiente' AND viaje_id IN (SELECT id FROM viajes WHERE estado <> 'buscando')").run();
 }
 
+// ---------- instalaciones y uso ----------
+const ORIGENES_APP = ['play', 'apk', 'iphone', 'pwa', 'web'];
+async function registrarUso(req, env) {
+  let b = {}; try { b = await req.json(); } catch {}
+  const id = String(b.id || '');
+  if (!/^[0-9a-f-]{36}$/.test(id) || !ORIGENES_APP.includes(b.origen)) falla('Solicitud inválida.');
+  const version = /^\d+(\.\d+){0,4}$/.test(b.version || '') ? b.version : null;
+  // el rol sale de la sesión (no de lo que diga el teléfono)
+  let rol = 'sin_cuenta';
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
+  if (token.length >= 30 && token.length <= 200) {
+    const s = await sesionPorToken(env, token);
+    if (s && s.ses_expira >= ahora() && (s.rol === 'pasajero' || s.rol === 'piloto')) rol = s.rol;
+    else if (s && s.rol === 'admin') return { cuerpo: { ok: true } };
+  }
+  const t = ahora(), dia = inicioDiaGT(t);
+  const ya = await env.DB.prepare('SELECT 1 x FROM instalaciones WHERE id = ?').bind(id).first();
+  if (!ya) {
+    const hoy = await env.DB.prepare('SELECT COUNT(*) n FROM instalaciones WHERE primera >= ?').bind(dia).first();
+    if (hoy.n >= 3000) return { cuerpo: { ok: true } };   // tope contra abusos
+  }
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO instalaciones (id, rol, origen, version, primera, ultima) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET rol = CASE WHEN excluded.rol = 'sin_cuenta' THEN instalaciones.rol ELSE excluded.rol END, origen = CASE WHEN excluded.origen = 'web' THEN instalaciones.origen ELSE excluded.origen END, version = COALESCE(excluded.version, instalaciones.version), ultima = excluded.ultima").bind(id, rol, b.origen, version, t, t),
+    env.DB.prepare('INSERT INTO uso_diario (id, dia, aperturas) VALUES (?, ?, 1) ON CONFLICT(id, dia) DO UPDATE SET aperturas = MIN(uso_diario.aperturas + 1, 100)').bind(id, dia)
+  ]);
+  return { cuerpo: { ok: true } };
+}
+async function resumenUso(env) {
+  const t = ahora(), hoy = inicioDiaGT(t), d7 = hoy - 6 * DIA, d30 = hoy - 29 * DIA;
+  const todas = async (sql, ...a) => (await env.DB.prepare(sql).bind(...a).all()).results || [];
+  const grupos = await todas(`SELECT rol, origen, COUNT(*) total, SUM(primera >= ?) hoy, SUM(primera >= ?) semana, SUM(ultima >= ?) act_hoy, SUM(ultima >= ?) act_semana, SUM(ultima >= ?) act_mes FROM instalaciones GROUP BY rol, origen`, hoy, d7, hoy, d7, d30);
+  const uso = await todas(`SELECT i.rol rol, SUM(u.aperturas) aperturas, COUNT(*) dias, COUNT(DISTINCT u.id) equipos FROM uso_diario u JOIN instalaciones i ON i.id = u.id WHERE u.dia >= ? GROUP BY i.rol`, d30);
+  const viajes = await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT pasajero_id) pasajeros, COUNT(DISTINCT piloto_id) pilotos FROM viajes WHERE estado = 'completado' AND fin_ts >= ?").bind(d30).first();
+  const porDia = await todas('SELECT dia, COUNT(*) equipos FROM uso_diario WHERE dia >= ? GROUP BY dia ORDER BY dia', hoy - 13 * DIA);
+  const serie = Array.from({ length: 14 }, (_, i) => { const dia = hoy - (13 - i) * DIA; return { dia, equipos: porDia.find(x => x.dia === dia)?.equipos || 0 }; });
+  const desde = await env.DB.prepare('SELECT MIN(primera) t FROM instalaciones').first();
+  return { cuerpo: { ok: true, grupos, uso, viajes, serie, desde: desde.t } };
+}
+
 // ---------- tablas: se crean solas la primera vez ----------
 const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS usuarios (id TEXT PRIMARY KEY, rol TEXT NOT NULL CHECK (rol IN ('pasajero','piloto','admin')), nombre TEXT NOT NULL, telefono TEXT NOT NULL, pin_hash TEXT NOT NULL, pin_sal TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'activo' CHECK (estado IN ('activo','pendiente','suspendido','rechazado')), tipo TEXT CHECK (tipo IN ('moto','mototaxi','auto')), vehiculo TEXT, placa TEXT, online INTEGER NOT NULL DEFAULT 0, lat REAL, lng REAL, ubic_ts INTEGER, calif_suma INTEGER NOT NULL DEFAULT 0, calif_n INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, UNIQUE (rol, telefono))`,
@@ -625,7 +664,11 @@ const ESQUEMA = [
   `CREATE INDEX IF NOT EXISTS ix_recargas_estado ON recargas(estado, creado)`,
   `CREATE INDEX IF NOT EXISTS ix_eventos_tipo ON eventos(tipo, ts)`,
   `CREATE INDEX IF NOT EXISTS ix_eventos_usuario ON eventos(usuario_id, ts)`,
-  `CREATE INDEX IF NOT EXISTS ix_mensajes_viaje ON mensajes(viaje_id, id)`
+  `CREATE INDEX IF NOT EXISTS ix_mensajes_viaje ON mensajes(viaje_id, id)`,
+  // instalaciones y uso: un código al azar por teléfono, sin nombre ni número
+  `CREATE TABLE IF NOT EXISTS instalaciones (id TEXT PRIMARY KEY, rol TEXT NOT NULL, origen TEXT NOT NULL, version TEXT, primera INTEGER NOT NULL, ultima INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS uso_diario (id TEXT NOT NULL, dia INTEGER NOT NULL, aperturas INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (id, dia))`,
+  `CREATE INDEX IF NOT EXISTS ix_uso_dia ON uso_diario(dia)`
 ];
 let esquemaListo = false;
 async function asegurarEsquema(env) {
@@ -669,6 +712,7 @@ async function ruta(req, env, url) {
   if (m === 'GET' && p === '/api/ajustes') return { cuerpo: { ok: true, ...ajustesPublicos(env) } };
   if (m === 'GET' && p === '/api/push/clave') return { cuerpo: { ok: true, clave: (await vapid(env)).publica } };
   if (m === 'POST' && p === '/api/errores') return registrarError(req, env);
+  if (m === 'POST' && p === '/api/uso') return registrarUso(req, env);
 
   if (m === 'POST' && p === '/api/registro') return registro(req, env);
   if (m === 'POST' && p === '/api/entrar') return entrar(req, env);
@@ -2406,6 +2450,7 @@ async function admin(req, env, u, p, url) {
     }
     return { cuerpo: { ok: true } };
   }
+  if (m === 'GET' && p === '/api/admin/uso') return resumenUso(env);
   if (m === 'GET' && p === '/api/admin/resumen') {
     const uno = (sql, ...a) => env.DB.prepare(sql).bind(...a).first();
     const comp = await uno("SELECT COUNT(*) n, COALESCE(SUM(precio_final),0) total, COALESCE(SUM(comision),0) com FROM viajes WHERE estado = 'completado' AND fin_ts >= ?", hoy);
