@@ -1082,3 +1082,10 @@ body,#app{background:var(--carbon)}
 .buscar.otra{height:46px;font-size:15px;margin-top:8px}
 .ciudades{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;max-height:46vh;overflow:auto}
 .ciudades button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:14px;background:var(--carbon2);box-shadow:inset 0 0 0 1px var(--borde);text-align:left}
+
+/* mapa despejado mientras se busca el punto */
+.pant-mapa .hoja-pie,.pant-mapa .nav-pill{transition:transform .25s ease,opacity .25s ease}
+.pant-mapa .mapa-btn{transition:bottom .25s ease}
+.pant-mapa.mini .hoja-pie{transform:translateY(105%);pointer-events:none}
+.pant-mapa.mini .nav-pill{transform:translate(-50%,160%);opacity:0;pointer-events:none}
+.pant-mapa.mini .mapa-btn{bottom:calc(18px + var(--sab))}

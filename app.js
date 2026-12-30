@@ -1110,6 +1110,17 @@ function vPedir() {
   const actualizarDir = () => { if (!m || editado) return; const c = m.getCenter(); $('#dir') && ($('#dir').textContent = 'Buscando dirección…'); direccionDe(c.lat, c.lng, ponerTxt); };
   if (m) { m.on('movestart', () => $('#bur') && $('#bur').classList.add('mov')); m.on('moveend', () => { $('#bur') && $('#bur').classList.remove('mov'); if (editado && previo && kmEntre([previo.lat, previo.lng], [m.getCenter().lat, m.getCenter().lng]) > .03) editado = false; actualizarDir(); }); }
   if (!previo) actualizarDir();
+  // mientras se mueve o acerca el mapa con los dedos, la ventana de abajo se esconde; al soltar, regresa
+  if (m) {
+    const pant = $('.pant-mapa'); let volver = 0;
+    const SOLTAR = ['mouseup', 'touchend', 'touchcancel'];
+    const mostrar = () => { SOLTAR.forEach(e => window.removeEventListener(e, mostrar, true)); clearTimeout(volver); volver = setTimeout(() => pant.classList.remove('mini'), 500); };
+    // además de «moveend», se escucha cuando se levanta el dedo: así la ventana nunca se queda escondida
+    const esconder = () => { clearTimeout(volver); pant.classList.add('mini'); SOLTAR.forEach(e => window.addEventListener(e, mostrar, true)); };
+    m.on('dragstart', esconder);
+    m.on('zoomstart', e => { if (e && e.originalEvent) esconder(); });
+    m.on('moveend', mostrar);
+  }
   $('#bur').onclick = () => editarReferencia(esO ? 'Punto de recogida' : 'Destino', txt, v => { editado = true; ponerTxt(v); });
   // GPS progresivo: centra el mapa con cada lectura mejor, hasta que la persona mueva el mapa a mano
   let tocado = false;
