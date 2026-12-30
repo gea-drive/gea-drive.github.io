@@ -16,8 +16,10 @@ import struct
 import sys
 import unicodedata
 
-LNG0, LAT0, LNG1, LAT1 = -92.25, 14.05, -91.00, 15.35
-ESC = 2.5e-5   # 1 unidad = 0.000025° (~2.8 m); cabe hasta 1.6° en enteros de 16 bits
+LNG0, LAT0 = -92.25, 14.05
+# suroccidente y el corredor a Escuintla y Ciudad de Guatemala (igual que herramientas/region.geojson)
+ZONAS = [(-92.25, 14.05, -91.00, 15.35), (-91.00, 14.20, -90.38, 14.75)]
+ESC = 3e-5     # 1 unidad = 0.00003° (~3.3 m); cabe hasta 1.96° en enteros de 16 bits
 
 # velocidad típica (km/h) de una moto o mototaxi según el tipo de vía
 VELOCIDAD = {
@@ -75,7 +77,7 @@ def normal(s):
 
 
 def dentro(lng, lat):
-    return LNG0 <= lng <= LNG1 and LAT0 <= lat <= LAT1
+    return any(a <= lng <= c and b <= lat <= d for a, b, c, d in ZONAS)
 
 
 def metros(a, b):
@@ -299,7 +301,7 @@ def main():
     cuerpo = cab + b'\0' * (-len(cab) % 8)
     for fmt, vals in (('H', vx), ('H', vy), ('I', ea), ('I', eb), ('H', ed), ('H', et), ('B', ef), ('I', off), (ancho, lista), ('I', geo_off), ('H', geo)):
         cuerpo += bloque(fmt, vals)
-    with gzip.open(salida + '/rutas.bin.gz', 'wb', compresslevel=9) as f:
+    with gzip.open(salida + '/rutas2.bin.gz', 'wb', compresslevel=9) as f:
         f.write(cuerpo)
     print('lugares', len(salida_lugares), 'tipos', len(tipos), 'municipios', len(municipios), 'calles', len(calles_idx), 'tramos', len(tramos))
     print('red: vértices', V, 'tramos', E, 'puntos de forma', len(geo) // 2, 'adyacencias', len(lista), 'bytes', len(cuerpo))

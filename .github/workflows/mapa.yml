@@ -11,13 +11,12 @@ on:
 permissions:
   contents: write
 
-env:
-  BBOX: "-92.25,14.05,-91.00,15.35"
-
 jobs:
   datos:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Herramientas
         run: |
           set -euo pipefail
@@ -38,7 +37,7 @@ jobs:
           done
           [ -n "$B" ] || { echo "::error::No se encontró una versión reciente del mapa de Protomaps"; exit 1; }
           echo "Mapa base: $B"
-          pmtiles extract "https://build.protomaps.com/$B" salida/mapa/retalhuleu.pmtiles --bbox="$BBOX" --maxzoom=15
+          pmtiles extract "https://build.protomaps.com/$B" salida/mapa/retalhuleu.pmtiles --region=herramientas/region.geojson --maxzoom=15
           pmtiles show salida/mapa/retalhuleu.pmtiles | head -30
           echo "$B" > salida/mapa/fuente.txt
 
@@ -46,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -sL -o gt.osm.pbf https://download.geofabrik.de/central-america/guatemala-latest.osm.pbf
-          osmium extract -b "$BBOX" gt.osm.pbf -o reg.osm.pbf --overwrite
+          osmium extract -p herramientas/region.geojson gt.osm.pbf -o reg.osm.pbf --overwrite
           osmium tags-filter reg.osm.pbf w/highway nwr/name nwr/place nwr/addr:street r/boundary -o filt.osm.pbf --overwrite
           osmium export filt.osm.pbf -f geojsonseq -a type,id -o salida/osm.geojsonseq --overwrite
           gzip -9 salida/osm.geojsonseq
