@@ -1,13 +1,13 @@
 # Mapa propio de GEA Drive
 
-Datos del mapa del suroccidente de Guatemala (área: lng -92.25 a -91.00, lat 14.05 a 15.35), servidos desde este mismo sitio.
+Datos del mapa del suroccidente de Guatemala y el corredor a Escuintla y Ciudad de Guatemala (área en `herramientas/region.geojson`), servidos desde este mismo sitio.
 La app no usa servidores de mapas, búsqueda ni rutas de terceros.
 
 | Archivo | Para qué | Cómo se hace |
 |---|---|---|
 | `retalhuleu.pmtiles` | Mapa vectorial (lo dibuja MapLibre) | Recorte del mapa diario de Protomaps con `pmtiles extract` |
 | `lugares.json` | Buscador y direcciones: lugares, calles, colonias, aldeas y municipios | `herramientas/mapa.py` |
-| `rutas.bin.gz` | Red de calles para calcular rutas en el teléfono | `herramientas/mapa.py` |
+| `rutas2.bin.gz` | Red de calles para calcular rutas en el teléfono | `herramientas/mapa.py` |
 
 Datos © colaboradores de OpenStreetMap (licencia ODbL), mapa base de Protomaps.
 

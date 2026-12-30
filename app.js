@@ -1052,10 +1052,10 @@ function programarViaje(P) {
     }); };
 }
 
-// viajes de ciudad en ciudad: parque central de las ciudades del suroccidente
-const CIUDADES = [['Retalhuleu', 14.5372, -91.6776], ['Quetzaltenango', 14.8347, -91.5181], ['Mazatenango', 14.5342, -91.5033], ['Coatepeque', 14.7040, -91.8630], ['San Marcos', 14.9659, -91.7958], ['Totonicapán', 14.9117, -91.3611], ['Sololá', 14.7722, -91.1833], ['Champerico', 14.2945, -91.9142], ['San Felipe Reu', 14.6207, -91.5961], ['Malacatán', 14.9111, -92.0578]];
+// viajes de ciudad en ciudad: parque central (las más pedidas desde la costa van primero)
+const CIUDADES = [['Ciudad de Guatemala', 14.6418, -90.5133, 1], ['Escuintla', 14.3009, -90.7858, 1], ['Retalhuleu', 14.5372, -91.6776], ['Quetzaltenango', 14.8347, -91.5181], ['Mazatenango', 14.5342, -91.5033], ['Coatepeque', 14.7040, -91.8630], ['San Marcos', 14.9659, -91.7958], ['Totonicapán', 14.9117, -91.3611], ['Sololá', 14.7722, -91.1833], ['Champerico', 14.2945, -91.9142], ['San Felipe Reu', 14.6207, -91.5961], ['Malacatán', 14.9111, -92.0578]];
 function elegirCiudad(P, origen) {
-  const lista = CIUDADES.map(([n, lat, lng]) => ({ n, lat, lng, km: kmEntre([origen.lat, origen.lng], [lat, lng]) })).filter(x => x.km > 4).sort((a, b) => a.km - b.km);
+  const lista = CIUDADES.map(([n, lat, lng, top]) => ({ n, lat, lng, top: top || 0, km: kmEntre([origen.lat, origen.lng], [lat, lng]) })).filter(x => x.km > 4).sort((a, b) => b.top - a.top || a.km - b.km);
   const c = document.createElement('div'); c.className = 'cajon abajo';
   c.innerHTML = `<div class="hoja-modal"><b>¿A qué ciudad viaja?</b><p class="mut peq">En auto o moto. Usted propone el precio y puede ajustar el punto exacto de llegada.</p><div class="ciudades">${lista.map((x, i) => `<button type="button" data-i="${i}"><b>${x.n}</b><small class="mut">${Math.round(x.km)} km en línea recta</small></button>`).join('')}</div><button type="button" class="btn borde" id="otroM">Otro municipio o aldea</button></div>`;
   document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
