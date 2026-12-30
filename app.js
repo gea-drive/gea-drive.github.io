@@ -1052,6 +1052,20 @@ function programarViaje(P) {
     }); };
 }
 
+// viajes de ciudad en ciudad: parque central de las ciudades del suroccidente
+const CIUDADES = [['Retalhuleu', 14.5372, -91.6776], ['Quetzaltenango', 14.8347, -91.5181], ['Mazatenango', 14.5342, -91.5033], ['Coatepeque', 14.7040, -91.8630], ['San Marcos', 14.9659, -91.7958], ['Totonicapán', 14.9117, -91.3611], ['Sololá', 14.7722, -91.1833], ['Champerico', 14.2945, -91.9142], ['San Felipe Reu', 14.6207, -91.5961], ['Malacatán', 14.9111, -92.0578]];
+function elegirCiudad(P, origen) {
+  const lista = CIUDADES.map(([n, lat, lng]) => ({ n, lat, lng, km: kmEntre([origen.lat, origen.lng], [lat, lng]) })).filter(x => x.km > 4).sort((a, b) => a.km - b.km);
+  const c = document.createElement('div'); c.className = 'cajon abajo';
+  c.innerHTML = `<div class="hoja-modal"><b>¿A qué ciudad viaja?</b><p class="mut peq">En auto o moto. Usted propone el precio y puede ajustar el punto exacto de llegada.</p><div class="ciudades">${lista.map((x, i) => `<button type="button" data-i="${i}"><b>${x.n}</b><small class="mut">${Math.round(x.km)} km en línea recta</small></button>`).join('')}</div><button type="button" class="btn borde" id="otroM">Otro municipio o aldea</button></div>`;
+  document.body.append(c); requestAnimationFrame(() => c.classList.add('on'));
+  const cerrar = () => { c.classList.remove('on'); setTimeout(() => c.remove(), 250); };
+  c.onclick = e => { if (e.target === c) cerrar(); };
+  const seguir = paso => { if (P.tipo === 'mototaxi') P.tipo = tiposOn().some(([k]) => k === 'auto') ? 'auto' : 'moto'; P.oferta = null; P.origen = origen; P.paso = paso; cerrar(); vPedir(); };
+  $$('[data-i]', c).forEach(b => b.onclick = () => { const x = lista[+b.dataset.i]; P.destino = { txt: `${x.n}, Parque Central`, lat: x.lat, lng: x.lng, editado: true }; seguir('detalle'); });
+  $('#otroM', c).onclick = () => { P.destino = null; seguir('destino'); };
+}
+
 // reglas por vehículo (las decide el servidor; aquí se avisa y se marca «4 personas» o «Envío»)
 function avisoRegla(P) {
   const r = C.control?.reglas; if (!r || !r.activo) return '';
@@ -1080,7 +1094,7 @@ function vPedir() {
       ${esO ? '<div class="prec" id="prec" role="status" hidden></div>' : ''}
     </div>
     <div class="hoja hoja-pie">${esO
-      ? `<div class="saludo"><small>${saludoHora()}, ${esc((S.sesion?.usuario?.nombre || '').split(' ')[0])}</small><b>¿A dónde vamos?</b></div><button class="buscar" id="dest">${ic('lupa')}<span>Destino y su precio</span></button>${tabsVehiculo(P.tipo)}${bannerPromo()}`
+      ? `<div class="saludo"><small>${saludoHora()}, ${esc((S.sesion?.usuario?.nombre || '').split(' ')[0])}</small><b>¿A dónde vamos?</b></div><button class="buscar" id="dest">${ic('lupa')}<span>Destino y su precio</span></button>${tiposOn().some(([k]) => k !== 'mototaxi') ? `<button class="buscar otra" id="otra">${ic('navegar')}<span>Viajar a otra ciudad</span></button>` : ''}${tabsVehiculo(P.tipo)}${bannerPromo()}`
       : `<div id="err"></div><button class="btn rojo" id="ok">Confirmar destino</button>`}</div>
     ${esO ? navP('viajar') : ''}
   </section>`;
@@ -1117,6 +1131,7 @@ function vPedir() {
   if (esO) {
     $$('.tab-v', app).forEach(b => b.onclick = () => { P.tipo = b.dataset.t; P.oferta = null; $$('.tab-v', app).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); }); });
     $('#dest').onclick = () => { if (!m) return toast('El mapa no cargó. Revise su conexión.'); P.origen = fijar(); P.paso = 'destino'; vPedir(); };
+    if ($('#otra')) $('#otra').onclick = () => { if (!m) return toast('El mapa no cargó. Revise su conexión.'); elegirCiudad(P, fijar()); };
     return;
   }
   $('#atr').onclick = () => { P.paso = 'origen'; vPedir(); };
