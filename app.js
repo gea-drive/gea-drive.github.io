@@ -729,6 +729,26 @@ function vElegirModo() {
   }));
 }
 
+// pasajero que ya es piloto: en vez de invitarlo a registrarse, se le muestra «Modo piloto»
+function pintarPiloto() {
+  const u = S.sesion && S.sesion.usuario; if (!u || u.rol !== 'pasajero' || !u.tiene_piloto) return;
+  const chip = $('#serpil'); if (chip) { $('b', chip).textContent = 'Modo piloto'; $('small', chip).textContent = 'Toque para cambiar'; }
+  $('#invpil') && $('#invpil').remove();
+  const fila = app.querySelector('a.li[href="#/ser-piloto"]');
+  if (fila) {
+    const b = document.createElement('button'); b.className = 'li'; b.innerHTML = `${ic('volante')}<span><b>Modo piloto</b></span>${ic('derecha')}`;
+    b.onclick = () => cambiarModo('piloto'); fila.replaceWith(b);
+  }
+}
+async function revisarPiloto() {
+  const u = S.sesion && S.sesion.usuario; if (!u || u.rol !== 'pasajero') return;
+  pintarPiloto();
+  try {
+    const y = await api('GET', '/api/yo');
+    if (y.usuario && S.sesion && S.sesion.usuario.id === y.usuario.id) { S.sesion.usuario = y.usuario; guardar('geadrive.sesion', S.sesion); pintarPiloto(); }
+  } catch {}
+}
+
 function vBienvenida() {
   app.innerHTML = `<section class="pant"><div class="bien">
     <div class="bien-marca"><img src="emblema.webp" alt="" width="34" height="34"><b>GEA<span>drive</span></b></div>
@@ -1147,6 +1167,7 @@ function vPedir() {
     m.on('zoomstart', e => { if (e && e.originalEvent) esconder(); });
     m.on('moveend', mostrar);
   }
+  revisarPiloto();
   $('#serpil') && ($('#serpil').onclick = () => cambiarModo('piloto'));   // si ya es piloto cambia de modo; si no, abre el registro
   $('#bur').onclick = () => editarReferencia(esO ? 'Punto de recogida' : 'Destino', txt, v => { editado = true; ponerTxt(v); });
   // GPS progresivo: centra el mapa con cada lectura mejor, hasta que la persona mueva el mapa a mano
@@ -2024,6 +2045,7 @@ function vNotificaciones() {
       <p class="etq" style="margin-top:8px">Le avisamos cuando</p>
       <div>${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada', 'Su saldo está bajo o recibe una recarga'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje', 'Le escriben o le llaman durante el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
     </div></div></section>`;
+    revisarPiloto();
     $('#invpil') && ($('#invpil').onclick = () => cambiarModo('piloto'));
     $('#act') && ($('#act').onclick = () => conBoton($('#act'), async () => {
       const r = await activarAvisos(true);
@@ -2642,6 +2664,7 @@ function vCuenta() {
     <p class="version">GEAdrive versión ${VERSION_APP}</p>
   </div></div>${piloto ? navC('cuenta') : navP('cuenta')}</section>`;
   $('#modo') && ($('#modo').onclick = () => cambiarModo('pasajero'));
+  revisarPiloto();
 }
 
 /* Ajustes (configuración) */

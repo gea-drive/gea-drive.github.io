@@ -742,7 +742,11 @@ async function ruta(req, env, url) {
     if (!r) return { crudo: new Response('', { status: 404, headers: { 'Cache-Control': 'no-store' } }) };
     return { crudo: new Response(Uint8Array.from(atob(r.foto), c => c.charCodeAt(0)), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' } }) };
   }
-  if (m === 'GET' && p === '/api/yo') return { cuerpo: { ok: true, usuario: publico(u), comision: comisionTipo(env, u.tipo || tiposActivos()[0]) } };
+  if (m === 'GET' && p === '/api/yo') {
+    // al pasajero se le dice si ese teléfono ya tiene registro de piloto, para mostrarle «Modo piloto» en vez de la invitación
+    const tp = u.rol === 'pasajero' && !!(await env.DB.prepare("SELECT id FROM usuarios WHERE rol = 'piloto' AND telefono = ?").bind(u.telefono).first());
+    return { cuerpo: { ok: true, usuario: { ...publico(u), tiene_piloto: tp }, comision: comisionTipo(env, u.tipo || tiposActivos()[0]) } };
+  }
   if (m === 'POST' && p === '/api/push/suscribir') {
     const b = await cuerpoJson(req);
     const e = String(b.endpoint || ''), k = b.keys || {};
