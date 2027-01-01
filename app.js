@@ -430,11 +430,11 @@ function abrirMenu() {
   $('#modo', caja).onclick = () => { cerrar(); cambiarModo(piloto ? 'pasajero' : 'piloto'); };
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-menu]')) abrirMenu(); });
-// Invitar: comparte el enlace (WhatsApp, Facebook…); al pegarlo aparece la tarjeta con la imagen de GEAdrive
+// Invitar: comparte el enlace de Google Play (WhatsApp, Facebook…); al pegarlo aparece la tarjeta con la imagen de GEAdrive
 document.addEventListener('click', async e => {
   if (!e.target.closest('[data-compartir]')) return;
   e.preventDefault();
-  const url = 'https://gea-drive.github.io/instalar/', texto = C.promo ? `Pida su ${tiposOn().map(([, t]) => t.n.toLowerCase()).join(' o ')} en Retalhuleu y Quetzaltenango con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
+  const url = 'https://play.google.com/store/apps/details?id=com.geadrive.app', texto = C.promo ? `Pida su ${tiposOn().map(([, t]) => t.n.toLowerCase()).join(' o ')} en Retalhuleu y Quetzaltenango con GEAdrive y gane Q${C.promo.pasajero} de bienvenida con el código ${C.promo.codigo}:` : 'Pida su moto, mototaxi o auto en Retalhuleu con GEAdrive. Usted pone el precio:';
   try { if (navigator.share) { await navigator.share({ title: 'GEAdrive', text: texto, url }); return; } } catch (er) { if (er && er.name === 'AbortError') return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url);
 });

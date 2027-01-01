@@ -194,10 +194,9 @@ footer a{color:var(--acero2)}
   };
   if (android) {
     // En Android se recomienda la app oficial (APK): alarma de solicitudes y conexión con la pantalla apagada
-    const APK = 'https://github.com/gea-drive/gea-drive.github.io/releases/latest/download/gea-drive.apk';
-    btn.textContent = 'Descargar app para Android'; $('#aviso-apk').hidden = false;
-    estado.textContent = 'Gratis · 1.3 MB · versión oficial';
-    btn.onclick = () => { mostrar('p-apk'); estado.textContent = 'Descargando… siga los pasos de abajo.'; location.href = APK; };
+    btn.textContent = 'Descargar en Google Play';
+    estado.textContent = 'Gratis · aplicación oficial';
+    btn.onclick = () => { location.href = 'https://play.google.com/store/apps/details?id=com.geadrive.app'; };
     const w = $('#webInst'); w.hidden = false; w.onclick = instalarWeb;
   } else btn.onclick = instalarWeb;
 })();
