@@ -13,18 +13,27 @@
   let fa = null, cargando = null;
 
   // ---------- carga de la librería y los modelos (unos 8 MB la primera vez; después quedan en el teléfono) ----------
+  // si la descarga pasa 30 segundos sin recibir nada, se corta con un aviso (así «intentar de nuevo» empieza otra descarga)
   async function bajar(url, alAvance) {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('No se pudo descargar el reconocimiento facial. Revise su conexión.');
-    if (!r.body || !r.body.getReader) { await r.arrayBuffer(); return; }
-    const lector = r.body.getReader(); let n = 0;
-    for (;;) { const { done, value } = await lector.read(); if (done) break; n += value.length; alAvance(n); }
+    const corte = new AbortController(); let reloj;
+    const vigilar = () => { clearTimeout(reloj); reloj = setTimeout(() => corte.abort(), 30000); };
+    const fallo = () => new Error('No se pudo descargar el reconocimiento facial. Revise su conexión (de preferencia Wi-Fi) e intente de nuevo.');
+    try {
+      vigilar();
+      const r = await fetch(url, { signal: corte.signal });
+      if (!r.ok) throw fallo();
+      if (!r.body || !r.body.getReader) { await r.arrayBuffer(); return; }
+      const lector = r.body.getReader(); let n = 0;
+      for (;;) { const { done, value } = await lector.read(); if (done) break; vigilar(); n += value.length; alAvance(n); }
+    } catch (e) { throw fallo(); } finally { clearTimeout(reloj); }
   }
+  let avisar = null;   // el avance se muestra a quien esté esperando, aunque la descarga la haya empezado otra parte de la app
   async function cargar(alAvance) {
     if (fa) return fa;
+    if (alAvance) avisar = alAvance;
     if (!cargando) cargando = (async () => {
       const total = LIB[1] + MODELOS.reduce((a, m) => a + m[1], 0);
-      let listo = 0; const av = n => alAvance && alAvance(Math.min(0.97, (listo + n) / total));
+      let listo = 0; const av = n => avisar && avisar(Math.min(0.97, (listo + n) / total));
       await bajar(BASE + LIB[0], av); listo += LIB[1];
       for (const [nombre, peso] of MODELOS) { await bajar(BASE + 'model/' + nombre + '.bin', av); listo += peso; }
       const m = await importar(BASE + LIB[0]);
@@ -36,7 +45,7 @@
       // primera pasada en blanco: prepara la tarjeta gráfica para que la cámara no se trabe al empezar
       const c = document.createElement('canvas'); c.width = c.height = 128;
       try { await f.detectSingleFace(c, new f.TinyFaceDetectorOptions({ inputSize: 160 })); } catch (e) { /* no importa */ }
-      alAvance && alAvance(1);
+      avisar && avisar(1);
       fa = f; return f;
     })();
     try { return await cargando; } catch (e) { cargando = null; throw e; }
@@ -63,7 +72,7 @@
     el.className = 'rf' + (entrar ? ' rf-entrar' : ''); el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', titulo);
     el.innerHTML = `<div class="rf-cab"><button type="button" class="rf-x" aria-label="Cancelar">×</button><b>${titulo}</b><span></span></div>
       <div class="rf-cam"><video playsinline muted autoplay></video><div class="rf-ovalo"></div><div class="rf-anillo"></div>
-        <div class="rf-carga"><div class="rf-barra"><i></i></div><span>Preparando la cámara…</span></div></div>
+        <div class="rf-carga"><div class="rf-barra"><i></i></div><span>Preparando el reconocimiento facial… La primera vez puede tardar un poco.</span></div></div>
       <div class="rf-msg" aria-live="polite">Ponga su cara dentro del óvalo</div>
       <div class="rf-pasos" aria-hidden="true"><i></i><i></i><i></i></div>
       <p class="rf-nota">Use buena luz, sin lentes oscuros ni gorra. Solo el equipo de seguridad de GEAdrive puede ver su registro.</p>`;
