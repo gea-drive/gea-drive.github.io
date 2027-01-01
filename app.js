@@ -807,8 +807,10 @@ function vCodigoGoogle() {
     <div id="err"></div>
     <button class="btn rojo" id="ok">Verificar</button>
     <button type="button" class="btn borde peq" id="re" disabled>Reenviar código</button>
+    <button type="button" class="btn borde peq" id="omitir">Continuar sin verificar el correo</button>
   </form></div></section>`;
   $('.atras', app).setAttribute('href', '#/');
+  $('#omitir').onclick = () => { t.sinCorreo = true; t.correoOk = true; location.hash = '#/telefono'; };
   const cod = $('#cod'); setTimeout(() => cod.focus(), 200);
   const re = $('#re');
   const reloj = () => { const s = Math.max(0, 60 - Math.round((Date.now() - t.enviado) / 1000)); if (!re.isConnected) return; re.disabled = s > 0; re.textContent = s > 0 ? `Reenviar código en ${s} s` : 'Reenviar código'; };
@@ -895,7 +897,7 @@ function vNuevo() {
     const nombre = `${$('#nom').value.trim()} ${$('#ape').value.trim()}`.trim();
     const codigo = $('#promo') ? $('#promo').value.trim() : '';
     try {
-      const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, edad: edadSel, google: t.google || undefined, verificado: t.verificado || undefined });
+      const j = await api('POST', '/api/registro', { rol: 'pasajero', nombre, telefono: t.telefono, pin: $('#pin').value, edad: edadSel, google: t.google || undefined, verificado: t.verificado || undefined, sin_correo: t.sinCorreo || undefined });
       guardarSesion(j.token, j.usuario);
       if (codigo) { try { const p = await api('POST', '/api/promo', { codigo }); guardarSesion(j.token, p.usuario); toast(`¡Listo! Tiene ${q(p.monto)} de bono para sus viajes.`, 5000); } catch (e2) { toast(e2.message, 5000); } }
       despuesDeEntrar();
@@ -916,11 +918,14 @@ async function pedirCodigo(motivo, errEl, correo) {
 function vCorreoNuevo() {
   const t = S.tmp; if (!t || !t.telefono) { location.hash = '#/telefono'; return; }
   app.innerHTML = `<section class="pant">${cab('Su correo electrónico', 'telefono')}<div class="scroll"><form class="pad col" id="f" novalidate>
-    <p class="mut">Le enviaremos un código para confirmar su cuenta. También le servirá para recuperar su PIN si lo olvida.</p>
-    <div class="flot"><input class="inp" id="cor" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder=" " value="${esc(t.correo || t.email || '')}"><label for="cor">Correo electrónico</label></div>
+    <p class="mut">Es opcional. Con su correo confirma su cuenta y puede recuperar su PIN si lo olvida.</p>
+    <div class="flot"><input class="inp" id="cor" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder=" " value="${esc(t.correo || t.email || '')}"><label for="cor">Correo electrónico (opcional)</label></div>
     <div id="err"></div><button class="btn rojo" id="ok">Enviar código</button>
+    <button type="button" class="btn borde" id="omitir">Continuar sin correo</button>
+    <p class="mut peq" style="text-align:center">Sin correo, si olvida su PIN tendrá que pedir ayuda a soporte.</p>
   </form></div></section>`;
   setTimeout(() => $('#cor') && $('#cor').focus(), 200);
+  $('#omitir').onclick = () => { t.sinCorreo = true; t.correo = ''; location.hash = '#/nuevo'; };
   $('#f').onsubmit = e => { e.preventDefault(); conBoton($('#ok'), () => pedirCodigo('registro', $('#err'), $('#cor').value.trim())); };
 }
 // aviso para pilotos nuevos: cómo funciona el bono de bienvenida de los pasajeros y la comisión

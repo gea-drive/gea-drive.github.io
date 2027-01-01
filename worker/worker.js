@@ -893,7 +893,9 @@ async function registro(req, env) {
   const g = b.google ? await usarTicketGoogle(env, b.google) : null;
   // con verificación por correo, quien entra con Google primero confirma el código que le llega a su correo (antes de pedirle el teléfono)
   const googleOk = g && g.email && g.email_verificado && g.correo_ok && metodoVerificacion(env) === 'correo';
-  if (verificacionActiva(env) && !googleOk) { const d = await usarTelVerificado(env, b.verificado, tel, 'registro'); correo = d.correo || null; verificado = d.correo ? 0 : 1; }
+  // el correo es opcional: quien toca «Continuar sin correo» crea la cuenta sin verificar (no puede recuperar el PIN por sí mismo)
+  const sinCorreo = b.sin_correo === true && metodoVerificacion(env) === 'correo';
+  if (verificacionActiva(env) && !googleOk && !sinCorreo) { const d = await usarTelVerificado(env, b.verificado, tel, 'registro'); correo = d.correo || null; verificado = d.correo ? 0 : 1; }
   const id = nuevoId(), sal = hex(crypto.getRandomValues(new Uint8Array(16)));
   await env.DB.prepare('INSERT INTO usuarios (id, rol, nombre, telefono, pin_hash, pin_sal, estado, tipo, vehiculo, placa, google_sub, verificado, correo, creado) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(id, rol, nombre, tel, await hashPin(pin, sal), sal, estado, tipo, vehiculo, placa, g ? g.sub : null, verificado, correo || (g && g.email ? g.email.toLowerCase() : null), ahora()).run();
