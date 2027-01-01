@@ -1089,3 +1089,7 @@ body,#app{background:var(--carbon)}
 .pant-mapa.mini .hoja-pie{transform:translateY(105%);pointer-events:none}
 .pant-mapa.mini .nav-pill{transform:translate(-50%,160%);opacity:0;pointer-events:none}
 .pant-mapa.mini .mapa-btn{bottom:calc(18px + var(--sab))}
+
+.opcion-modo{width:100%;background:var(--carbon2);border:0;border-radius:18px;padding:18px 14px;color:var(--blanco);font:inherit;text-align:left;cursor:pointer}
+.opcion-modo .ic-veh svg{width:40px;height:40px;stroke:var(--blanco);fill:none}
+.opcion-modo>svg{width:22px;height:22px;flex:none}

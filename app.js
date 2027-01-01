@@ -152,10 +152,11 @@ function senal(bien) {
 addEventListener('online', () => senal(true)); addEventListener('offline', () => senal(false));
 function cerrarSesion(avisar = true) {
   if (avisar && S.sesion) { const ses = S.sesion; quitarAvisos().finally(() => { if (S.sesion === ses || !S.sesion) fetch(API + '/api/salir', { method: 'POST', headers: { Authorization: 'Bearer ' + ses.token } }).catch(() => {}); }); }
+  sessionStorage.removeItem('gd.elegirModo');
   detenerGeo(); cerrarVivo(); S.sesion = null; S.pedido = null; guardar('geadrive.sesion', null); guardar('geadrive.fondo', null);
   location.hash = '#/'; render();
 }
-function guardarSesion(token, usuario) { const otro = !S.sesion || S.sesion.token !== token; S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); setTimeout(cargarMiRostro, 400); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(usuario.id); } catch {} if (otro) { cerrarVivo(); setTimeout(conectarVivo, 300); } }
+function guardarSesion(token, usuario) { if (!S.sesion) sessionStorage.setItem('gd.elegirModo', '1'); const otro = !S.sesion || S.sesion.token !== token; S.sesion = { token, usuario }; guardar('geadrive.sesion', S.sesion); setTimeout(registrarFcm, 1500); setTimeout(cargarMiRostro, 400); try { window.GEAnativo && GEAnativo.usuario && GEAnativo.usuario(usuario.id); } catch {} if (otro) { cerrarVivo(); setTimeout(conectarVivo, 300); } }
 // App Android nativa: registra este teléfono para recibir avisos y llamadas aunque la app esté cerrada
 async function registrarFcm(intento = 0) {
   try {
@@ -696,11 +697,36 @@ async function despuesDeEntrar(conHuella) {
   S.tmp = null;
   if (avisosEstado() === 'granted') activarAvisos(false);
   const u = S.sesion.usuario;
+  // al iniciar sesión o crear la cuenta se pregunta primero: ¿pasajero o piloto?
+  if (sessionStorage.getItem('gd.elegirModo') && ['pasajero', 'piloto'].includes(u.rol)) { location.hash = '#/elegir-modo'; return; }
   if (!u.rostro && ['pasajero', 'piloto'].includes(u.rol) && rostroPosible() && !sessionStorage.getItem('gd.rostroLuego')) { S.volverRostro = null; location.hash = '#/rostro'; return; }
   if (!conHuella && !leer('geadrive.huellaNo') && await ofrecerSeguridad()) { location.hash = '#/huella'; return; }
   let ubic = 'prompt'; try { ubic = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch {}
   if (ubic !== 'granted' && !leer('geadrive.ubicVista')) { location.hash = '#/ubicacion'; return; }
   location.hash = S.sesion.usuario.rol === 'piloto' ? '#/piloto' : '#/viajar';
+}
+
+function vElegirModo() {
+  const op = (modo, icono, t, d) => `<button type="button" class="opcion-veh opcion-modo" data-m="${modo}"><span class="ic-veh">${ic(icono)}</span><span><b>${t}</b><small>${d}</small></span>${ic('derecha')}</button>`;
+  app.innerHTML = `<section class="pant"><div class="scroll"><div class="pad col">
+    <h2 style="margin-top:24px">¿Cómo quiere usar GEAdrive?</h2>
+    <p class="mut">Después puede cambiar de modo en el menú.</p>
+    ${op('pasajero', 'pin', 'Pasajero', 'Quiero pedir un viaje')}
+    ${op('piloto', 'volante', 'Piloto', 'Quiero manejar y ganar dinero')}
+  </div></div></section>`;
+  app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => conBoton(b, async () => {
+    const modo = b.dataset.m;
+    try {
+      if (S.sesion.usuario.rol !== modo) {
+        const j = await api('POST', '/api/modo', { modo });
+        detenerGeo(); guardarSesion(j.token, j.usuario);
+      }
+      sessionStorage.removeItem('gd.elegirModo'); await despuesDeEntrar();
+    } catch (e) {
+      if (e.codigo === 'sin_piloto') { sessionStorage.removeItem('gd.elegirModo'); location.hash = '#/ser-piloto'; return; }
+      toast(e.message, 5000);
+    }
+  }));
 }
 
 function vBienvenida() {
@@ -3101,6 +3127,7 @@ function render() {
     if (r === 'nuevo-pin') return vNuevoPin();
     return vBienvenida();
   }
+  if (r === 'elegir-modo') return vElegirModo();
   if (r === 'huella') return vHuella();
   if (r === 'rostro') return vRostro();
   if (r === 'ubicacion') return vPermisoUbicacion();
