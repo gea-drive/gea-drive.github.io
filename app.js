@@ -1120,7 +1120,7 @@ function vPedir() {
       ${esO ? '<div class="prec" id="prec" role="status" hidden></div>' : ''}
     </div>
     <div class="hoja hoja-pie">${esO
-      ? `<div class="saludo"><small>${saludoHora()}, ${esc((S.sesion?.usuario?.nombre || '').split(' ')[0])}</small><b>¿A dónde vamos?</b></div><button class="buscar" id="dest">${ic('lupa')}<span>Destino y su precio</span></button>${tiposOn().some(([k]) => k !== 'mototaxi') ? `<button class="buscar otra" id="otra">${ic('navegar')}<span>Viajar a otra ciudad</span></button>` : ''}${tabsVehiculo(P.tipo)}${bannerPromo()}`
+      ? `<div class="saludo"><small>${saludoHora()}, ${esc((S.sesion?.usuario?.nombre || '').split(' ')[0])}</small><b>¿A dónde vamos?</b></div><button class="buscar" id="dest">${ic('lupa')}<span>Destino y su precio</span></button>${tiposOn().some(([k]) => k !== 'mototaxi') ? `<button class="buscar otra" id="otra">${ic('navegar')}<span>Viajar a otra ciudad</span></button>` : ''}<button type="button" class="ser-pil" id="serpil">${ic('volante')}<span><b>Sea piloto GEAdrive</b><small>Regístrese aquí</small></span>${ic('derecha')}</button>${tabsVehiculo(P.tipo)}${bannerPromo()}`
       : `<div id="err"></div><button class="btn rojo" id="ok">Confirmar destino</button>`}</div>
     ${esO ? navP('viajar') : ''}
   </section>`;
@@ -1147,6 +1147,7 @@ function vPedir() {
     m.on('zoomstart', e => { if (e && e.originalEvent) esconder(); });
     m.on('moveend', mostrar);
   }
+  $('#serpil') && ($('#serpil').onclick = () => cambiarModo('piloto'));   // si ya es piloto cambia de modo; si no, abre el registro
   $('#bur').onclick = () => editarReferencia(esO ? 'Punto de recogida' : 'Destino', txt, v => { editado = true; ponerTxt(v); });
   // GPS progresivo: centra el mapa con cada lectura mejor, hasta que la persona mueva el mapa a mano
   let tocado = false;
@@ -2014,6 +2015,7 @@ function vNotificaciones() {
       : avisosApp() ? '<button class="btn rojo" id="act">Activar notificaciones</button>'
       : e === 'no' ? '<a class="btn rojo" href="instalar/">Instalar GEAdrive</a>' : e === 'denied' ? '' : `<button class="btn rojo" id="act">${falla ? 'Intentar de nuevo' : 'Activar notificaciones'}</button>`;
     app.innerHTML = `<section class="pant">${cab('Notificaciones', 'ajustes')}<div class="scroll"><div class="sec col">
+      ${piloto ? '' : `<button type="button" class="ser-pil" id="invpil">${ic('volante')}<span><b>Invitación: sea piloto GEAdrive</b><small>Regístrese con su moto, mototaxi o auto y gane dinero</small></span>${ic('derecha')}</button>`}
       <div class="avi-estado ${on ? 'on' : ''}">${on ? CAMPANA_OK : campanaOff}
         <b>${on ? 'Notificaciones activadas' : falla ? 'Su navegador bloquea los avisos' : e === 'denied' ? 'Notificaciones bloqueadas' : 'Notificaciones desactivadas'}</b>
         <span>${texto}</span></div>
@@ -2022,6 +2024,7 @@ function vNotificaciones() {
       <p class="etq" style="margin-top:8px">Le avisamos cuando</p>
       <div>${(piloto ? ['Hay una solicitud nueva cerca de usted', 'El pasajero acepta su oferta', 'El pasajero cancela el viaje', 'Su cuenta de piloto es aprobada', 'Su saldo está bajo o recibe una recarga'] : ['Un piloto le hace una oferta', 'Su piloto llega al punto de recogida', 'Llega a su destino', 'El piloto cancela el viaje', 'Le escriben o le llaman durante el viaje']).map(t => `<div class="linea"><span>${t}</span>${ic('check')}</div>`).join('')}</div>
     </div></div></section>`;
+    $('#invpil') && ($('#invpil').onclick = () => cambiarModo('piloto'));
     $('#act') && ($('#act').onclick = () => conBoton($('#act'), async () => {
       const r = await activarAvisos(true);
       if (r === 'granted') { pinta(); avisosActivados(); }
