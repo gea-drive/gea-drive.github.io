@@ -202,7 +202,7 @@ VISTAS.envivo = async function envivo() {
   const capas = window.L ? L.layerGroup() : null;
   if (window.L) {
     mapaVivo = L.map($('#mv')).setView((window.GEA_DRIVE || {}).centro || [14.5372, -91.6776], 14);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaVivo);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: 'origin' }).addTo(mapaVivo);
     capas.addTo(mapaVivo);
   } else $('#mv').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa. La lista de abajo sí está al día.</p>';
   let primera = true;
@@ -499,7 +499,7 @@ async function recorrido(id) {
     ${j.puntos.length ? '' : '<span>Este viaje no tiene puntos registrados (sin ubicación activa, o tiene más de 90 días).</span>'}`;
   if (!window.L) { caja.querySelector('#mr').innerHTML = '<p class="mut" style="padding:20px">No se pudo cargar el mapa.</p>'; return; }
   const mapa = caja.mapa = L.map(caja.querySelector('#mr')).setView([v.origen.lat, v.origen.lng], 15);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: 'origin' }).addTo(mapa);
   const pin = (ll, c, t) => L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1 }).bindTooltip(t).addTo(mapa);
   const o = [v.origen.lat, v.origen.lng], d = [v.destino.lat, v.destino.lng];
   pin(o, '#141517', 'Partida: ' + v.origen.txt); pin(d, '#D73A2E', 'Destino: ' + v.destino.txt);
