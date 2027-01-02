@@ -43,6 +43,8 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     try {
       const url = new URL(req.url);
+      // medidor de consumo: anota 1 de cada 20 solicitudes (valiendo 20) para casi no gastar escrituras
+      if (env.DB && Math.random() < 1 / MUESTRA) ctx.waitUntil(contarConsumo(env));
       // tiempo real: la respuesta del WebSocket se devuelve tal cual (sin tocar sus encabezados)
       if (url.pathname === '/api/vivo') return await conectarVivo(req, env, params => sesionVivo(env, params));
       const r = await ruta(req, env, url);
@@ -60,6 +62,19 @@ export default {
     ctx.waitUntil((async () => { try { if (!env.DB) return; await asegurarEsquema(env); await cargarAjustes(env); await activarProgramados(env); await ampliarAvisos(env); await tareasDiarias(env); } catch (e) { console.error('ampliar', e && e.stack || e); } })());
   }
 };
+
+// ---------- consumo del plan de la nube ----------
+const MUESTRA = 20;
+const LIMITE_DIA = 100000; // solicitudes diarias del plan gratuito; el día reinicia a las 00:00 UTC (6 p. m. en Guatemala)
+const diaPlan = t => new Date(t).toISOString().slice(0, 10);
+async function contarConsumo(env) {
+  try { await env.DB.prepare('INSERT INTO consumo (dia, n) VALUES (?, ?) ON CONFLICT(dia) DO UPDATE SET n = n + excluded.n').bind(diaPlan(ahora()), MUESTRA).run(); } catch {}
+}
+async function resumenConsumo(env) {
+  const t = ahora(), dias = Array.from({ length: 14 }, (_, i) => diaPlan(t - (13 - i) * DIA));
+  const filas = (await env.DB.prepare('SELECT dia, n FROM consumo WHERE dia >= ?').bind(dias[0]).all()).results || [];
+  return { limite: LIMITE_DIA, serie: dias.map(dia => ({ dia, n: filas.find(x => x.dia === dia)?.n || 0 })) };
+}
 
 // ---------- utilidades ----------
 class Falla extends Error { constructor(msg, estado = 400, codigo = 'solicitud') { super(msg); this.estado = estado; this.codigo = codigo; } }
@@ -605,11 +620,12 @@ async function resumenUso(env) {
   const porDia = await todas('SELECT dia, COUNT(*) equipos FROM uso_diario WHERE dia >= ? GROUP BY dia ORDER BY dia', hoy - 13 * DIA);
   const serie = Array.from({ length: 14 }, (_, i) => { const dia = hoy - (13 - i) * DIA; return { dia, equipos: porDia.find(x => x.dia === dia)?.equipos || 0 }; });
   const desde = await env.DB.prepare('SELECT MIN(primera) t FROM instalaciones').first();
-  return { cuerpo: { ok: true, grupos, uso, viajes, serie, desde: desde.t } };
+  return { cuerpo: { ok: true, grupos, uso, viajes, serie, desde: desde.t, consumo: await resumenConsumo(env) } };
 }
 
 // ---------- tablas: se crean solas la primera vez ----------
 const ESQUEMA = [
+  `CREATE TABLE IF NOT EXISTS consumo (dia TEXT PRIMARY KEY, n INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS usuarios (id TEXT PRIMARY KEY, rol TEXT NOT NULL CHECK (rol IN ('pasajero','piloto','admin')), nombre TEXT NOT NULL, telefono TEXT NOT NULL, pin_hash TEXT NOT NULL, pin_sal TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'activo' CHECK (estado IN ('activo','pendiente','suspendido','rechazado')), tipo TEXT CHECK (tipo IN ('moto','mototaxi','auto')), vehiculo TEXT, placa TEXT, online INTEGER NOT NULL DEFAULT 0, lat REAL, lng REAL, ubic_ts INTEGER, calif_suma INTEGER NOT NULL DEFAULT 0, calif_n INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL, UNIQUE (rol, telefono))`,
   `CREATE TABLE IF NOT EXISTS sesiones (token TEXT PRIMARY KEY, usuario_id TEXT NOT NULL REFERENCES usuarios(id), creado INTEGER NOT NULL, expira INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS viajes (id TEXT PRIMARY KEY, pasajero_id TEXT NOT NULL REFERENCES usuarios(id), piloto_id TEXT REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK (tipo IN ('moto','mototaxi','auto')), origen_txt TEXT NOT NULL, origen_lat REAL NOT NULL, origen_lng REAL NOT NULL, destino_txt TEXT NOT NULL, destino_lat REAL NOT NULL, destino_lng REAL NOT NULL, distancia_km REAL, oferta INTEGER NOT NULL, precio_final INTEGER, estado TEXT NOT NULL DEFAULT 'buscando' CHECK (estado IN ('buscando','aceptado','llego','en_viaje','completado','cancelado','sin_piloto')), codigo TEXT NOT NULL, cancelado_por TEXT, creado INTEGER NOT NULL, aceptado_ts INTEGER, llego_ts INTEGER, inicio_ts INTEGER, fin_ts INTEGER, calificacion INTEGER, comentario TEXT)`,

@@ -180,7 +180,16 @@ VISTAS.uso = async function uso() {
   const fila = (nombre, f) => `<tr><td>${nombre}</td>${['total', 'hoy', 'semana', 'act_hoy', 'act_semana', 'act_mes'].map(k => `<td>${suma(f, k)}</td>`).join('')}</tr>`;
   const tabla = (titulo, filas) => `<div class="caja"><h2>${titulo}</h2><div class="tabla"><table><thead><tr><th></th><th>Total</th><th>Nuevas hoy</th><th>Nuevas 7 días</th><th>Activas hoy</th><th>Activas 7 días</th><th>Activas 30 días</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
   const max = Math.max(1, ...U.serie.map(d => d.equipos));
+  const C = U.consumo || { limite: 100000, serie: [] };
+  const hoyC = C.serie.length ? C.serie[C.serie.length - 1].n : 0, pico = Math.max(0, ...C.serie.map(d => d.n)), pct = Math.round(pico / C.limite * 100);
+  const estadoC = pct >= 80 ? 'Urge pasar al plan de pago' : pct >= 50 ? 'Conviene preparar el plan de pago' : 'Con holgura';
+  const cajaC = `<div class="caja"><h2>Consumo del servidor (plan gratuito)</h2>
+    <div class="kp"><div><small>Solicitudes hoy</small><b>${hoyC.toLocaleString('es-GT')}</b><em>de ${C.limite.toLocaleString('es-GT')} al día</em></div>
+    <div class="${pct >= 80 ? 'alerta' : ''}"><small>Día de mayor consumo · 14 días</small><b>${pct} %</b><em>${estadoC}</em></div></div>
+    <div class="tabla"><table><tbody>${C.serie.slice().reverse().map(d => `<tr><td style="width:56px">${Number(d.dia.slice(8))}/${Number(d.dia.slice(5, 7))}</td><td><span style="display:inline-block;height:10px;border-radius:5px;background:var(--rojo2);width:${Math.min(70, Math.round(d.n / C.limite * 70))}%"></span> ${d.n.toLocaleString('es-GT')}</td></tr>`).join('')}</tbody></table></div>
+    <p class="mut peq">Cifras aproximadas, contadas desde que se activó el medidor. El día del plan reinicia a las 6:00 p. m. No incluye la revisión automática de cada minuto (1,440 al día) ni los mensajes del mapa en vivo.</p></div>`;
   $('#m').innerHTML = `
+    ${cajaC}
     <div class="kp">
       <div><small>Instalaciones</small><b>${suma(inst, 'total')}</b><em>${suma(inst, 'semana')} nuevas en 7 días</em></div>
       <div><small>Pasajeros con la app</small><b>${suma(g => inst(g) && g.rol === 'pasajero', 'total')}</b><em>${suma(g => inst(g) && g.rol === 'pasajero', 'act_semana')} activos en 7 días</em></div>
